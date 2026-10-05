@@ -2,20 +2,28 @@ import 'package:just_audio/just_audio.dart';
 
 /// just_audio 播放服务。
 ///
-/// 只负责真正的音频播放。
+/// 职责：
 ///
-/// 不负责：
-/// - 播放队列
-/// - SongModel
-/// - SQLite
-/// - Riverpod
-/// - UI
+/// 1. 管理 AudioPlayer
+/// 2. 管理播放列表
+/// 3. 播放 / 暂停
+/// 4. Seek
+/// 5. 下一首 / 上一首
+/// 6. 随机播放
+/// 7. 顺序播放
+/// 8. 单曲循环
+/// 9. 列表循环
 ///
-/// 这些职责由 PlayerController 负责。
+/// PlayerController 不直接操作 just_audio。
+/// 所有底层播放操作统一经过这个 Service。
 class AudioPlayerService {
   AudioPlayerService() : _player = AudioPlayer();
 
   final AudioPlayer _player;
+
+  // =================================================================
+  // 基础状态
+  // =================================================================
 
   /// 当前播放位置。
   Duration get position => _player.position;
@@ -29,37 +37,106 @@ class AudioPlayerService {
   /// 当前歌曲时长。
   Duration? get duration => _player.duration;
 
-  /// 播放位置流。
-  ///
-  /// just_audio 会持续发送播放位置。
-  ///
-  /// 用于：
-  /// - 播放进度条
-  /// - 歌词同步
-  /// - 播放位置显示
+  /// 当前歌曲索引。
+  int? get currentIndex => _player.currentIndex;
+
+  /// 当前是否存在下一首。
+  bool get hasNext => _player.hasNext;
+
+  /// 当前是否存在上一首。
+  bool get hasPrevious => _player.hasPrevious;
+
+  /// 当前循环模式。
+  LoopMode get loopMode => _player.loopMode;
+
+  /// 当前是否开启随机播放。
+  bool get shuffleModeEnabled => _player.shuffleModeEnabled;
+
+  // =================================================================
+  // Stream
+  // =================================================================
+
+  /// 播放位置。
   Stream<Duration> get positionStream => _player.positionStream;
 
-  /// 播放器状态流。
-  ///
-  /// 包含：
-  /// - playing
-  /// - processingState
+  /// 播放器状态。
   Stream<PlayerState> get playerStateStream => _player.playerStateStream;
 
-  /// 播放器错误流。
+  /// 播放错误。
   Stream<PlayerException> get errorStream => _player.errorStream;
 
-  /// 加载本地音频文件并播放。
+  /// 当前歌曲索引变化。
+  Stream<int?> get currentIndexStream => _player.currentIndexStream;
+
+  // =================================================================
+  // 设置播放列表
+  // =================================================================
+
+  /// 设置整个播放列表。
   ///
-  /// [filePath]
+  /// [filePaths]
   ///     本地音乐文件路径。
   ///
-  /// [initialPosition]
-  ///     开始播放的位置。
+  /// [initialIndex]
+  ///     初始播放歌曲索引。
   ///
-  /// 一般：
-  /// 新歌曲 -> Duration.zero
-  /// 恢复播放 -> SQLite 保存的位置
+  /// [initialPosition]
+  ///     初始播放位置。
+  ///
+  /// 例如：
+  ///
+  /// A
+  /// B
+  /// C
+  /// D
+  ///
+  /// initialIndex = 2
+  ///
+  /// 就从 C 开始。
+  Future<void> setPlaylist({
+    required List<String> filePaths,
+    required int initialIndex,
+    Duration initialPosition = Duration.zero,
+  }) async {
+    if (filePaths.isEmpty) {
+      throw StateError('播放列表不能为空');
+    }
+
+    if (initialIndex < 0 || initialIndex >= filePaths.length) {
+      throw RangeError.index(initialIndex, filePaths, 'initialIndex');
+    }
+
+    final sources = filePaths
+        .map((path) {
+          return AudioSource.file(path);
+        })
+        .toList(growable: false);
+
+    await _player.setAudioSources(
+      sources,
+      initialIndex: initialIndex,
+      initialPosition: initialPosition,
+      // useLazyPreparation: true,
+      shuffleOrder: DefaultShuffleOrder(),
+    );
+  }
+
+  // =================================================================
+  // 播放
+  // =================================================================
+
+  Future<void> play() {
+    return _player.play();
+  }
+
+  // =================================================================
+  // 播放 / 加载指定文件
+  // =================================================================
+
+  /// 保留单文件播放能力。
+  ///
+  /// 当前播放器主要使用 setPlaylist()。
+  /// 这个方法保留是为了兼容原有调用。
   Future<Duration?> playFile(
     String filePath, {
     Duration initialPosition = Duration.zero,
@@ -75,35 +152,118 @@ class AudioPlayerService {
     return duration;
   }
 
-  /// 播放。
-  Future<void> play() async {
-    // just_audio 在歌曲播放完成后仍可能处于 completed。
+  // =================================================================
+  // 播放模式
+  // =================================================================
+
+  /// 设置播放模式。
+  ///
+  /// shuffle:
+  ///     随机播放
+  ///
+  /// sequence:
+  ///     顺序播放
+  ///
+  /// singleLoop:
+  ///     当前歌曲无限循环
+  ///
+  /// loop:
+  ///     播放列表循环
+  Future<void> setPlayMode(dynamic mode) async {
+    // ---------------------------------------------------------------
+    // 这里不直接依赖 App 层 PlayMode。
     //
-    // 这种情况下直接 play() 不适合我们的“重新播放当前歌曲”逻辑，
-    // 所以先回到歌曲开头。
-    if (_player.processingState == ProcessingState.completed) {
-      await _player.seek(Duration.zero);
+    // 使用字符串判断，Service 可以保持底层独立。
+    // ---------------------------------------------------------------
+
+    switch (mode.toString()) {
+      case 'PlayMode.shuffle':
+        await _player.setLoopMode(LoopMode.off);
+        await _player.setShuffleModeEnabled(true);
+        break;
+
+      case 'PlayMode.sequence':
+        await _player.setShuffleModeEnabled(false);
+        await _player.setLoopMode(LoopMode.off);
+        break;
+
+      case 'PlayMode.singleLoop':
+        await _player.setShuffleModeEnabled(false);
+        await _player.setLoopMode(LoopMode.one);
+        break;
+
+      case 'PlayMode.loop':
+        await _player.setShuffleModeEnabled(false);
+        await _player.setLoopMode(LoopMode.all);
+        break;
+
+      default:
+        await _player.setShuffleModeEnabled(false);
+        await _player.setLoopMode(LoopMode.off);
     }
+  }
+
+  // =================================================================
+  // 下一首
+  // =================================================================
+
+  Future<void> next() {
+    return _player.seekToNext();
+  }
+
+  // =================================================================
+  // 上一首
+  // =================================================================
+
+  Future<void> previous() {
+    return _player.seekToPrevious();
+  }
+
+  // =================================================================
+  // 播放指定歌曲
+  // =================================================================
+
+  /// 播放播放列表中的指定索引。
+  ///
+  /// 这里使用 just_audio 的：
+  ///
+  /// seek(position, index: index)
+  ///
+  /// 而不是重新加载整个播放列表。
+  Future<void> playAt(int index, {Duration position = Duration.zero}) async {
+    await _player.seek(position, index: index);
 
     await _player.play();
   }
 
-  /// 暂停。
+  // =================================================================
+  // 暂停
+  // =================================================================
+
   Future<void> pause() {
     return _player.pause();
   }
 
-  /// 跳转播放位置。
+  // =================================================================
+  // Seek
+  // =================================================================
+
   Future<void> seek(Duration position) {
     return _player.seek(position);
   }
 
-  /// 停止播放器。
+  // =================================================================
+  // 停止
+  // =================================================================
+
   Future<void> stop() {
     return _player.stop();
   }
 
-  /// 释放播放器。
+  // =================================================================
+  // 释放
+  // =================================================================
+
   Future<void> dispose() {
     return _player.dispose();
   }

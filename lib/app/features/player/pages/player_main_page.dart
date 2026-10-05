@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/play_mode.dart';
+import '../player_provider.dart';
 import 'lyrics_page.dart';
 import 'music_player_page.dart';
 import 'playlist_page.dart';
-import '../player_provider.dart';
 
 class PlayerMainPage extends ConsumerStatefulWidget {
   const PlayerMainPage({super.key});
@@ -22,11 +23,6 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
   // 记录当前 PageView 的索引。
   int _currentPageIndex = 1;
 
-  // 当前播放模式。
-  //
-  // 保留原来的 MusicPlayerPage 播放模式 UI。
-  PlayMode _playMode = PlayMode.sequence;
-
   @override
   void initState() {
     super.initState();
@@ -38,6 +34,7 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
   @override
   void dispose() {
     _pageController.dispose();
+
     super.dispose();
   }
 
@@ -50,6 +47,12 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
     final player = ref.read(playerControllerProvider.notifier);
 
     // ===============================================================
+    // 当前播放模式
+    // ===============================================================
+
+    final playMode = ref.watch(playModeProvider);
+
+    // ===============================================================
     // 歌词页锁定
     // ===============================================================
 
@@ -57,13 +60,16 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
 
     return PopScope(
       canPop: canPop,
+
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) {
           return;
         }
       },
+
       child: Scaffold(
         backgroundColor: Colors.black,
+
         body: PageView(
           controller: _pageController,
 
@@ -86,49 +92,62 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
             // =========================================================
             // Index 1
             //
-            // 播放主页。
+            // 播放页面
             // =========================================================
             MusicPlayerPage(
-              playMode: _playMode,
+              playMode: playMode,
 
-              // 返回上一层。
+              // -----------------------------------------------------
+              // 返回
+              // -----------------------------------------------------
               onBackPressed: () {
                 Navigator.of(context).maybePop();
               },
 
-              // 播放 / 暂停。
+              // -----------------------------------------------------
+              // 播放 / 暂停
+              // -----------------------------------------------------
               onPlayPausePressed: () {
                 player.togglePlayPause();
               },
 
-              // 上一首。
+              // -----------------------------------------------------
+              // 上一首
+              // -----------------------------------------------------
               onPreviousPressed: () {
                 player.previous();
               },
 
-              // 下一首。
+              // -----------------------------------------------------
+              // 下一首
+              // -----------------------------------------------------
               onNextPressed: () {
                 player.next();
               },
 
-              // Seek。
+              // -----------------------------------------------------
+              // Seek
+              // -----------------------------------------------------
               onSeek: (position) {
                 player.seek(position);
               },
 
-              // 播放模式。
+              // -----------------------------------------------------
+              // 播放模式
+              //
+              // 这里不再只修改页面自己的变量。
+              //
+              // 真正修改 PlayerController。
+              // -----------------------------------------------------
               onPlayModeChanged: (mode) {
-                setState(() {
-                  _playMode = mode;
-                });
+                player.setPlayMode(mode);
               },
             ),
 
             // =========================================================
             // Index 2
             //
-            // 暂时保持你原来的注释状态。
-            // 不删除原有歌词页功能。
+            // 保留你原来的歌词页代码。
             // =========================================================
 
             // LyricsPage(

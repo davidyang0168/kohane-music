@@ -2,11 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart';
 import 'package:just_audio/just_audio.dart';
 
 import '../songs/data/models/song_model.dart';
 import '../songs/data/repositories/music_repository.dart';
 import 'data/player_database.dart';
+import 'models/play_mode.dart';
 import 'models/play_request.dart';
 import 'models/playback_state.dart';
 import 'services/audio_player_service.dart';
@@ -15,7 +17,9 @@ import 'services/audio_player_service.dart';
 ///
 /// 整个 App 共用一个播放器控制器。
 final playerControllerProvider =
-    NotifierProvider<PlayerController, PlaybackState?>(PlayerController.new);
+    NotifierProvider<PlayerController, PlaybackState?>(
+  PlayerController.new,
+);
 
 /// 当前播放歌曲 ID。
 final currentSongIdProvider = Provider<String?>((ref) {
@@ -25,8 +29,6 @@ final currentSongIdProvider = Provider<String?>((ref) {
 });
 
 /// 当前播放歌曲。
-///
-/// 根据当前歌曲 ID 从音乐数据库获取完整 SongModel。
 final currentSongProvider = FutureProvider.autoDispose<SongModel?>((ref) async {
   final songId = ref.watch(currentSongIdProvider);
 
@@ -34,9 +36,27 @@ final currentSongProvider = FutureProvider.autoDispose<SongModel?>((ref) async {
     return null;
   }
 
-  final repository = MusicRepository();
+  return MusicRepository().getSongById(songId);
+});
 
-  return repository.getSongById(songId);
+/// 当前播放模式。
+///
+/// 这里必须使用响应式 Provider。
+///
+/// 不能把 PlayMode 只保存成 PlayerController 的普通字段，
+/// 因为普通字段发生变化时不会通知 UI 重建。
+///
+/// UI：
+///
+/// PlayerMainPage
+///      ↓
+/// ref.watch(playModeProvider)
+///      ↓
+/// 播放模式发生变化
+///      ↓
+/// UI 自动刷新
+final playModeProvider = StateProvider<PlayMode>((ref) {
+  return PlayMode.sequence;
 });
 
 /// 播放器控制器。
@@ -47,10 +67,9 @@ final currentSongProvider = FutureProvider.autoDispose<SongModel?>((ref) async {
 /// 2. 管理当前歌曲
 /// 3. 管理播放位置
 /// 4. 管理播放状态
-/// 5. 调用 AudioPlayerService
-/// 6. 持久化播放器状态
-///
-/// 真正的音频播放由 AudioPlayerService -> just_audio 负责。
+/// 5. 管理播放模式
+/// 6. 调用 AudioPlayerService
+/// 7. 持久化播放器状态
 class PlayerController extends Notifier<PlaybackState?> {
   late final PlayerDatabase _database;
 
@@ -62,8 +81,13 @@ class PlayerController extends Notifier<PlaybackState?> {
 
   StreamSubscription<PlayerException>? _errorSubscription;
 
-  /// 防止快速连续切歌时，旧的加载任务覆盖新的歌曲。
+  StreamSubscription<int?>? _currentIndexSubscription;
+
+  /// 防止快速连续切歌时旧操作覆盖新操作。
   int _operationId = 0;
+
+  /// 防止歌曲切换过程中重复处理 currentIndex。
+  bool _ignoreIndexChange = false;
 
   @override
   PlaybackState? build() {
@@ -71,26 +95,27 @@ class PlayerController extends Notifier<PlaybackState?> {
 
     _audioPlayer = AudioPlayerService();
 
-    // =============================================================
+    // ===============================================================
     // just_audio -> Riverpod
-    // =============================================================
+    // ===============================================================
 
     _listenToAudioPlayer();
 
-    // =============================================================
-    // 恢复 SQLite 中的播放器状态。
-    // =============================================================
+    // ===============================================================
+    // 恢复 SQLite 状态
+    // ===============================================================
 
     _restore();
 
-    // =============================================================
-    // Provider 销毁时释放 just_audio。
-    // =============================================================
+    // ===============================================================
+    // Provider 销毁
+    // ===============================================================
 
     ref.onDispose(() {
       _positionSubscription?.cancel();
       _playerStateSubscription?.cancel();
       _errorSubscription?.cancel();
+      _currentIndexSubscription?.cancel();
 
       _audioPlayer.dispose();
     });
@@ -105,19 +130,6 @@ class PlayerController extends Notifier<PlaybackState?> {
   void _listenToAudioPlayer() {
     // ---------------------------------------------------------------
     // 播放位置
-    // ---------------------------------------------------------------
-    //
-    // just_audio 的 positionStream 会持续提供播放位置。
-    //
-    // 这里：
-    //
-    // just_audio
-    //      ↓
-    // updatePosition()
-    //      ↓
-    // Riverpod
-    //
-    // 不写 SQLite。
     // ---------------------------------------------------------------
 
     _positionSubscription = _audioPlayer.positionStream.listen((position) {
@@ -134,34 +146,95 @@ class PlayerController extends Notifier<PlaybackState?> {
     });
 
     // ---------------------------------------------------------------
-    // 播放器状态
+    // 播放状态
     // ---------------------------------------------------------------
 
-    _playerStateSubscription = _audioPlayer.playerStateStream.listen((
-      playerState,
-    ) {
+    _playerStateSubscription =
+        _audioPlayer.playerStateStream.listen((playerState) {
       final current = state;
 
       if (current == null) {
         return;
       }
 
-      // -----------------------------------------------------------
+      // -------------------------------------------------------------
       // 歌曲播放完成。
-      // -----------------------------------------------------------
+      //
+      // 单曲循环 / 列表循环：
+      //
+      // just_audio 自己处理循环。
+      //
+      // 顺序 / 随机：
+      //
+      // 到达最后一首后停止。
+      // -------------------------------------------------------------
 
       if (playerState.processingState == ProcessingState.completed) {
-        _handleCompleted();
+        final mode = ref.read(playModeProvider);
+
+        if (mode == PlayMode.sequence ||
+            mode == PlayMode.shuffle) {
+          _handleCompleted();
+        }
+
         return;
       }
 
-      // -----------------------------------------------------------
-      // 播放 / 暂停状态变化。
-      // -----------------------------------------------------------
+      // -------------------------------------------------------------
+      // 播放 / 暂停状态
+      // -------------------------------------------------------------
 
       if (current.isPlaying != playerState.playing) {
-        state = current.copyWith(isPlaying: playerState.playing);
+        state = current.copyWith(
+          isPlaying: playerState.playing,
+        );
       }
+    });
+
+    // ---------------------------------------------------------------
+    // 当前歌曲索引
+    // ---------------------------------------------------------------
+
+    _currentIndexSubscription =
+        _audioPlayer.currentIndexStream.listen((index) {
+      if (index == null) {
+        return;
+      }
+
+      if (_ignoreIndexChange) {
+        return;
+      }
+
+      final current = state;
+
+      if (current == null) {
+        return;
+      }
+
+      if (index < 0 || index >= current.queue.length) {
+        return;
+      }
+
+      if (current.currentIndex == index) {
+        return;
+      }
+
+      final newState = current.copyWith(
+        currentIndex: index,
+        positionMs: 0,
+      );
+
+      state = newState;
+
+      _database
+          .updateCurrentIndex(
+            currentIndex: index,
+            positionMs: 0,
+            isPlaying: _audioPlayer.playing,
+          )
+          .catchError((e) {
+        debugPrint('保存当前歌曲失败: $e');
+      });
     });
 
     // ---------------------------------------------------------------
@@ -189,30 +262,98 @@ class PlayerController extends Notifier<PlaybackState?> {
       return;
     }
 
-    if (restoredState == null) {
+    if (restoredState == null || restoredState.queue.isEmpty) {
       return;
     }
 
     state = restoredState;
 
-    // ---------------------------------------------------------------
-    // 如果之前是播放状态：
-    //
-    // SQLite
-    //   ↓
-    // 当前歌曲
-    //   ↓
-    // 音频文件
-    //   ↓
-    // 恢复到 position
-    // ---------------------------------------------------------------
+    try {
+      // -------------------------------------------------------------
+      // 恢复整个播放列表。
+      // -------------------------------------------------------------
 
-    if (restoredState.isPlaying) {
-      await _loadCurrentSongAndPlay(
-        restoredState,
-        initialPosition: Duration(milliseconds: restoredState.positionMs),
+      final paths = await _getSongPaths(
+        restoredState.queue,
+      );
+
+      if (!ref.mounted) {
+        return;
+      }
+
+      if (paths.length != restoredState.queue.length) {
+        debugPrint('恢复播放列表失败：部分歌曲不存在');
+
+        state = restoredState.copyWith(
+          isPlaying: false,
+        );
+
+        return;
+      }
+
+      await _audioPlayer.setPlaylist(
+        filePaths: paths,
+        initialIndex: restoredState.currentIndex,
+        initialPosition: Duration(
+          milliseconds: restoredState.positionMs,
+        ),
+      );
+
+      // -------------------------------------------------------------
+      // 当前数据库没有保存播放模式。
+      //
+      // App 重启默认使用顺序播放。
+      // -------------------------------------------------------------
+
+      await _applyPlayMode(
+        PlayMode.sequence,
+        persist: false,
+      );
+
+      // -------------------------------------------------------------
+      // 恢复之前的播放状态。
+      // -------------------------------------------------------------
+
+      if (restoredState.isPlaying) {
+        await _audioPlayer.play();
+      }
+    } catch (e, stack) {
+      debugPrint(
+        '恢复播放器失败:\n'
+        '$e\n'
+        '$stack',
+      );
+
+      state = restoredState.copyWith(
+        isPlaying: false,
       );
     }
+  }
+
+  // =================================================================
+  // 获取歌曲文件路径
+  // =================================================================
+
+  Future<List<String>> _getSongPaths(
+    List<String> songIds,
+  ) async {
+    final repository = MusicRepository();
+
+    final paths = <String>[];
+
+    for (final songId in songIds) {
+      final song = await repository.getSongById(songId);
+
+      if (song == null || song.path.trim().isEmpty) {
+        throw StateError(
+          '找不到歌曲文件: $songId',
+        );
+      }
+
+      paths.add(song.path);
+    }
+
+    return paths;
   }
 
   // =================================================================
@@ -224,12 +365,33 @@ class PlayerController extends Notifier<PlaybackState?> {
       throw StateError('播放列表不能为空');
     }
 
-    if (request.index < 0 || request.index >= request.songIds.length) {
-      throw RangeError.index(request.index, request.songIds, 'index');
+    if (request.index < 0 ||
+        request.index >= request.songIds.length) {
+      throw RangeError.index(
+        request.index,
+        request.songIds,
+        'index',
+      );
     }
 
     final newState = PlaybackState(
-      queue: List.unmodifiable(request.songIds),
+      queue: List.unmodifiable(
+        request.songIds,
+      ),
+      currentIndex: request.index,
+      positionMs: 0,
+      isPlaying: true,
+      source: request.source,
+    );
+
+    state = newState;
+
+    // ---------------------------------------------------------------
+    // 保存 SQLite 队列。
+    // ---------------------------------------------------------------
+
+    await _database.replaceQueue(
+      songIds: request.songIds,
       currentIndex: request.index,
       positionMs: 0,
       isPlaying: true,
@@ -237,34 +399,65 @@ class PlayerController extends Notifier<PlaybackState?> {
     );
 
     // ---------------------------------------------------------------
-    // 立即更新 Riverpod。
-    //
-    // UI 不需要等待音频文件加载。
+    // 获取全部歌曲文件路径。
     // ---------------------------------------------------------------
 
-    state = newState;
+    final paths = await _getSongPaths(
+      request.songIds,
+    );
 
-    // ---------------------------------------------------------------
-    // SQLite 持久化。
-    // ---------------------------------------------------------------
+    if (!ref.mounted) {
+      return;
+    }
 
-    _database
-        .replaceQueue(
-          songIds: request.songIds,
-          currentIndex: request.index,
-          positionMs: 0,
-          isPlaying: true,
-          source: request.source,
-        )
-        .catchError((e) {
-          debugPrint('持久化队列失败: $e');
-        });
+    final operationId = ++_operationId;
 
-    // ---------------------------------------------------------------
-    // 真正开始播放。
-    // ---------------------------------------------------------------
+    _ignoreIndexChange = true;
 
-    await _loadCurrentSongAndPlay(newState);
+    try {
+      // -------------------------------------------------------------
+      // 设置 just_audio Playlist。
+      // -------------------------------------------------------------
+
+      await _audioPlayer.setPlaylist(
+        filePaths: paths,
+        initialIndex: request.index,
+        initialPosition: Duration.zero,
+      );
+
+      if (!ref.mounted ||
+          operationId != _operationId) {
+        return;
+      }
+
+      // -------------------------------------------------------------
+      // 应用当前播放模式。
+      // -------------------------------------------------------------
+
+      await _applyPlayMode(
+        ref.read(playModeProvider),
+        persist: false,
+      );
+
+      if (!ref.mounted ||
+          operationId != _operationId) {
+        return;
+      }
+
+      await _audioPlayer.play();
+
+      if (!ref.mounted ||
+          operationId != _operationId) {
+        return;
+      }
+
+      state = newState.copyWith(
+        isPlaying: true,
+        positionMs: 0,
+      );
+    } finally {
+      _ignoreIndexChange = false;
+    }
   }
 
   // =================================================================
@@ -278,8 +471,13 @@ class PlayerController extends Notifier<PlaybackState?> {
       throw StateError('播放器尚未初始化');
     }
 
-    if (index < 0 || index >= current.queue.length) {
-      throw RangeError.index(index, current.queue, 'index');
+    if (index < 0 ||
+        index >= current.queue.length) {
+      throw RangeError.index(
+        index,
+        current.queue,
+        'index',
+      );
     }
 
     final newState = current.copyWith(
@@ -290,122 +488,79 @@ class PlayerController extends Notifier<PlaybackState?> {
 
     state = newState;
 
-    await _database.updateCurrentIndex(
-      currentIndex: index,
-      positionMs: 0,
-      isPlaying: true,
-    );
+    final operationId = ++_operationId;
 
-    await _loadCurrentSongAndPlay(newState);
+    _ignoreIndexChange = true;
+
+    try {
+      await _audioPlayer.playAt(index);
+
+      if (!ref.mounted ||
+          operationId != _operationId) {
+        return;
+      }
+
+      await _database.updateCurrentIndex(
+        currentIndex: index,
+        positionMs: 0,
+        isPlaying: true,
+      );
+    } finally {
+      _ignoreIndexChange = false;
+    }
   }
 
   // =================================================================
-  // 加载当前歌曲
+  // 播放模式
   // =================================================================
 
-  Future<void> _loadCurrentSongAndPlay(
-    PlaybackState playbackState, {
-    Duration initialPosition = Duration.zero,
+  /// 设置播放模式。
+  ///
+  /// 这里同时完成两件事情：
+  ///
+  /// 1. 更新 Riverpod 的 playModeProvider
+  /// 2. 更新 just_audio 的真实播放模式
+  Future<void> setPlayMode(
+    PlayMode mode,
+  ) async {
+    await _applyPlayMode(
+      mode,
+      persist: true,
+    );
+  }
+
+  Future<void> _applyPlayMode(
+    PlayMode mode, {
+    required bool persist,
   }) async {
-    final songId = playbackState.currentSongId;
-
-    if (songId == null) {
-      return;
-    }
-
-    // ---------------------------------------------------------------
-    // 每次播放操作生成新的 ID。
+    // =============================================================
+    // 第一件事：
     //
-    // 例如：
+    // 更新 Riverpod。
     //
-    // A 正在加载
-    // ↓
-    // 用户马上点击 B
+    // 这是之前 UI 不刷新的根本修复。
+    // =============================================================
+
+    ref.read(playModeProvider.notifier).state = mode;
+
+    // =============================================================
+    // 第二件事：
     //
-    // A 加载完成后不能重新播放 A。
-    // ---------------------------------------------------------------
+    // 真正更新 just_audio。
+    // =============================================================
 
-    final operationId = ++_operationId;
+    await _audioPlayer.setPlayMode(mode);
 
-    final repository = MusicRepository();
+    // =============================================================
+    // 当前数据库还没有 playback_mode 字段。
+    //
+    // 所以暂时只保存在内存中。
+    // =============================================================
 
-    final song = await repository.getSongById(songId);
-
-    if (!ref.mounted || operationId != _operationId) {
-      return;
-    }
-
-    if (song == null) {
-      debugPrint('找不到歌曲: $songId');
-
-      state = playbackState.copyWith(isPlaying: false);
-
-      return;
-    }
-
-    final filePath = song.path;
-
-    if (filePath.trim().isEmpty) {
-      debugPrint('歌曲文件路径为空: $songId');
-
-      state = playbackState.copyWith(isPlaying: false);
-
-      return;
-    }
-
-    try {
-      await _audioPlayer.playFile(filePath, initialPosition: initialPosition);
-
-      // -------------------------------------------------------------
-      // 如果加载过程中用户又切了下一首：
-      //
-      // 当前操作已经失效。
-      // -------------------------------------------------------------
-
-      if (!ref.mounted || operationId != _operationId) {
-        return;
-      }
-
-      final current = state;
-
-      if (current == null) {
-        return;
-      }
-
-      state = current.copyWith(
-        positionMs: initialPosition.inMilliseconds,
-        isPlaying: true,
-      );
-    } on PlayerInterruptedException {
-      // -------------------------------------------------------------
-      // 快速切歌时，just_audio 可能主动中断旧的加载操作。
-      //
-      // 这种情况不是播放错误。
-      // -------------------------------------------------------------
-
-      if (operationId != _operationId) {
-        return;
-      }
-
-      debugPrint('歌曲加载被新的播放操作中断: $filePath');
-    } catch (e, stack) {
+    if (persist) {
       debugPrint(
-        '加载歌曲失败: $filePath\n'
-        '$e\n'
-        '$stack',
+        '播放模式已切换: ${mode.label}',
       );
-
-      if (!ref.mounted || operationId != _operationId) {
-        return;
-      }
-
-      final current = state;
-
-      if (current != null) {
-        state = current.copyWith(isPlaying: false);
-      }
-
-      await _database.updatePosition(positionMs: 0, isPlaying: false);
     }
   }
 
@@ -427,17 +582,16 @@ class PlayerController extends Notifier<PlaybackState?> {
     }
   }
 
-  /// 播放。
+  // =================================================================
+  // 恢复播放
+  // =================================================================
+
   Future<void> resume() async {
     final current = state;
 
     if (current == null) {
       return;
     }
-
-    // ---------------------------------------------------------------
-    // 已经有音频源时，直接恢复。
-    // ---------------------------------------------------------------
 
     try {
       await _audioPlayer.play();
@@ -446,27 +600,77 @@ class PlayerController extends Notifier<PlaybackState?> {
         return;
       }
 
-      final newPosition = _audioPlayer.position.inMilliseconds;
+      state = current.copyWith(
+        positionMs:
+            _audioPlayer.position.inMilliseconds,
+        isPlaying: true,
+      );
 
-      state = current.copyWith(positionMs: newPosition, isPlaying: true);
-
-      await _database.updatePosition(positionMs: newPosition, isPlaying: true);
+      await _database.updatePosition(
+        positionMs:
+            _audioPlayer.position.inMilliseconds,
+        isPlaying: true,
+      );
     } catch (e) {
-      debugPrint('恢复播放失败: $e');
+      debugPrint(
+        '恢复播放失败: $e',
+      );
 
-      // -------------------------------------------------------------
-      // 如果 AudioPlayer 当前没有音频源，
-      // 重新加载当前歌曲。
-      // -------------------------------------------------------------
-
-      await _loadCurrentSongAndPlay(
+      await _reloadCurrentSongAndPlay(
         current,
-        initialPosition: Duration(milliseconds: current.positionMs),
       );
     }
   }
 
-  /// 暂停。
+  // =================================================================
+  // 重新加载当前歌曲
+  // =================================================================
+
+  Future<void> _reloadCurrentSongAndPlay(
+    PlaybackState current,
+  ) async {
+    final paths = await _getSongPaths(
+      current.queue,
+    );
+
+    if (!ref.mounted) {
+      return;
+    }
+
+    _ignoreIndexChange = true;
+
+    try {
+      await _audioPlayer.setPlaylist(
+        filePaths: paths,
+        initialIndex: current.currentIndex,
+        initialPosition: Duration(
+          milliseconds: current.positionMs,
+        ),
+      );
+
+      await _applyPlayMode(
+        ref.read(playModeProvider),
+        persist: false,
+      );
+
+      await _audioPlayer.play();
+
+      if (!ref.mounted) {
+        return;
+      }
+
+      state = current.copyWith(
+        isPlaying: true,
+      );
+    } finally {
+      _ignoreIndexChange = false;
+    }
+  }
+
+  // =================================================================
+  // 暂停
+  // =================================================================
+
   Future<void> pause() async {
     final current = state;
 
@@ -474,7 +678,8 @@ class PlayerController extends Notifier<PlaybackState?> {
       return;
     }
 
-    final positionMs = _audioPlayer.position.inMilliseconds;
+    final positionMs =
+        _audioPlayer.position.inMilliseconds;
 
     await _audioPlayer.pause();
 
@@ -482,16 +687,24 @@ class PlayerController extends Notifier<PlaybackState?> {
       return;
     }
 
-    state = current.copyWith(positionMs: positionMs, isPlaying: false);
+    state = current.copyWith(
+      positionMs: positionMs,
+      isPlaying: false,
+    );
 
-    await _database.updatePosition(positionMs: positionMs, isPlaying: false);
+    await _database.updatePosition(
+      positionMs: positionMs,
+      isPlaying: false,
+    );
   }
 
   // =================================================================
   // Seek
   // =================================================================
 
-  Future<void> seek(Duration position) async {
+  Future<void> seek(
+    Duration position,
+  ) async {
     final current = state;
 
     if (current == null) {
@@ -504,7 +717,9 @@ class PlayerController extends Notifier<PlaybackState?> {
       return;
     }
 
-    state = current.copyWith(positionMs: position.inMilliseconds);
+    state = current.copyWith(
+      positionMs: position.inMilliseconds,
+    );
   }
 
   // =================================================================
@@ -514,26 +729,44 @@ class PlayerController extends Notifier<PlaybackState?> {
   Future<void> next() async {
     final current = state;
 
-    if (current == null || current.queue.isEmpty) {
+    if (current == null ||
+        current.queue.isEmpty) {
       return;
     }
 
-    final nextIndex = current.currentIndex + 1;
+    final mode =
+        ref.read(playModeProvider);
 
-    if (nextIndex >= current.queue.length) {
-      // 已经是最后一首。
-      //
-      // 暂时保持现有“顺序播放到末尾停止”的行为。
-      final positionMs = _audioPlayer.position.inMilliseconds;
+    // ---------------------------------------------------------------
+    // 列表循环
+    // ---------------------------------------------------------------
 
-      state = current.copyWith(positionMs: positionMs, isPlaying: false);
-
-      await _database.updatePosition(positionMs: positionMs, isPlaying: false);
+    if (mode == PlayMode.loop) {
+      if (_audioPlayer.hasNext) {
+        await _audioPlayer.next();
+      } else {
+        await _audioPlayer.playAt(0);
+      }
 
       return;
     }
 
-    await playAt(nextIndex);
+    // ---------------------------------------------------------------
+    // 随机 / 顺序
+    // ---------------------------------------------------------------
+
+    if (_audioPlayer.hasNext) {
+      await _audioPlayer.next();
+
+      return;
+    }
+
+    // ---------------------------------------------------------------
+    // 已经到最后一首。
+    // 顺序 / 随机模式停止。
+    // ---------------------------------------------------------------
+
+    await _stopAtEnd();
   }
 
   // =================================================================
@@ -543,24 +776,39 @@ class PlayerController extends Notifier<PlaybackState?> {
   Future<void> previous() async {
     final current = state;
 
-    if (current == null || current.queue.isEmpty) {
+    if (current == null ||
+        current.queue.isEmpty) {
       return;
     }
 
-    final previousIndex = current.currentIndex - 1;
+    // ---------------------------------------------------------------
+    // just_audio 会自己维护：
+    //
+    // shuffle order
+    // previous history
+    //
+    // 所以随机模式下上一首也是真正正确的。
+    // ---------------------------------------------------------------
 
-    if (previousIndex < 0) {
-      // 已经是第一首。
-      //
-      // 保留原来的行为。
+    if (_audioPlayer.hasPrevious) {
+      await _audioPlayer.previous();
+
       return;
     }
 
-    await playAt(previousIndex);
+    // ---------------------------------------------------------------
+    // 第一首：
+    //
+    // 保持原来的行为，回到当前歌曲开头。
+    // ---------------------------------------------------------------
+
+    await _audioPlayer.seek(
+      Duration.zero,
+    );
   }
 
   // =================================================================
-  // 歌曲播放完成
+  // 播放完成
   // =================================================================
 
   Future<void> _handleCompleted() async {
@@ -570,45 +818,54 @@ class PlayerController extends Notifier<PlaybackState?> {
       return;
     }
 
+    final mode =
+        ref.read(playModeProvider);
+
     // ---------------------------------------------------------------
-    // 如果还有下一首：
+    // 单曲循环 / 列表循环
     //
-    // 自动播放下一首。
+    // just_audio 自己处理。
     // ---------------------------------------------------------------
 
-    final nextIndex = current.currentIndex + 1;
-
-    if (nextIndex < current.queue.length) {
-      await playAt(nextIndex);
+    if (mode == PlayMode.singleLoop ||
+        mode == PlayMode.loop) {
       return;
     }
 
     // ---------------------------------------------------------------
-    // Queue 已经播放完成。
+    // 顺序 / 随机
     //
-    // 当前保持：
-    //
-    // 最后一首播放结束
-    // ↓
-    // 停止
-    //
-    // 后面接入 PlayMode 时再处理：
-    // - 单曲循环
-    // - 列表循环
-    // - 随机播放
+    // 到最后停止。
     // ---------------------------------------------------------------
+
+    await _stopAtEnd();
+  }
+
+  // =================================================================
+  // 播放列表结束
+  // =================================================================
+
+  Future<void> _stopAtEnd() async {
+    final current = state;
+
+    if (current == null) {
+      return;
+    }
+
+    final positionMs =
+        _audioPlayer.position.inMilliseconds;
 
     if (!ref.mounted) {
       return;
     }
 
     state = current.copyWith(
-      positionMs: _audioPlayer.position.inMilliseconds,
+      positionMs: positionMs,
       isPlaying: false,
     );
 
     await _database.updatePosition(
-      positionMs: _audioPlayer.position.inMilliseconds,
+      positionMs: positionMs,
       isPlaying: false,
     );
   }
@@ -617,21 +874,20 @@ class PlayerController extends Notifier<PlaybackState?> {
   // 更新播放进度
   // =================================================================
 
-  /// 更新播放进度。
-  ///
-  /// 这个方法可能非常高频调用。
-  ///
-  /// 这里只更新 Riverpod。
-  ///
-  /// 不写 SQLite。
-  void updatePosition({required int positionMs, required bool isPlaying}) {
+  void updatePosition({
+    required int positionMs,
+    required bool isPlaying,
+  }) {
     final current = state;
 
     if (current == null) {
       return;
     }
 
-    state = current.copyWith(positionMs: positionMs, isPlaying: isPlaying);
+    state = current.copyWith(
+      positionMs: positionMs,
+      isPlaying: isPlaying,
+    );
   }
 
   // =================================================================
