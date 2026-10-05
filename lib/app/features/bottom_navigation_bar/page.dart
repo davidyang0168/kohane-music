@@ -77,9 +77,8 @@ class _MusicBottomNavigationBarPageState
     // 计算播放进度 (0.0 ~ 1.0)
     double progress = 0.0;
     if (playerState != null && currentSong != null) {
-      // duration 字段在 SongModel 中为以秒为单位的字符串，转换为毫秒
-      final totalDurationMs =
-          (double.tryParse(currentSong!.duration) ?? 0.0) * 1000;
+      // duration 字段在 SongModel 中为以毫秒为单位的字符串
+      final totalDurationMs = double.tryParse(currentSong!.duration) ?? 0.0;
       if (totalDurationMs > 0) {
         progress = (playerState.positionMs / totalDurationMs).clamp(0.0, 1.0);
       }

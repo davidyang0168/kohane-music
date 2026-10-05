@@ -1,3 +1,6 @@
+import 'dart:typed_data';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -27,7 +30,7 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
   void initState() {
     super.initState();
 
-    // 默认初始页为 1。
+    // 默认初始页为播放页。
     _pageController = PageController(initialPage: 1);
   }
 
@@ -45,6 +48,30 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
     // ===============================================================
 
     final player = ref.read(playerControllerProvider.notifier);
+
+    // ===============================================================
+    // 播放器状态
+    //
+    // 用于 LyricsPage：
+    //   - 当前播放位置
+    //   - 是否正在播放
+    // ===============================================================
+
+    final playbackState = ref.watch(playerControllerProvider);
+
+    final Duration position = Duration(
+      milliseconds: playbackState?.positionMs ?? 0,
+    );
+
+    final bool isPlaying = playbackState?.isPlaying ?? false;
+
+    // ===============================================================
+    // 当前歌曲
+    // ===============================================================
+
+    final currentSongAsync = ref.watch(currentSongProvider);
+
+    final currentSong = currentSongAsync.hasValue ? currentSongAsync.value : null;
 
     // ===============================================================
     // 当前播放模式
@@ -86,6 +113,8 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
           children: [
             // =========================================================
             // Index 0
+            //
+            // 播放列表
             // =========================================================
             const PlayListPage(),
 
@@ -135,8 +164,6 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
               // -----------------------------------------------------
               // 播放模式
               //
-              // 这里不再只修改页面自己的变量。
-              //
               // 真正修改 PlayerController。
               // -----------------------------------------------------
               onPlayModeChanged: (mode) {
@@ -147,16 +174,82 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
             // =========================================================
             // Index 2
             //
-            // 保留你原来的歌词页代码。
+            // 歌词页面
             // =========================================================
+            LyricsPage(
+              // -------------------------------------------------------
+              // 当前歌曲
+              //
+              // SongModel -> LyricSongInfo
+              // -------------------------------------------------------
+              currentSong: currentSong == null
+                  ? null
+                  : LyricSongInfo(
+                      id: currentSong.id.toString(),
+                      title: currentSong.title ?? '未知标题',
+                      artist: currentSong.artist ?? '未知艺术家',
+                      rawLyrics: currentSong.lyrics,
+                      filePath: currentSong.path
+                    ),
 
-            // LyricsPage(
-            //   onLockChanged: (isLocked) {
-            //     setState(() {
-            //       _isLyricsLocked = isLocked;
-            //     });
-            //   },
-            // ),
+              // -------------------------------------------------------
+              // 当前播放位置
+              // -------------------------------------------------------
+              position: position,
+
+              // -------------------------------------------------------
+              // 播放状态
+              // -------------------------------------------------------
+              isPlaying: isPlaying,
+
+              // -------------------------------------------------------
+              // 歌词点击跳转
+              // -------------------------------------------------------
+              onSeek: (position) {
+                player.seek(position);
+              },
+
+              // -------------------------------------------------------
+              // 歌词锁定状态
+              //
+              // LyricsPage 锁定后：
+              //   1. PageView 禁止左右滑动
+              //   2. PlayerMainPage 禁止返回
+              // -------------------------------------------------------
+              onLockChanged: (isLocked) {
+                setState(() {
+                  _isLyricsLocked = isLocked;
+                });
+              },
+
+              // -------------------------------------------------------
+              // 封面
+              //
+              // 当前 SongModel 保存的是封面缩略图路径。
+              // LyricsPage 只需要 Uint8List。
+              // -------------------------------------------------------
+              fetchArtworkBytes: (songId) async {
+                final song = currentSong;
+
+                if (song == null) {
+                  return null;
+                }
+
+                final String coverPath = song.coverThumbnailPath ?? '';
+
+                if (coverPath.isEmpty) {
+                  return null;
+                }
+
+                final file = File(coverPath);
+
+                if (!await file.exists()) {
+                  return null;
+                }
+
+                return file.readAsBytes();
+              },
+            ),
           ],
         ),
       ),
