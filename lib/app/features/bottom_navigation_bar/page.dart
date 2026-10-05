@@ -1,0 +1,209 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../core/widget/kohane_floating_bottom_bar.dart';
+import '../player/player_provider.dart';
+import '../songs/data/models/song_model.dart';
+import '../songs/presentation/providers/song_list_provider.dart';
+
+/// 页面底部的导航栏
+class MusicBottomNavigationBarPage extends ConsumerStatefulWidget {
+  final StatefulNavigationShell navigationShell;
+
+  const MusicBottomNavigationBarPage({
+    super.key,
+    required this.navigationShell,
+  });
+
+  @override
+  ConsumerState<MusicBottomNavigationBarPage> createState() =>
+      _MusicBottomNavigationBarPageState();
+}
+
+class _MusicBottomNavigationBarPageState
+    extends ConsumerState<MusicBottomNavigationBarPage> {
+  // 定义底部导航项配置
+  final List<FloatingBottomNavItem> _navItems = const [
+    FloatingBottomNavItem(
+      icon: Icons.home_outlined,
+      activeIcon: Icons.home_rounded,
+      label: '首页',
+    ),
+    FloatingBottomNavItem(
+      icon: Icons.queue_music_outlined,
+      activeIcon: Icons.queue_music_rounded,
+      label: '歌单',
+    ),
+    FloatingBottomNavItem(
+      icon: Icons.library_music_outlined,
+      activeIcon: Icons.library_music_rounded,
+      label: '乐库',
+    ),
+    FloatingBottomNavItem(
+      icon: Icons.person_outline_rounded,
+      activeIcon: Icons.person_rounded,
+      label: '我的',
+    ),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    // 1. 监听播放器当前状态与歌曲列表
+    final playerState = ref.watch(playerControllerProvider);
+    final songsAsync = ref.watch(songsProvider);
+
+    // 获取正在播放状态
+    final isPlaying = playerState?.isPlaying ?? false;
+
+    // 获取当前播放的歌曲模型
+    final currentSongId = playerState?.currentSongId;
+    SongModel? currentSong;
+
+    songsAsync.whenData((songList) {
+      if (currentSongId != null) {
+        try {
+          currentSong = songList.firstWhere(
+            (element) => element.id == currentSongId,
+          );
+        } catch (_) {
+          currentSong = null;
+        }
+      }
+    });
+
+    // 计算播放进度 (0.0 ~ 1.0)
+    double progress = 0.0;
+    if (playerState != null && currentSong != null) {
+      // duration 字段在 SongModel 中为以秒为单位的字符串，转换为毫秒
+      final totalDurationMs =
+          (double.tryParse(currentSong!.duration) ?? 0.0) * 1000;
+      if (totalDurationMs > 0) {
+        progress = (playerState.positionMs / totalDurationMs).clamp(0.0, 1.0);
+      }
+    }
+
+    return Scaffold(
+      extendBody: true,
+      body: widget.navigationShell,
+      bottomNavigationBar: _buildBottomNavigationBar(
+        isPlaying: isPlaying,
+        progress: progress,
+        currentSong: currentSong,
+      ),
+    );
+  }
+
+  /// 底部导航条的具体实现
+  /// 底部导航条的具体实现
+  Widget _buildBottomNavigationBar({
+    required bool isPlaying,
+    required double progress,
+    required SongModel? currentSong,
+  }) {
+    // 当前歌曲的调色板。
+    //
+    // 没有歌曲时使用默认颜色。
+    final palette = currentSong?.palette;
+
+    return KohaneFloatingBottomBar(
+      backgroundColor: Colors.transparent,
+
+      // 当前选中的 Tab。
+      selectedIndex: widget.navigationShell.currentIndex,
+
+      // Tab 列表。
+      items: _navItems,
+
+      // 当前播放状态。
+      isPlaying: isPlaying,
+
+      // 当前播放进度。
+      progress: progress,
+
+      // ============================================================
+      // 当前歌曲调色板
+      // ============================================================
+
+      /// 选中 Tab 的图标颜色。
+      ///
+      /// 当前歌曲有封面：
+      ///     使用歌曲 primary
+      ///
+      /// 没有歌曲：
+      ///     使用默认蓝色
+      activeColor: palette?.primary ?? const Color(0xFF1E88E5),
+
+      /// 未选中 Tab 的颜色。
+      ///
+      /// 这里暂时不跟随歌曲变化。
+      inactiveColor: Colors.grey.shade400,
+
+      /// 选中 Tab 的背景颜色。
+      ///
+      /// primary 本身可能颜色比较重，
+      /// 所以降低透明度。
+      activeBackgroundColor: (palette?.primary ?? const Color(0xFF1E88E5))
+          .withValues(alpha: 0.15),
+
+      // 中央唱片封面。
+      centerArtwork: _buildCenterArtwork(currentSong),
+
+      /// 播放进度颜色。
+      ///
+      /// 与当前歌曲主色保持一致。
+      progressColor: palette?.primary ?? const Color(0xFF1E88E5),
+
+      // Tab 动画。
+      animType: NavItemAnimType.expandAndSqueeze,
+
+      // Tab 点击事件。
+      onTap: _onTap,
+
+      // 中央唱片点击事件。
+      onCenterTap: _onCenterTap,
+    );
+  }
+
+  /// 切换分支路由
+  void _onTap(int index) {
+    widget.navigationShell.goBranch(
+      index,
+      // 如果再次点击当前已选中的 Tab，支持回到该分支的顶层路由
+      initialLocation: index == widget.navigationShell.currentIndex,
+    );
+  }
+
+  /// 中央唱片点击事件。
+  void _onCenterTap() {
+    context.push('/player');
+  }
+
+  /// 中央唱片封面：音频封面 Widget
+  Widget? _buildCenterArtwork(SongModel? song) {
+    if (song == null) {
+      return null;
+    }
+
+    // 优先读取缩略图封面，其次原始封面
+    final coverPath = song.coverThumbnailPath ?? song.coverOriginalPath;
+
+    if (coverPath == null || coverPath.isEmpty) {
+      return null;
+    }
+
+    final coverFile = File(coverPath);
+    if (!coverFile.existsSync()) {
+      return null;
+    }
+
+    return Container(
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        image: DecorationImage(image: FileImage(coverFile), fit: BoxFit.cover),
+      ),
+    );
+  }
+}
