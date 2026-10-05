@@ -9,6 +9,7 @@ import '../../../player/player_provider.dart';
 import '../../data/models/song_model.dart';
 import '../providers/song_list_provider.dart';
 import '../widgets/song_tile.dart';
+import '../widgets/song_tile_style.dart';
 
 class SongListPage extends ConsumerStatefulWidget {
   const SongListPage({super.key});
@@ -123,27 +124,8 @@ class _SongListPageState extends ConsumerState<SongListPage> {
         SongTile(
           song: currentSong,
           isPlaying: isPlaying,
+          theme: SongTileTheme.colorful,
           onTap: () => _songTileOnTap(index: index, songList: songList),
-
-          // 使用当前歌曲自己的调色板。
-          // SongTile 内部如果没有显式传入这些颜色，也会自动使用 song.palette。
-          activeColor: currentSong.palette.primary,
-          activeBackgroundColor: currentSong.palette.primary.withValues(
-            alpha: 0.12,
-          ),
-          tagColor: currentSong.palette.secondary,
-          tagBackgroundColor: currentSong.palette.secondary.withValues(
-            alpha: 0.12,
-          ),
-          secondaryTextColor: currentSong.palette.secondary,
-          dividerColor: currentSong.palette.mesh1.withValues(
-            alpha: 0.18,
-          ),
-          iconColor: currentSong.palette.secondary.withValues(
-            alpha: 0.65,
-          ),
-          placeholderColor: currentSong.palette.background,
-          placeholderIconColor: currentSong.palette.secondary,
         ),
       ],
     );

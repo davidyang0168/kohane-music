@@ -4,64 +4,57 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../data/models/song_model.dart';
+import 'song_tile_style.dart';
 
+/// 公共歌曲列表 Item。
+///
+/// 不同页面通过 [theme] 控制视觉风格：
+///
+/// ```dart
+/// // 黑色歌曲列表
+/// SongTile(
+///   song: song,
+///   theme: SongTileTheme.black,
+/// );
+///
+/// // 白色播放列表
+/// SongTile(
+///   song: song,
+///   theme: SongTileTheme.white,
+/// );
+///
+/// // 动态彩色
+/// SongTile(
+///   song: song,
+///   theme: SongTileTheme.colorful,
+/// );
+/// ```
+///
+/// 如果需要特殊颜色，可以通过 [colors] 完整覆盖。
 class SongTile extends StatelessWidget {
   final SongModel song;
-  final bool isPlaying;
-  final VoidCallback? onTap; // 点击回调
 
-  /// 右侧更多操作按钮点击回调。
+  /// 是否是当前正在播放的歌曲。
+  final bool isPlaying;
+
+  /// 点击歌曲。
+  final VoidCallback? onTap;
+
+  /// 点击右侧更多按钮。
   final VoidCallback? onMoreTap;
 
-  /// 右侧更多操作按钮图标。
-  ///
-  /// 如果不传，则默认使用 Icons.more_horiz。
+  /// 右侧更多按钮图标。
   final IconData? moreIcon;
 
-  /// 播放状态下的主题颜色。
+  /// SongTile 的视觉主题。
   ///
-  /// 如果不传，则使用 song.palette.primary。
-  final Color? activeColor;
+  /// 默认使用黑色主题。
+  final SongTileTheme theme;
 
-  /// 播放状态下的背景颜色。
+  /// 完整的颜色配置。
   ///
-  /// 如果不传，则使用 activeColor 的透明版本。
-  final Color? activeBackgroundColor;
-
-  /// 音质/格式标签文字颜色。
-  ///
-  /// 如果不传，则使用 song.palette.secondary。
-  final Color? tagColor;
-
-  /// 音质/格式标签背景颜色。
-  ///
-  /// 如果不传，则使用 tagColor 的透明版本。
-  final Color? tagBackgroundColor;
-
-  /// 歌手 / 专辑等辅助文字颜色。
-  ///
-  /// 如果不传，则使用 song.palette.secondary。
-  final Color? secondaryTextColor;
-
-  /// 歌曲之间的分割线颜色。
-  ///
-  /// 如果不传，则使用 song.palette.mesh1。
-  final Color? dividerColor;
-
-  /// 右侧更多操作按钮颜色。
-  ///
-  /// 如果不传，则使用 song.palette.secondary。
-  final Color? iconColor;
-
-  /// 无封面时的占位背景颜色。
-  ///
-  /// 如果不传，则使用 song.palette.background。
-  final Color? placeholderColor;
-
-  /// 无封面时的音乐图标颜色。
-  ///
-  /// 如果不传，则使用 song.palette.secondary。
-  final Color? placeholderIconColor;
+  /// 如果传入，则优先于 [theme]。
+  final SongTileColors? colors;
 
   const SongTile({
     super.key,
@@ -70,97 +63,50 @@ class SongTile extends StatelessWidget {
     this.onTap,
     this.onMoreTap,
     this.moreIcon,
-    this.activeColor,
-    this.activeBackgroundColor,
-    this.tagColor,
-    this.tagBackgroundColor,
-    this.secondaryTextColor,
-    this.dividerColor,
-    this.iconColor,
-    this.placeholderColor,
-    this.placeholderIconColor,
+    this.theme = SongTileTheme.black,
+    this.colors,
   });
 
   @override
   Widget build(BuildContext context) {
-    // 当前歌曲自己的动态调色板。
-    final palette = song.palette;
-
-    // 如果外部传入颜色，则优先使用外部颜色。
-    // 没有传入时，直接使用当前歌曲的 palette。
-    final resolvedActiveColor = activeColor ?? palette.primary;
-
-    final resolvedActiveBackgroundColor =
-        activeBackgroundColor ?? resolvedActiveColor.withValues(alpha: 0.12);
-
-    final resolvedTagColor = tagColor ?? palette.secondary;
-
-    final resolvedTagBackgroundColor =
-        tagBackgroundColor ?? resolvedTagColor.withValues(alpha: 0.12);
-
-    final resolvedSecondaryTextColor = secondaryTextColor ?? palette.secondary;
-
-    final resolvedDividerColor =
-        dividerColor ?? palette.mesh1.withValues(alpha: 0.18);
-
-    final resolvedIconColor =
-        iconColor ?? palette.secondary.withValues(alpha: 0.65);
-
-    final resolvedPlaceholderColor = placeholderColor ?? palette.background;
-
-    final resolvedPlaceholderIconColor =
-        placeholderIconColor ?? palette.secondary;
+    // 如果外部提供完整 colors，则直接使用。
+    // 否则根据 theme 自动生成颜色。
+    final resolvedColors = colors ?? SongTileColors.fromTheme(theme, song);
 
     return GestureDetector(
       onTap: onTap,
-      behavior: HitTestBehavior.opaque, // 确保空白区域也能触发点击
-      child: _buildSongTile(
-        song,
-        activeColor: resolvedActiveColor,
-        activeBackgroundColor: resolvedActiveBackgroundColor,
-        tagColor: resolvedTagColor,
-        tagBackgroundColor: resolvedTagBackgroundColor,
-        secondaryTextColor: resolvedSecondaryTextColor,
-        dividerColor: resolvedDividerColor,
-        iconColor: resolvedIconColor,
-        placeholderColor: resolvedPlaceholderColor,
-        placeholderIconColor: resolvedPlaceholderIconColor,
-      ),
+      behavior: HitTestBehavior.opaque,
+      child: _buildSongTile(song, colors: resolvedColors),
     );
   }
 
-  // 构建单行歌曲 Item
-  Widget _buildSongTile(
-    SongModel song, {
-    required Color activeColor,
-    required Color activeBackgroundColor,
-    required Color tagColor,
-    required Color tagBackgroundColor,
-    required Color secondaryTextColor,
-    required Color dividerColor,
-    required Color iconColor,
-    required Color placeholderColor,
-    required Color placeholderIconColor,
-  }) {
-    // 处理可空字段的默认展示逻辑
+  /// 构建单行歌曲 Item。
+  Widget _buildSongTile(SongModel song, {required SongTileColors colors}) {
+    // 处理歌曲名称。
     final displayTitle = (song.title != null && song.title!.trim().isNotEmpty)
         ? song.title!
         : song.fileName;
+
+    // 处理歌手。
     final displayArtist =
         (song.artist != null && song.artist!.trim().isNotEmpty)
         ? song.artist!
         : '未知歌手';
+
+    // 专辑。
     final displayAlbum = song.album;
 
-    // 优先取缩略图路径，无缩略图取原图路径
+    // 优先使用缩略图，没有缩略图则使用原图。
     final coverPath = song.coverThumbnailPath ?? song.coverOriginalPath;
 
     return Container(
-      color: isPlaying ? activeBackgroundColor : Colors.transparent,
+      color: isPlaying ? colors.activeBackground : Colors.transparent,
       padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 10.w),
       child: Row(
         children: [
-          // 封面图片 / 占位图
+          // ============================================================
+          // 封面
+          // ============================================================
           ClipRRect(
             borderRadius: BorderRadius.circular(12.r),
             child: (coverPath != null && coverPath.isNotEmpty)
@@ -169,25 +115,31 @@ class SongTile extends StatelessWidget {
                     width: 52.w,
                     height: 52.w,
                     fit: BoxFit.cover,
-                    errorBuilder: (context, error, stackTrace) =>
-                        _buildPlaceholder(
-                          backgroundColor: placeholderColor,
-                          iconColor: placeholderIconColor,
-                        ),
+                    errorBuilder: (context, error, stackTrace) {
+                      return _buildPlaceholder(
+                        backgroundColor: colors.placeholder,
+                        iconColor: colors.placeholderIcon,
+                      );
+                    },
                   )
                 : _buildPlaceholder(
-                    backgroundColor: placeholderColor,
-                    iconColor: placeholderIconColor,
+                    backgroundColor: colors.placeholder,
+                    iconColor: colors.placeholderIcon,
                   ),
           ),
+
           SizedBox(width: 12.w),
 
+          // ============================================================
           // 歌曲信息
+          // ============================================================
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                // ------------------------------------------------------
                 // 歌名
+                // ------------------------------------------------------
                 Text(
                   displayTitle,
                   maxLines: 1,
@@ -195,24 +147,25 @@ class SongTile extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 15.sp,
                     fontWeight: FontWeight.bold,
-                    color: isPlaying ? activeColor : Colors.black87,
+                    color: isPlaying ? colors.active : colors.title,
                   ),
                 ),
+
                 SizedBox(height: 4.w),
 
-                // 标签 + 歌手/专辑
+                // ------------------------------------------------------
+                // 标签 + 歌手 / 专辑
+                // ------------------------------------------------------
                 Row(
                   children: [
-                    // 音质/格式标签 (采用文件后缀展示)
+                    // 音质 / 格式标签
                     Container(
                       padding: EdgeInsets.symmetric(
                         horizontal: 4.w,
                         vertical: 1.w,
                       ),
                       decoration: BoxDecoration(
-                        color: isPlaying
-                            ? tagBackgroundColor
-                            : tagColor.withValues(alpha: 0.12),
+                        color: colors.tagBackground,
                         borderRadius: BorderRadius.circular(4.r),
                       ),
                       child: Text(
@@ -220,25 +173,27 @@ class SongTile extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 10.sp,
                           fontWeight: FontWeight.w600,
-                          color: isPlaying ? tagColor : tagColor,
+                          color: colors.tag,
                         ),
                       ),
                     ),
+
                     SizedBox(width: 6.w),
 
-                    // 正在播放提示 或 歌手/专辑信息
+                    // --------------------------------------------------
+                    // 正在播放 / 歌手 + 专辑
+                    // --------------------------------------------------
                     Expanded(
                       child: Text(
                         isPlaying
                             ? '正在播放 · $displayArtist'
-                            : '$displayArtist${(displayAlbum != null && displayAlbum.isNotEmpty) ? " · $displayAlbum" : ""}',
+                            : '$displayArtist'
+                                  '${(displayAlbum != null && displayAlbum.isNotEmpty) ? " · $displayAlbum" : ""}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 12.sp,
-                          color: isPlaying
-                              ? secondaryTextColor.withValues(alpha: 0.8)
-                              : secondaryTextColor.withValues(alpha: 0.75),
+                          color: colors.secondary,
                         ),
                       ),
                     ),
@@ -248,10 +203,12 @@ class SongTile extends StatelessWidget {
             ),
           ),
 
-          // 右侧更多操作按钮 "..."
+          // ============================================================
+          // 更多操作
+          // ============================================================
           IconButton(
             onPressed: onMoreTap,
-            icon: Icon(moreIcon ?? Icons.more_horiz, color: iconColor),
+            icon: Icon(moreIcon ?? Icons.more_horiz, color: colors.icon),
             constraints: const BoxConstraints(),
             padding: EdgeInsets.zero,
           ),
@@ -260,7 +217,7 @@ class SongTile extends StatelessWidget {
     );
   }
 
-  // 默认封面占位图 (无封面时显示)
+  /// 无封面时的占位图。
   Widget _buildPlaceholder({
     required Color backgroundColor,
     required Color iconColor,

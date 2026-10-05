@@ -181,7 +181,7 @@ class _MusicPlayerPageState extends ConsumerState<MusicPlayerPage>
     bottomStop = bottomStop.clamp(topStop + 0.1, 1.0);
 
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: Colors.transparent,
 
       body: Stack(
         children: [
@@ -377,23 +377,56 @@ class _MusicPlayerPageState extends ConsumerState<MusicPlayerPage>
   // =================================================================
   // 模糊背景
   // =================================================================
+  // =================================================================
+  // 模糊背景
+  // =================================================================
+  //
+  // 关键：
+  //
+  // ImageFiltered + Gaussian Blur 会在图片边缘产生扩散区域。
+  // 如果图片刚好铺满屏幕，模糊后边缘可能露出 Scaffold 背景。
+  //
+  // 解决方式：
+  //
+  // 1. ClipRect：限制最终绘制区域
+  // 2. Transform.scale：先把图片放大
+  // 3. ImageFiltered：再进行高斯模糊
+  //
+  // 这样模糊后的边缘永远不会露出黑边。
+  // =================================================================
 
   Widget _buildBlurBackground(Uint8List? blurBytes) {
     if (blurBytes == null) {
-      return const SizedBox.shrink();
+      return const ColoredBox(color: Colors.black);
     }
 
-    return ImageFiltered(
-      imageFilter: ImageFilter.blur(sigmaX: 50, sigmaY: 50),
+    return ClipRect(
+      child: Transform.scale(
+        // -------------------------------------------------------------
+        // 给高斯模糊预留边缘空间。
+        //
+        // 50 sigma 的模糊扩散范围比较大，
+        // 1.15 可以避免左右边缘露底。
+        // -------------------------------------------------------------
+        scale: 2,
 
-      child: Image.memory(
-        blurBytes,
+        child: ImageFiltered(
+          imageFilter: ImageFilter.blur(sigmaX: 50, sigmaY: 50),
 
-        fit: BoxFit.cover,
+          child: Image.memory(
+            blurBytes,
 
-        gaplessPlayback: true,
+            width: double.infinity,
+            height: double.infinity,
 
-        cacheWidth: 300,
+            fit: BoxFit.cover,
+            alignment: Alignment.center,
+
+            gaplessPlayback: true,
+
+            cacheWidth: 300,
+          ),
+        ),
       ),
     );
   }

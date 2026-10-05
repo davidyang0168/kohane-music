@@ -71,7 +71,9 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
 
     final currentSongAsync = ref.watch(currentSongProvider);
 
-    final currentSong = currentSongAsync.hasValue ? currentSongAsync.value : null;
+    final currentSong = currentSongAsync.hasValue
+        ? currentSongAsync.value
+        : null;
 
     // ===============================================================
     // 当前播放模式
@@ -95,7 +97,7 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
       },
 
       child: Scaffold(
-        backgroundColor: Colors.black,
+        backgroundColor: Colors.transparent,
 
         body: PageView(
           controller: _pageController,
@@ -108,8 +110,8 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
 
           physics: _isLyricsLocked
               ? const NeverScrollableScrollPhysics()
-              : const BouncingScrollPhysics(),
-
+              : const PageScrollPhysics(parent: ClampingScrollPhysics()),
+              
           children: [
             // =========================================================
             // Index 0
@@ -189,7 +191,7 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
                       title: currentSong.title ?? '未知标题',
                       artist: currentSong.artist ?? '未知艺术家',
                       rawLyrics: currentSong.lyrics,
-                      filePath: currentSong.path
+                      filePath: currentSong.path,
                     ),
 
               // -------------------------------------------------------
