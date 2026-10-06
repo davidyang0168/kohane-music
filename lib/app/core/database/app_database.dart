@@ -14,7 +14,7 @@ class AppDatabase {
   ///
   /// 1. version + 1
   /// 2. 在 onUpgrade 中增加迁移代码
-  static const int _databaseVersion = 2;
+  static const int _databaseVersion = 1;
 
   Database? _db;
 
@@ -143,65 +143,8 @@ class AppDatabase {
   }
 
   /// 数据库升级。
-  ///
-  /// 当前：
-  ///
-  /// v1
-  /// ↓
-  /// v2
-  ///
-  /// 新增歌曲调色板字段。
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
-    // ============================================================
-    // v1 -> v2
-    // ============================================================
-
-    if (oldVersion < 2) {
-      await db.execute('''
-        ALTER TABLE songs
-        ADD COLUMN palette_version INTEGER NOT NULL DEFAULT 1
-      ''');
-
-      await db.execute('''
-        ALTER TABLE songs
-        ADD COLUMN palette_primary INTEGER NOT NULL DEFAULT 0xFF9E9E9E
-      ''');
-
-      await db.execute('''
-        ALTER TABLE songs
-        ADD COLUMN palette_secondary INTEGER NOT NULL DEFAULT 0xFF616161
-      ''');
-
-      await db.execute('''
-        ALTER TABLE songs
-        ADD COLUMN palette_background INTEGER NOT NULL DEFAULT 0xFF151515
-      ''');
-
-      await db.execute('''
-        ALTER TABLE songs
-        ADD COLUMN palette_mesh_1 INTEGER NOT NULL DEFAULT 0xFF151515
-      ''');
-
-      await db.execute('''
-        ALTER TABLE songs
-        ADD COLUMN palette_mesh_2 INTEGER NOT NULL DEFAULT 0xFF292929
-      ''');
-
-      await db.execute('''
-        ALTER TABLE songs
-        ADD COLUMN palette_mesh_3 INTEGER NOT NULL DEFAULT 0xFF3A3A3A
-      ''');
-
-      await db.execute('''
-        ALTER TABLE songs
-        ADD COLUMN palette_mesh_4 INTEGER NOT NULL DEFAULT 0xFF202020
-      ''');
-
-      await db.execute('''
-        ALTER TABLE songs
-        ADD COLUMN palette_mesh_5 INTEGER NOT NULL DEFAULT 0xFF101010
-      ''');
-    }
+    // 当前为初始版本 1，暂无升级逻辑。
   }
 
   /// 关闭数据库。
