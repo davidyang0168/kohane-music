@@ -34,7 +34,7 @@ class ScanFile {
 
       // 4. 通知UI更新信息
       _updateProgress(context, message: '页面信息更新中...');
-      
+
       ref.invalidate(songsProvider);
 
       // 扫描完成
@@ -88,14 +88,18 @@ class _ScanProgressController {
   static final message = ValueNotifier<String>('准备扫描...');
 }
 
-/// 扫描进度 Dialog。
+/// 扫描进度 Dialog（优化了圆角和主题色）
 class _ScanProgressDialog extends StatelessWidget {
   const _ScanProgressDialog();
 
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('扫描本地音乐'),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      title: const Text(
+        '扫描本地音乐',
+        style: TextStyle(fontWeight: FontWeight.bold),
+      ),
       content: ValueListenableBuilder<String>(
         valueListenable: _ScanProgressController.message,
         builder: (context, message, child) {
@@ -103,9 +107,15 @@ class _ScanProgressDialog extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const LinearProgressIndicator(),
+              const LinearProgressIndicator(
+                color: Color(0xFF6C5CE7),
+                backgroundColor: Color(0xFFF1F2F6),
+              ),
               const SizedBox(height: 20),
-              Text(message),
+              Text(
+                message,
+                style: const TextStyle(fontSize: 14, color: Color(0xFF2D3436)),
+              ),
             ],
           );
         },
