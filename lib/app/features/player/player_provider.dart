@@ -254,8 +254,7 @@ class PlayerController extends Notifier<PlaybackState?> {
   // =================================================================
   // 恢复播放器
   // =================================================================
-
-  Future<void> _restore() async {
+Future<void> _restore() async {
     final restoredState = await _database.restoreState();
 
     if (!ref.mounted) {
@@ -266,16 +265,16 @@ class PlayerController extends Notifier<PlaybackState?> {
       return;
     }
 
-    state = restoredState;
+    // App 重启后恢复歌曲、播放队列、播放位置，
+    // 但不恢复“正在播放”状态。
+    state = restoredState.copyWith(isPlaying: false);
 
     try {
       // -------------------------------------------------------------
       // 恢复整个播放列表。
       // -------------------------------------------------------------
 
-      final paths = await _getSongPaths(
-        restoredState.queue,
-      );
+      final paths = await _getSongPaths(restoredState.queue);
 
       if (!ref.mounted) {
         return;
@@ -284,9 +283,7 @@ class PlayerController extends Notifier<PlaybackState?> {
       if (paths.length != restoredState.queue.length) {
         debugPrint('恢复播放列表失败：部分歌曲不存在');
 
-        state = restoredState.copyWith(
-          isPlaying: false,
-        );
+        state = restoredState.copyWith(isPlaying: false);
 
         return;
       }
@@ -294,9 +291,7 @@ class PlayerController extends Notifier<PlaybackState?> {
       await _audioPlayer.setPlaylist(
         filePaths: paths,
         initialIndex: restoredState.currentIndex,
-        initialPosition: Duration(
-          milliseconds: restoredState.positionMs,
-        ),
+        initialPosition: Duration(milliseconds: restoredState.positionMs),
       );
 
       // -------------------------------------------------------------
@@ -305,18 +300,14 @@ class PlayerController extends Notifier<PlaybackState?> {
       // App 重启默认使用顺序播放。
       // -------------------------------------------------------------
 
-      await _applyPlayMode(
-        PlayMode.sequence,
-        persist: false,
-      );
+      await _applyPlayMode(PlayMode.sequence, persist: false);
 
       // -------------------------------------------------------------
-      // 恢复之前的播放状态。
+      // App 重启后自动播放。
+      // if (restoredState.isPlaying) {
+      //   await _audioPlayer.play();
+      // }
       // -------------------------------------------------------------
-
-      if (restoredState.isPlaying) {
-        await _audioPlayer.play();
-      }
     } catch (e, stack) {
       debugPrint(
         '恢复播放器失败:\n'
@@ -324,9 +315,7 @@ class PlayerController extends Notifier<PlaybackState?> {
         '$stack',
       );
 
-      state = restoredState.copyWith(
-        isPlaying: false,
-      );
+      state = restoredState.copyWith(isPlaying: false);
     }
   }
 
