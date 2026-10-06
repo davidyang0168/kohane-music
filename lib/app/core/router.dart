@@ -52,7 +52,7 @@ class AppRouter {
 
   static final GoRouter router = GoRouter(
     // 初始加载页面
-    initialLocation: '/song_list',
+    initialLocation: '/home',
 
     //路由重定向守卫（如拦截未经认证的用户跳转到登录页）
     redirect: (BuildContext context, GoRouterState state) => null,

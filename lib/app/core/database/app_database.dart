@@ -140,6 +140,60 @@ class AppDatabase {
         song_id TEXT NOT NULL
       )
     ''');
+
+    // ============================================================
+    // 每小时播放统计
+    // ============================================================
+
+    await db.execute('''
+      CREATE TABLE play_hourly_stats (
+        song_id TEXT NOT NULL,
+
+        -- 当前小时的开始时间。
+        --
+        -- 例如：
+        -- 2026-10-07 15:00:00
+        --
+        -- 使用 Unix 时间戳保存，而不是保存字符串，
+        -- 方便以后进行排序、范围查询和统计。
+        hour_timestamp INTEGER NOT NULL,
+
+        -- 当前歌曲在这个小时内的播放次数。
+        hourly_count INTEGER NOT NULL DEFAULT 0,
+
+        -- 最近一次达到播放阈值的时间。
+        last_played_at INTEGER NOT NULL,
+
+        PRIMARY KEY (song_id, hour_timestamp)
+      )
+    ''');
+
+    // 按小时查询统计时使用。
+    await db.execute('''
+      CREATE INDEX idx_hourly_stats_time
+      ON play_hourly_stats(hour_timestamp)
+    ''');
+
+    // ============================================================
+    // App 设置
+    // ============================================================
+
+    await db.execute('''
+      CREATE TABLE app_settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      )
+    ''');
+
+    // 默认播放统计阈值。
+    //
+    // 0.5 = 50%
+    //
+    // 后续可以通过 PlayStatisticsService 动态修改。
+    await db.insert('app_settings', {
+      'key': 'play_count_threshold',
+      'value': '0.5',
+    });
   }
 
   /// 数据库升级。
