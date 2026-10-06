@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:kohane/app/features/home/system_playlist_page.dart';
 import 'package:kohane/app/features/player/pages/player_main_page.dart';
 import 'package:kohane/app/features/songs/presentation/pages/song_list_page.dart';
 
 import '../features/bottom_navigation_bar/page.dart';
+import '../features/playlist/playlist_screen.dart';
 import '../features/setting/page.dart';
 
 //路由定义列表
@@ -24,21 +26,12 @@ List<RouteBase> _routes = [
 List<StatefulShellBranch> _branchesRoutes = [
   StatefulShellBranch(
     routes: <RouteBase>[
-      GoRoute(
-        path: '/a',
-        builder: (context, state) =>
-            Container(color: Colors.amber.withOpacity(0.1)),
-      ),
+      GoRoute(path: '/home', builder: (context, state) => SystemPlaylistPage()),
     ],
   ),
   StatefulShellBranch(
     routes: <RouteBase>[
-      GoRoute(
-        path: '/b',
-        builder: (context, state) => Container(
-          color: const Color.fromARGB(255, 86, 111, 112).withOpacity(0.1),
-        ),
-      ),
+      GoRoute(path: '/playlist', builder: (context, state) => PlaylistScreen()),
     ],
   ),
   StatefulShellBranch(
