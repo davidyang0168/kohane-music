@@ -10,32 +10,25 @@ import 'song_tile_style.dart';
 ///
 /// 不同页面通过 [theme] 控制视觉风格：
 ///
-/// ```dart
-/// // 黑色歌曲列表
-/// SongTile(
-///   song: song,
-///   theme: SongTileTheme.black,
-/// );
+/// black    : 黑色文字，适合普通歌曲列表。
+/// white    : 白色文字，适合播放列表页 / 深色背景。
+/// colorful : 使用歌曲自己的动态调色板。
 ///
-/// // 白色播放列表
-/// SongTile(
-///   song: song,
-///   theme: SongTileTheme.white,
-/// );
+/// 当前歌曲可以进一步区分：
 ///
-/// // 动态彩色
-/// SongTile(
-///   song: song,
-///   theme: SongTileTheme.colorful,
-/// );
-/// ```
+/// isPlaying = true
+///   正在播放
 ///
-/// 如果需要特殊颜色，可以通过 [colors] 完整覆盖。
+/// isPaused = true
+///   当前歌曲，但已经暂停
 class SongTile extends StatelessWidget {
   final SongModel song;
 
   /// 是否是当前正在播放的歌曲。
   final bool isPlaying;
+
+  /// 是否是当前歌曲，但处于暂停状态。
+  final bool isPaused;
 
   /// 点击歌曲。
   final VoidCallback? onTap;
@@ -47,8 +40,6 @@ class SongTile extends StatelessWidget {
   final IconData? moreIcon;
 
   /// SongTile 的视觉主题。
-  ///
-  /// 默认使用黑色主题。
   final SongTileTheme theme;
 
   /// 完整的颜色配置。
@@ -60,6 +51,7 @@ class SongTile extends StatelessWidget {
     super.key,
     required this.song,
     this.isPlaying = false,
+    this.isPaused = false,
     this.onTap,
     this.onMoreTap,
     this.moreIcon,
@@ -82,25 +74,40 @@ class SongTile extends StatelessWidget {
 
   /// 构建单行歌曲 Item。
   Widget _buildSongTile(SongModel song, {required SongTileColors colors}) {
-    // 处理歌曲名称。
+    // ------------------------------------------------------------
+    // 歌曲名称
+    // ------------------------------------------------------------
+
     final displayTitle = (song.title != null && song.title!.trim().isNotEmpty)
         ? song.title!
         : song.fileName;
 
-    // 处理歌手。
+    // ------------------------------------------------------------
+    // 歌手
+    // ------------------------------------------------------------
+
     final displayArtist =
         (song.artist != null && song.artist!.trim().isNotEmpty)
         ? song.artist!
         : '未知歌手';
 
-    // 专辑。
+    // ------------------------------------------------------------
+    // 专辑
+    // ------------------------------------------------------------
+
     final displayAlbum = song.album;
 
-    // 优先使用缩略图，没有缩略图则使用原图。
+    // ------------------------------------------------------------
+    // 封面
+    // ------------------------------------------------------------
+
     final coverPath = song.coverThumbnailPath ?? song.coverOriginalPath;
 
+    // 当前歌曲是否处于某种播放状态。
+    final hasPlaybackState = isPlaying || isPaused;
+
     return Container(
-      color: isPlaying ? colors.activeBackground : Colors.transparent,
+      color: hasPlaybackState ? colors.activeBackground : Colors.transparent,
       padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 10.w),
       child: Row(
         children: [
@@ -147,18 +154,20 @@ class SongTile extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 15.sp,
                     fontWeight: FontWeight.bold,
-                    color: isPlaying ? colors.active : colors.title,
+                    color: hasPlaybackState ? colors.active : colors.title,
                   ),
                 ),
 
                 SizedBox(height: 4.w),
 
                 // ------------------------------------------------------
-                // 标签 + 歌手 / 专辑
+                // 标签 + 播放状态 + 歌手 + 专辑
                 // ------------------------------------------------------
                 Row(
                   children: [
-                    // 音质 / 格式标签
+                    // --------------------------------------------------
+                    // 格式标签
+                    // --------------------------------------------------
                     Container(
                       padding: EdgeInsets.symmetric(
                         horizontal: 4.w,
@@ -181,20 +190,13 @@ class SongTile extends StatelessWidget {
                     SizedBox(width: 6.w),
 
                     // --------------------------------------------------
-                    // 正在播放 / 歌手 + 专辑
+                    // 播放状态 / 歌手 / 专辑
                     // --------------------------------------------------
                     Expanded(
-                      child: Text(
-                        isPlaying
-                            ? '正在播放 · $displayArtist'
-                            : '$displayArtist'
-                                  '${(displayAlbum != null && displayAlbum.isNotEmpty) ? " · $displayAlbum" : ""}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12.sp,
-                          color: colors.secondary,
-                        ),
+                      child: _buildSecondaryInfo(
+                        displayArtist: displayArtist,
+                        displayAlbum: displayAlbum,
+                        colors: colors,
                       ),
                     ),
                   ],
@@ -208,11 +210,77 @@ class SongTile extends StatelessWidget {
           // ============================================================
           IconButton(
             onPressed: onMoreTap,
-            icon: Icon(moreIcon ?? Icons.more_horiz, color: colors.icon),
+            icon: Icon(moreIcon ?? Icons.more_horiz, color: colors.moreIcon),
             constraints: const BoxConstraints(),
             padding: EdgeInsets.zero,
           ),
         ],
+      ),
+    );
+  }
+
+  /// 构建：
+  ///
+  /// 播放状态
+  /// 歌手
+  /// 专辑
+  ///
+  /// 三者分别使用不同颜色。
+  Widget _buildSecondaryInfo({
+    required String displayArtist,
+    required String? displayAlbum,
+    required SongTileColors colors,
+  }) {
+    final hasAlbum = displayAlbum != null && displayAlbum.isNotEmpty;
+
+    return ClipRect(
+      child: Text.rich(
+        TextSpan(
+          children: [
+            // ------------------------------------------------------------
+            // 播放状态
+            // ------------------------------------------------------------
+            if (isPlaying || isPaused) ...[
+              TextSpan(
+                text: isPlaying ? '正在播放' : '已暂停',
+                style: TextStyle(
+                  fontSize: 12.sp,
+                  fontWeight: FontWeight.w600,
+                  color: colors.playbackState,
+                ),
+              ),
+
+              TextSpan(
+                text: ' · ',
+                style: TextStyle(fontSize: 12.sp, color: colors.playbackState),
+              ),
+            ],
+
+            // ------------------------------------------------------------
+            // 歌手
+            // ------------------------------------------------------------
+            TextSpan(
+              text: displayArtist,
+              style: TextStyle(fontSize: 12.sp, color: colors.artist),
+            ),
+
+            // ------------------------------------------------------------
+            // 专辑
+            // ------------------------------------------------------------
+            if (hasAlbum) ...[
+              TextSpan(
+                text: ' · ',
+                style: TextStyle(fontSize: 12.sp, color: colors.album),
+              ),
+              TextSpan(
+                text: displayAlbum,
+                style: TextStyle(fontSize: 12.sp, color: colors.album),
+              ),
+            ],
+          ],
+        ),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
       ),
     );
   }
