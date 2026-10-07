@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
 import 'package:just_audio/just_audio.dart';
+import 'package:kohane/app/features/player/models/playback_source.dart';
 
 import '../songs/data/models/song_model.dart';
 
@@ -701,6 +702,31 @@ class PlayerController extends Notifier<PlaybackState?> {
     } finally {
       _ignoreIndexChange = false;
     }
+  }
+
+  // =================================================================
+  // 播放首页系统歌单
+  // =================================================================
+
+  /// 播放首页生成的系统歌单。
+  ///
+  /// 首页每次点击播放都会重新生成 Queue，
+  /// 因此这里先清空旧播放列表，再建立新的播放列表。
+  Future<void> playSystemPlaylist({
+    required List<String> songIds,
+    required int index,
+    required PlaybackSource source,
+    required PlayMode mode,
+  }) async {
+    if (songIds.isEmpty) {
+      return;
+    }
+
+    await clear();
+
+    await setPlayMode(mode);
+
+    await play(PlayRequest(source: source, songIds: songIds, index: index));
   }
 
   // =================================================================

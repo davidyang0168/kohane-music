@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 
 import '../../../../core/music_file_scanner.dart';
@@ -34,7 +33,7 @@ class SongModel {
     /// 如果没有传入，则使用默认调色板。
     this.palette = const SongPalette(
       version: 1,
-      primary: Color(ColorValue.primary) ,
+      primary: Color(ColorValue.primary),
       secondary: Color(ColorValue.secondary),
       background: Color(ColorValue.background),
       mesh1: Color(ColorValue.mesh1),

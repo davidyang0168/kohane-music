@@ -7,7 +7,7 @@ import '../../../core/database/app_database.dart';
 /// 职责：
 ///
 /// 1. 管理播放统计阈值
-/// 2. 保存播放统计
+/// 2. 保存播放历史
 /// 3. 按小时聚合播放次数
 ///
 /// 注意：
@@ -93,13 +93,13 @@ class PlayStatisticsService {
   /// 80%：
   /// setThreshold(0.8)
   Future<void> setThreshold(double threshold) async {
-if (threshold < 0.0 || threshold > 1.0) {
-    throw RangeError.value(
-      threshold,
-      'threshold',
-      'Threshold must be between 0.0 and 1.0',
-    );
-  }
+    if (threshold < 0.0 || threshold > 1.0) {
+      throw RangeError.value(
+        threshold,
+        'threshold',
+        'Threshold must be between 0.0 and 1.0',
+      );
+    }
 
     final db = await _appDatabase.database;
 
@@ -131,13 +131,12 @@ if (threshold < 0.0 || threshold > 1.0) {
 
   /// 记录一次有效播放。
   ///
-  /// 同一首歌曲在同一个小时内：
+  /// 一次有效播放会同时写入两个地方：
   ///
-  /// hourly_count + 1
+  /// 1. play_history：保存这一次播放事件，保留播放时间线。
+  /// 2. play_hourly_stats：按小时聚合播放次数。
   ///
-  /// 不同小时：
-  ///
-  /// 创建新的统计记录。
+  /// 两张表必须使用同一个事务，避免一张表写成功、另一张表写失败。
   ///
   /// [songId]
   ///
@@ -150,60 +149,35 @@ if (threshold < 0.0 || threshold > 1.0) {
     final db = await _appDatabase.database;
 
     final now = DateTime.now();
-
-    // ===============================================================
-    // 当前小时
-    // ===============================================================
-    //
-    // 例如：
-    //
-    // 2026-10-07 15:37:42
-    //
-    // 会变成：
-    //
-    // 2026-10-07 15:00:00
-    //
-    // ===============================================================
-
     final hour = DateTime(now.year, now.month, now.day, now.hour);
-
     final hourTimestamp = hour.millisecondsSinceEpoch;
-
     final nowTimestamp = now.millisecondsSinceEpoch;
 
-    // ===============================================================
-    // 插入 / 累加
-    // ===============================================================
-    //
-    // 如果：
-    //
-    // song_id + hour_timestamp
-    //
-    // 已经存在：
-    //
-    // hourly_count + 1
-    //
-    // 如果不存在：
-    //
-    // 创建一条新的统计记录。
-    // ===============================================================
+    await db.transaction((txn) async {
+      // 保存这一次有效播放事件。
+      await txn.insert('play_history', {
+        'song_id': songId,
+        'played_at': nowTimestamp,
+      });
 
-    await db.execute(
-      '''
-      INSERT INTO play_hourly_stats (
-        song_id,
-        hour_timestamp,
-        hourly_count,
-        last_played_at
-      )
-      VALUES (?, ?, 1, ?)
-      ON CONFLICT(song_id, hour_timestamp)
-      DO UPDATE SET
-        hourly_count = hourly_count + 1,
-        last_played_at = excluded.last_played_at
-      ''',
-      [songId, hourTimestamp, nowTimestamp],
-    );
+      // 同时更新小时聚合统计。
+      await txn.execute(
+        '''
+        INSERT INTO play_hourly_stats (
+          song_id,
+          hour_timestamp,
+          hourly_count,
+          last_played_at
+        )
+        VALUES (?, ?, 1, ?)
+        ON CONFLICT(song_id, hour_timestamp)
+        DO UPDATE SET
+          hourly_count = hourly_count + 1,
+          last_played_at = excluded.last_played_at
+        ''',
+        [songId, hourTimestamp, nowTimestamp],
+      );
+    });
   }
 
   // =================================================================

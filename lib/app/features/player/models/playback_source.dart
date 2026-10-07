@@ -7,6 +7,21 @@ enum PlaybackSourceType {
   search,
   favorites,
   history,
+
+  /// 首页“随心漫游”。
+  systemRoaming,
+
+  /// 首页“循环往复”。
+  systemLoop,
+
+  /// 首页“顺序畅听”。
+  systemSequence,
+
+  /// 首页“今日雷达”。
+  systemRadar,
+
+  /// 首页“常听精选”
+  systemFavorite,
 }
 
 /// 描述当前播放队列是从哪里来的。

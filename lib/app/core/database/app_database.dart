@@ -181,8 +181,39 @@ class AppDatabase {
     await db.execute('''
       CREATE TABLE app_settings (
         key TEXT PRIMARY KEY,
-        value TEXT NOT NULL
+        value TEXT NOT NULL,
+        short_description TEXT,
+        full_description TEXT
       )
+    ''');
+
+    // ============================================================
+    // 播放历史
+    // ============================================================
+
+    // 保存每一次“有效播放”的时间线。
+    //
+    // play_hourly_stats 是聚合统计表，
+    // 这里保存原始播放事件，用于：
+    // - 最近播放
+    // - 常听精选
+    // - 以后扩展播放历史页面
+    await db.execute('''
+      CREATE TABLE play_history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        song_id TEXT NOT NULL,
+        played_at INTEGER NOT NULL
+      )
+    ''');
+
+    await db.execute('''
+      CREATE INDEX idx_play_history_time
+      ON play_history(played_at)
+    ''');
+
+    await db.execute('''
+      CREATE INDEX idx_play_history_song
+      ON play_history(song_id)
     ''');
 
     // 默认播放统计阈值。
@@ -193,6 +224,67 @@ class AppDatabase {
     await db.insert('app_settings', {
       'key': 'play_count_threshold',
       'value': '0.5',
+      'short_description': '有效播放判定阈值',
+      'full_description': '单曲播放进度达到该比例（如0.5表示50%）时，将被计入有效播放历史与统计中。取值范围0-1，支持小数',
+    });
+
+    // ============================================================
+    // 首页系统歌单默认配置
+    // ============================================================
+
+    // 三张轮播卡片各自独立保存规则。
+    await db.insert('app_settings', {
+      'key': 'home_roaming_rule_shuffle',
+      'value': 'recentAdded',
+      'short_description': '随机模式推荐规则',
+      'full_description': '首页随机播放模式下推荐卡片的生成规则，默认优先推荐最近添加的歌曲。',
+    });
+    await db.insert('app_settings', {
+      'key': 'home_roaming_rule_loop',
+      'value': 'recentAdded',
+      'short_description': '列表循环推荐规则',
+      'full_description': '首页列表循环模式下推荐卡片的生成规则，默认优先推荐最近添加的歌曲。',
+    });
+    await db.insert('app_settings', {
+      'key': 'home_roaming_rule_sequence',
+      'value': 'recentAdded',
+      'short_description': '顺序播放推荐规则',
+      'full_description': '首页顺序播放模式下推荐卡片的生成规则，默认优先推荐最近添加的歌曲。',
+    });
+
+    // 每种规则独立保存数量，默认 20。
+await db.insert('app_settings', {
+      'key': 'home_count_recentPlayed',
+      'value': '20',
+      'short_description': '最近播放展示数量',
+      'full_description': '首页系统歌单中“最近播放”规则允许生成的最大歌曲数量。',
+    });
+await db.insert('app_settings', {
+      'key': 'home_count_recentAdded',
+      'value': '20',
+      'short_description': '最近添加展示数量',
+      'full_description': '首页系统歌单中“最近添加”规则允许生成的最大歌曲数量。',
+    });
+await db.insert('app_settings', {
+      'key': 'home_count_mostPlayed',
+      'value': '20',
+      'short_description': '最常播放展示数量',
+      'full_description': '首页系统歌单中“最常播放”规则允许生成的最大歌曲数量。',
+    });
+await db.insert('app_settings', {
+      'key': 'home_count_leastPlayed',
+      'value': '20',
+      'short_description': '最少播放展示数量',
+      'full_description': '首页系统歌单中“最少播放”规则允许生成的最大歌曲数量。',
+    });
+    // ============================================================
+    // 首页 - 今日雷达
+    // ============================================================
+    await db.insert('app_settings', {
+      'key': 'home_todayRadar_count',
+      'value': '20',
+      'short_description': '今日雷达歌曲数量',
+      'full_description': '首页“今日雷达”系统推荐歌曲的候选数量。实际页面最多展示3首，但播放按钮会加载这里配置的完整歌曲数量。',
     });
   }
 

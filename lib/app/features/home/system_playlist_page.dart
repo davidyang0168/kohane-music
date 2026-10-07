@@ -1,8 +1,63 @@
-import 'package:flutter/material.dart';
-import 'carousel_banner_card.dart'; // 引入抽离出来的轮播图组件
+import 'dart:io';
 
-class SystemPlaylistPage extends StatelessWidget {
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../player/models/play_mode.dart';
+import '../player/models/playback_source.dart';
+import '../player/player_provider.dart';
+import '../songs/data/models/song_model.dart';
+import 'carousel_banner_card.dart';
+import 'data/home_repository.dart';
+
+class SystemPlaylistPage extends ConsumerStatefulWidget {
   const SystemPlaylistPage({Key? key}) : super(key: key);
+
+  @override
+  ConsumerState<SystemPlaylistPage> createState() => _SystemPlaylistPageState();
+}
+
+class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
+  final HomeRepository _repository = HomeRepository();
+
+  late Future<_HomePageData> _dataFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _dataFuture = _loadData();
+  }
+
+  Future<_HomePageData> _loadData() async {
+    final results = await Future.wait([
+      _repository.getTodayRadar(),
+      _repository.getFrequentlyListened(),
+    ]);
+
+    return _HomePageData(
+      radar: results[0] as List<HomeRadarItem>,
+      frequentlyListened: results[1] as List<HomeFavoriteItem>,
+    );
+  }
+
+  Future<void> _playSongs({
+    required List<SongModel> songs,
+    required PlaybackSource source,
+    required PlayMode mode,
+  }) async {
+    if (songs.isEmpty) {
+      return;
+    }
+
+    await ref
+        .read(playerControllerProvider.notifier)
+        .playSystemPlaylist(
+          songIds: songs.map((song) => song.id).toList(),
+          index: 0,
+          source: source,
+          mode: mode,
+        );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -13,55 +68,77 @@ class SystemPlaylistPage extends StatelessWidget {
           '系统歌单',
           style: TextStyle(color: Colors.black87, fontWeight: FontWeight.bold),
         ),
-        backgroundColor: Colors.transparent,
         elevation: 0,
         centerTitle: false,
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // 1. 无参直接调用轮播图组件
-            const CarouselBannerCard(),
-            const SizedBox(height: 16),
+      body: FutureBuilder<_HomePageData>(
+        future: _dataFuture,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
 
-            // 2. 快捷金刚区
-            _buildQuickAccessGrid(context),
-            const SizedBox(height: 16),
+          if (snapshot.hasError) {
+            return Center(
+              child: Text(
+                '首页数据加载失败：${snapshot.error}',
+                style: const TextStyle(color: Colors.black54),
+              ),
+            );
+          }
 
-            // 3. 我的收藏卡片
-            _buildFavoritesCard(context),
-            const SizedBox(height: 24),
+          final data = snapshot.data ?? const _HomePageData.empty();
 
-            // 4. 今日雷达
-            _buildRecommendationCard(context),
-            const SizedBox(height: 24),
-
-            // 5. 常听精选
-            Column(
+          return SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(
+              horizontal: 16.0,
+              vertical: 8.0,
+            ),
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: const [
-                Text(
-                  '常听精选',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.black87,
-                  ),
+              children: [
+                // 1. 系统播放轮播区
+                const CarouselBannerCard(),
+                const SizedBox(height: 16),
+
+                // 2. 快捷金刚区
+                _buildQuickAccessGrid(context),
+                const SizedBox(height: 16),
+
+                // 3. 我的收藏卡片
+                _buildFavoritesCard(context),
+                const SizedBox(height: 24),
+
+                // 4. 今日雷达
+                _buildRecommendationCard(context, data.radar),
+                const SizedBox(height: 24),
+
+                // 5. 常听精选
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: const [
+                    Text(
+                      '常听精选',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.black87,
+                      ),
+                    ),
+                    SizedBox(height: 2),
+                    Text(
+                      '听不够的单曲循环',
+                      style: TextStyle(fontSize: 12, color: Colors.grey),
+                    ),
+                  ],
                 ),
-                SizedBox(height: 2),
-                Text(
-                  '听不够的单曲循环',
-                  style: TextStyle(fontSize: 12, color: Colors.grey),
-                ),
+                const SizedBox(height: 14),
+                _buildNewReleasesGrid(context, data.frequentlyListened),
+                const SizedBox(height: 100),
               ],
             ),
-            const SizedBox(height: 14),
-            _buildNewReleasesGrid(context),
-            const SizedBox(height: 100),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
@@ -71,25 +148,25 @@ class SystemPlaylistPage extends StatelessWidget {
     final items = [
       {
         'title': '最近播放',
-        'subtitle': '42 首',
+        'subtitle': '播放记录',
         'colors': [const Color(0xFFFFE3EC), const Color(0xFFFFC6D9)],
         'icon': Icons.history,
       },
       {
         'title': '最近添加',
-        'subtitle': '15 首',
+        'subtitle': '最新入库',
         'colors': [const Color(0xFFE1F5FE), const Color(0xFFB3E5FC)],
         'icon': Icons.add_circle_outline,
       },
       {
         'title': '最常播放',
-        'subtitle': '99 首',
+        'subtitle': '播放排行',
         'colors': [const Color(0xFFE8F5E9), const Color(0xFFC8E6C9)],
         'icon': Icons.bar_chart,
       },
       {
         'title': '最少播放',
-        'subtitle': '8 首',
+        'subtitle': '寻找冷门',
         'colors': [const Color(0xFFFFF3E0), const Color(0xFFFFE0B2)],
         'icon': Icons.hourglass_empty_rounded,
       },
@@ -220,8 +297,11 @@ class SystemPlaylistPage extends StatelessWidget {
     );
   }
 
-  /// 4. 专属推荐卡片
-  Widget _buildRecommendationCard(BuildContext context) {
+  /// 4. 今日雷达
+  Widget _buildRecommendationCard(
+    BuildContext context,
+    List<HomeRadarItem> items,
+  ) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(18),
@@ -234,9 +314,9 @@ class SystemPlaylistPage extends StatelessWidget {
         ),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF75E6DA).withOpacity(0.3),
+            color: Color(0x4D75E6DA),
             blurRadius: 10,
-            offset: const Offset(0, 4),
+            offset: Offset(0, 4),
           ),
         ],
       ),
@@ -265,7 +345,16 @@ class SystemPlaylistPage extends StatelessWidget {
                 ],
               ),
               IconButton(
-                onPressed: () {},
+                onPressed: items.isEmpty
+                    ? null
+                    : () => _playSongs(
+                        songs: items.map((item) => item.song).toList(),
+                        source: const PlaybackSource(
+                          type: PlaybackSourceType.systemRadar,
+                          name: '今日雷达',
+                        ),
+                        mode: PlayMode.loop,
+                      ),
                 icon: const Icon(
                   Icons.play_circle_fill,
                   color: Colors.black87,
@@ -275,35 +364,64 @@ class SystemPlaylistPage extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 12),
-          _buildRecSongRow('落日飞车 - Sunset Rollercoaster', '符合你常听的 Chill 风格'),
-          _buildRecSongRow('Night Dancer - imase', '近期为你准备的节奏律动'),
+          if (items.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Text(
+                '暂时没有可推荐的歌曲',
+                style: TextStyle(fontSize: 13, color: Colors.black54),
+              ),
+            )
+          else
+            ...items.take(3).map(_buildRecSongRow),
         ],
       ),
     );
   }
 
-  Widget _buildRecSongRow(String title, String reason) {
+  Widget _buildRecSongRow(HomeRadarItem item) {
+    final title = _songTitle(item.song);
+    final artist = _songArtist(item.song);
+
     return Padding(
       padding: const EdgeInsets.only(top: 8.0),
       child: Row(
         children: [
-          const Icon(Icons.music_note, size: 16, color: Colors.black54),
+          _buildTinyCover(item.song),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontWeight: FontWeight.w600,
-                fontSize: 13,
-                color: Colors.black87,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 13,
+                    color: Colors.black87,
+                  ),
+                ),
+                const SizedBox(height: 1),
+                Text(
+                  artist,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 10, color: Colors.black45),
+                ),
+              ],
             ),
           ),
-          Text(
-            reason,
-            style: const TextStyle(fontSize: 11, color: Colors.black45),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              item.reason,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.right,
+              style: const TextStyle(fontSize: 10, color: Colors.black45),
+            ),
           ),
         ],
       ),
@@ -311,47 +429,23 @@ class SystemPlaylistPage extends StatelessWidget {
   }
 
   /// 5. 横向三列常听精选
-  Widget _buildNewReleasesGrid(BuildContext context) {
-    final items = [
-      {
-        'title': 'vaikka se veis...',
-        'artist': 'KEIJU',
-        'info': '已播 86 次',
-        'coverUrl': 'https://picsum.photos/200/200?random=1',
-      },
-      {
-        'title': 'Mi Historia En...',
-        'artist': 'Los Del Rio',
-        'info': '已播 64 次',
-        'coverUrl': 'https://picsum.photos/200/200?random=2',
-      },
-      {
-        'title': 'Where We Ar...',
-        'artist': '艺声',
-        'info': '已播 52 次',
-        'coverUrl': 'https://picsum.photos/200/200?random=3',
-      },
-      {
-        'title': 'Rendezvous',
-        'artist': 'Mili',
-        'info': '已播 45 次',
-        'coverUrl': 'https://picsum.photos/200/200?random=4',
-      },
-      {
-        'title': 'Slow Grenade',
-        'artist': 'Ellie Goulding',
-        'info': '已播 38 次',
-        'coverUrl': '',
-      },
-      {
-        'title': 'Sunset Road',
-        'artist': 'Phum Viphurit',
-        'info': '已播 30 次',
-        'coverUrl': 'https://picsum.photos/200/200?random=6',
-      },
-    ];
+  Widget _buildNewReleasesGrid(
+    BuildContext context,
+    List<HomeFavoriteItem> items,
+  ) {
+    if (items.isEmpty) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(vertical: 30),
+        alignment: Alignment.center,
+        child: const Text(
+          '播放记录不足，暂时没有常听精选',
+          style: TextStyle(fontSize: 13, color: Colors.grey),
+        ),
+      );
+    }
 
-    List<List<Map<String, String>>> chunkedItems = [];
+    final chunkedItems = <List<HomeFavoriteItem>>[];
     for (var i = 0; i < items.length; i += 3) {
       chunkedItems.add(
         items.sublist(i, i + 3 > items.length ? items.length : i + 3),
@@ -368,145 +462,172 @@ class SystemPlaylistPage extends StatelessWidget {
             bottom: rowIndex < chunkedItems.length - 1 ? 16.0 : 0.0,
           ),
           child: Row(
-            children: rowItems.map((item) {
-              final String? coverUrl = item['coverUrl'];
-
-              return Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4.0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SizedBox(
-                        height: 100,
-                        child: Stack(
-                          clipBehavior: Clip.none,
-                          children: [
-                            Positioned(
-                              right: 0,
-                              top: 0,
-                              bottom: 10,
-                              child: Container(
-                                width: 70,
-                                decoration: const BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  gradient: LinearGradient(
-                                    begin: Alignment.topCenter,
-                                    end: Alignment.bottomCenter,
-                                    colors: [
-                                      Color(0xFF212121),
-                                      Color.fromARGB(255, 168, 168, 168),
-                                    ],
-                                  ),
-                                ),
-                                child: Center(
-                                  child: Container(
-                                    width: 30,
-                                    height: 30,
-                                    decoration: const BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      color: Color(0xFFE0E0E0),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            Positioned(
-                              left: 0,
-                              top: 0,
-                              child: Container(
-                                width: 88,
-                                height: 88,
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(12),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.black.withOpacity(0.08),
-                                      blurRadius: 6,
-                                      offset: const Offset(2, 2),
-                                    ),
-                                  ],
-                                ),
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(12),
-                                  child:
-                                      (coverUrl != null && coverUrl.isNotEmpty)
-                                      ? Image.network(
-                                          coverUrl,
-                                          width: 88,
-                                          height: 88,
-                                          fit: BoxFit.cover,
-                                          frameBuilder:
-                                              (
-                                                context,
-                                                child,
-                                                frame,
-                                                wasSynchronouslyLoaded,
-                                              ) {
-                                                if (wasSynchronouslyLoaded ||
-                                                    frame != null) {
-                                                  return child;
-                                                }
-                                                return _buildPlaceholderContainer();
-                                              },
-                                          errorBuilder:
-                                              (context, error, stackTrace) {
-                                                return _buildPlaceholderContainer();
-                                              },
-                                        )
-                                      : _buildPlaceholderContainer(),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        item['title']!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 13,
-                          color: Colors.black87,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        item['artist']!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: Colors.black54,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        item['info']!,
-                        style: const TextStyle(
-                          fontSize: 10,
-                          color: Colors.grey,
-                        ),
-                      ),
-                    ],
+            children: [
+              ...rowItems.map((item) {
+                return Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4.0),
+                    child: _buildFavoriteItem(item),
                   ),
-                ),
-              );
-            }).toList(),
+                );
+              }),
+              ...List.generate(
+                3 - rowItems.length,
+                (_) => const Expanded(child: SizedBox()),
+              ),
+            ],
           ),
         );
       }).toList(),
     );
   }
 
-  Widget _buildPlaceholderContainer() {
-    return Container(
-      width: 88,
-      height: 88,
-      color: const Color(0xFFCFD8DC),
-      child: const Icon(Icons.music_note, color: Colors.white, size: 36),
+  Widget _buildFavoriteItem(HomeFavoriteItem item) {
+    return GestureDetector(
+      onTap: () => _playSongs(
+        songs: [item.song],
+        source: const PlaybackSource(
+          type: PlaybackSourceType.systemFavorite,
+          name: '常听精选',
+        ),
+        mode: PlayMode.singleLoop,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            height: 100,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Positioned(
+                  right: 0,
+                  top: 0,
+                  bottom: 10,
+                  child: Container(
+                    width: 70,
+                    decoration: const BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Color(0xFF212121), Color(0xFFA8A8A8)],
+                      ),
+                    ),
+                    child: Center(
+                      child: Container(
+                        width: 30,
+                        height: 30,
+                        decoration: const BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: Color(0xFFE0E0E0),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  left: 0,
+                  top: 0,
+                  child: _buildCover(item.song, width: 88, height: 88),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            _songTitle(item.song),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 13,
+              color: Colors.black87,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            _songArtist(item.song),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 11, color: Colors.black54),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            '已播 ${item.playCount} 次',
+            style: const TextStyle(fontSize: 10, color: Colors.grey),
+          ),
+        ],
+      ),
     );
   }
+
+  Widget _buildTinyCover(SongModel song) {
+    return _buildCover(song, width: 32, height: 32, radius: 8);
+  }
+
+  Widget _buildCover(
+    SongModel song, {
+    required double width,
+    required double height,
+    double radius = 12,
+  }) {
+    final path = song.coverThumbnailPath;
+
+    return Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(radius),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.08),
+            blurRadius: 6,
+            offset: const Offset(2, 2),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(radius),
+        child: path != null && path.isNotEmpty && File(path).existsSync()
+            ? Image.file(
+                File(path),
+                width: width,
+                height: height,
+                fit: BoxFit.cover,
+                errorBuilder: (context, error, stackTrace) =>
+                    _buildPlaceholderContainer(width, height),
+              )
+            : _buildPlaceholderContainer(width, height),
+      ),
+    );
+  }
+
+  Widget _buildPlaceholderContainer(double width, double height) {
+    return Container(
+      width: width,
+      height: height,
+      color: const Color(0xFFCFD8DC),
+      child: const Icon(Icons.music_note, color: Colors.white, size: 24),
+    );
+  }
+
+  String _songTitle(SongModel song) {
+    final title = song.title?.trim();
+    return title == null || title.isEmpty ? song.fileName : title;
+  }
+
+  String _songArtist(SongModel song) {
+    final artist = song.artist?.trim();
+    return artist == null || artist.isEmpty ? '未知歌手' : artist;
+  }
+}
+
+class _HomePageData {
+  const _HomePageData({required this.radar, required this.frequentlyListened});
+
+  const _HomePageData.empty() : radar = const [], frequentlyListened = const [];
+
+  final List<HomeRadarItem> radar;
+  final List<HomeFavoriteItem> frequentlyListened;
 }

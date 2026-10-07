@@ -1,15 +1,22 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../player/models/play_mode.dart';
+import '../player/models/playback_state.dart';
+import '../player/models/playback_source.dart';
+import '../player/player_provider.dart';
+import 'data/home_repository.dart';
 
 /// 独立的轮播图组件
-class CarouselBannerCard extends StatefulWidget {
+class CarouselBannerCard extends ConsumerStatefulWidget {
   const CarouselBannerCard({Key? key}) : super(key: key);
 
   @override
-  State<CarouselBannerCard> createState() => _CarouselBannerCardState();
+  ConsumerState<CarouselBannerCard> createState() => _CarouselBannerCardState();
 }
 
-class _CarouselBannerCardState extends State<CarouselBannerCard>
+class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
     with SingleTickerProviderStateMixin {
   late final PageController _pageController;
 
@@ -34,18 +41,17 @@ class _CarouselBannerCardState extends State<CarouselBannerCard>
 
   bool _isAutoPlaying = true;
 
-  // 每张卡片独立播放状态
-  final Map<String, bool> _audioPlayingStates = {
-    'shuffle': false,
-    'loop': false,
-    'sequence': false,
-  };
+  /// 首页数据仓库。
+  final HomeRepository _repository = HomeRepository();
 
-  // 每张卡片独立规则
+  // 每张卡片独立规则。
+  //
+  // 默认规则是“最近添加”。
+  // 真正进入页面后会从 app_settings 恢复用户上次选择。
   final Map<String, String> _selectedRules = {
-    'shuffle': '最近播放',
-    'loop': '最近播放',
-    'sequence': '最近播放',
+    'shuffle': HomeRepository.defaultRule,
+    'loop': HomeRepository.defaultRule,
+    'sequence': HomeRepository.defaultRule,
   };
 
   int _virtualPageIndex = 1000;
@@ -124,12 +130,34 @@ class _CarouselBannerCardState extends State<CarouselBannerCard>
       ),
     ]).animate(_heartbeatController!);
 
+    _loadSettings();
+
     _updatePlaybackAnimation();
     _startAutoPlay();
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _scrollToSelectedRule();
     });
+  }
+
+  Future<void> _loadSettings() async {
+    final results = await Future.wait([
+      _repository.getModeRule('shuffle'),
+      _repository.getModeRule('loop'),
+      _repository.getModeRule('sequence'),
+    ]);
+
+    if (!mounted) {
+      return;
+    }
+
+    setState(() {
+      _selectedRules['shuffle'] = results[0];
+      _selectedRules['loop'] = results[1];
+      _selectedRules['sequence'] = results[2];
+    });
+
+    _scrollToSelectedRule();
   }
 
   @override
@@ -152,8 +180,27 @@ class _CarouselBannerCardState extends State<CarouselBannerCard>
     return _carouselModes[_currentPage]['modeType'] as String;
   }
 
+  bool _isModePlaying(String modeType) {
+    final playerState = ref.read(playerControllerProvider);
+
+    if (playerState == null || !playerState.isPlaying) {
+      return false;
+    }
+
+    switch (modeType) {
+      case 'shuffle':
+        return playerState.source.type == PlaybackSourceType.systemRoaming;
+      case 'loop':
+        return playerState.source.type == PlaybackSourceType.systemLoop;
+      case 'sequence':
+        return playerState.source.type == PlaybackSourceType.systemSequence;
+      default:
+        return false;
+    }
+  }
+
   bool get _isSongPlaying {
-    return _audioPlayingStates[_currentModeType] ?? false;
+    return _isModePlaying(_currentModeType);
   }
 
   void _startAutoPlay() {
@@ -163,7 +210,7 @@ class _CarouselBannerCardState extends State<CarouselBannerCard>
       return;
     }
 
-    _carouselTimer = Timer.periodic(const Duration(seconds: 5), (timer) {
+    _carouselTimer = Timer.periodic(const Duration(seconds: 10), (timer) {
       if (_isSongPlaying) {
         timer.cancel();
         return;
@@ -206,27 +253,99 @@ class _CarouselBannerCardState extends State<CarouselBannerCard>
       _heartbeatController?.value = 0;
     }
   }
+Future<void> _toggleAudioPlayPause(String modeType) async {
+    final isPlaying = _isModePlaying(modeType);
 
-  void _toggleAudioPlayPause(String modeType) {
-    final current = _audioPlayingStates[modeType] ?? false;
-
-    setState(() {
-      _audioPlayingStates[modeType] = !current;
-    });
-
-    if (modeType != _currentModeType) {
+    // 当前就是这张首页卡片在播放：点击后暂停。
+    if (isPlaying) {
+      await ref.read(playerControllerProvider.notifier).pause();
+      _updatePlaybackAnimation();
+      _pauseAutoPlayForInteractivity();
       return;
     }
 
-    _updatePlaybackAnimation();
+    // ============================================================
+    // 1. 获取当前页面选择的规则
+    //
+    // _selectedRules 保存的是页面显示名称：
+    // 最近播放
+    // 最近添加
+    // 最常播放
+    // 最少播放
+    // ============================================================
 
-    if (_audioPlayingStates[modeType]!) {
-      _stopAutoPlay();
-    } else {
-      // 切换到暂停状态时，暂停 3 秒自动轮播后恢复
-      _pauseAutoPlayForInteractivity();
+    final selectedRule = _selectedRules[modeType] ?? '最近添加';
+
+    // ============================================================
+    // 2. 将页面显示名称转换成数据库/业务层使用的内部 key
+    //
+    // 最近播放 -> recentPlayed
+    // 最近添加 -> recentAdded
+    // 最常播放 -> mostPlayed
+    // 最少播放 -> leastPlayed
+    // ============================================================
+
+    final rule =
+        HomeRepository.ruleKeys[selectedRule] ?? HomeRepository.defaultRule;
+
+    // ============================================================
+    // 3. 根据当前规则生成歌曲列表
+    // ============================================================
+
+    final songs = await _repository.getRoamingSongs(rule);
+
+    if (!mounted || songs.isEmpty) {
+      return;
     }
+
+    // ============================================================
+    // 4. 根据当前首页卡片决定播放器来源类型
+    // ============================================================
+
+    final sourceType = switch (modeType) {
+      'shuffle' => PlaybackSourceType.systemRoaming,
+      'loop' => PlaybackSourceType.systemLoop,
+      'sequence' => PlaybackSourceType.systemSequence,
+      _ => PlaybackSourceType.systemRoaming,
+    };
+
+    // ============================================================
+    // 5. 根据当前首页卡片决定播放模式
+    // ============================================================
+
+    final playMode = switch (modeType) {
+      'shuffle' => PlayMode.shuffle,
+      'loop' => PlayMode.loop,
+      'sequence' => PlayMode.sequence,
+      _ => PlayMode.shuffle,
+    };
+
+    // ============================================================
+    // 6. 点击首页播放按钮：
+    //
+    //    - 清空旧播放列表
+    //    - 使用当前规则重新生成 Queue
+    //    - 从第一首开始播放
+    //    - 使用当前卡片对应的播放模式
+    // ============================================================
+
+    await ref
+        .read(playerControllerProvider.notifier)
+        .playSystemPlaylist(
+          songIds: songs.map((song) => song.id).toList(),
+          index: 0,
+          source: PlaybackSource(type: sourceType, name: selectedRule),
+          mode: playMode,
+        );
+
+    if (!mounted) {
+      return;
+    }
+
+    _stopAutoPlay();
+    _updatePlaybackAnimation();
   }
+
 
   /// 自动将当前选中的规则移动到可见区域
   void _scrollToSelectedRule({String? modeType, bool force = false}) {
@@ -297,16 +416,56 @@ class _CarouselBannerCardState extends State<CarouselBannerCard>
     });
   }
 
-  void _selectRule(String modeType, String rule) {
+  Future<void> _selectRule(String modeType, String rule) async {
     setState(() {
       _selectedRules[modeType] = rule;
     });
+
+    // 保存用户选择的规则。
+    //
+    // HomeRepository 内部会把：
+    // 最近播放 -> recentPlayed
+    // 最近添加 -> recentAdded
+    // 最常播放 -> mostPlayed
+    // 最少播放 -> leastPlayed
+    //
+    // 保存到 app_settings。
+    await _repository.setModeRule(modeType, rule);
 
     _scrollToSelectedRule(modeType: modeType, force: true);
   }
 
   @override
   Widget build(BuildContext context) {
+    // 只监听“来源 + 播放状态”，不监听 positionMs，
+    // 避免播放器每秒更新进度时导致整个首页轮播卡片重建。
+    ref.watch(
+      playerControllerProvider.select(
+        (state) => state == null ? null : (state.source.type, state.isPlaying),
+      ),
+    );
+
+    ref.listen<(PlaybackSourceType, bool)?>(
+      playerControllerProvider.select(
+        (state) => state == null ? null : (state.source.type, state.isPlaying),
+      ),
+      (_, __) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) {
+            return;
+          }
+
+          _updatePlaybackAnimation();
+
+          if (_isSongPlaying) {
+            _stopAutoPlay();
+          } else {
+            _startAutoPlay();
+          }
+        });
+      },
+    );
+
     return SizedBox(
       height: 175,
       child: Stack(
@@ -346,7 +505,7 @@ class _CarouselBannerCardState extends State<CarouselBannerCard>
   Widget _buildBannerCard(Map<String, dynamic> mode) {
     final modeType = mode['modeType'] as String;
     final selectedRule = _selectedRules[modeType] ?? '最近播放';
-    final isPlaying = _audioPlayingStates[modeType] ?? false;
+    final isPlaying = _isModePlaying(modeType);
     final controller = _ruleScrollControllers[modeType]!;
     final keys = _ruleKeys[modeType]!;
 
