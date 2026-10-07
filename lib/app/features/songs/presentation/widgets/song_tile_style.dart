@@ -127,7 +127,7 @@ class SongTileColors {
 
       // 格式标签
       tag: secondary,
-      tagBackground: secondary.withValues(alpha: 0.12),
+      tagBackground: secondary.withValues(alpha: 0.3),
 
       // 当前歌曲
       active: primary,
@@ -137,10 +137,10 @@ class SongTileColors {
       playbackState: primary,
 
       // 歌手
-      artist: secondary,
+      artist: secondary.withValues(alpha: 0.5),
 
       // 专辑
-      album: palette.mesh1,
+      album: palette.mesh1.withValues(alpha: 0.35),
 
       // 右侧三个点
       moreIcon: secondary.withValues(alpha: 0.65),

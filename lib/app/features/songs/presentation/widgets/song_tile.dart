@@ -108,7 +108,7 @@ class SongTile extends StatelessWidget {
 
     return Container(
       color: hasPlaybackState ? colors.activeBackground : Colors.transparent,
-      padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 10.w),
+      padding: EdgeInsets.only(left: 16.w, top: 8.w, bottom: 8.w, right: 6.w),
       child: Row(
         children: [
           // ============================================================
@@ -119,8 +119,8 @@ class SongTile extends StatelessWidget {
             child: (coverPath != null && coverPath.isNotEmpty)
                 ? Image.file(
                     File(coverPath),
-                    width: 52.w,
-                    height: 52.w,
+                    width: 46.w,
+                    height: 46.w,
                     fit: BoxFit.cover,
                     errorBuilder: (context, error, stackTrace) {
                       return _buildPlaceholder(
@@ -152,13 +152,13 @@ class SongTile extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 15.sp,
+                    fontSize: 14.sp,
                     fontWeight: FontWeight.bold,
                     color: hasPlaybackState ? colors.active : colors.title,
                   ),
                 ),
 
-                SizedBox(height: 4.w),
+                SizedBox(height: 8.w),
 
                 // ------------------------------------------------------
                 // 标签 + 播放状态 + 歌手 + 专辑
@@ -180,7 +180,7 @@ class SongTile extends StatelessWidget {
                       child: Text(
                         song.extension.toUpperCase(),
                         style: TextStyle(
-                          fontSize: 10.sp,
+                          fontSize: 8.sp,
                           fontWeight: FontWeight.w600,
                           color: colors.tag,
                         ),
@@ -261,7 +261,7 @@ class SongTile extends StatelessWidget {
             // ------------------------------------------------------------
             TextSpan(
               text: displayArtist,
-              style: TextStyle(fontSize: 12.sp, color: colors.artist),
+              style: TextStyle(fontSize: 10.sp, color: colors.artist),
             ),
 
             // ------------------------------------------------------------
@@ -270,11 +270,11 @@ class SongTile extends StatelessWidget {
             if (hasAlbum) ...[
               TextSpan(
                 text: ' · ',
-                style: TextStyle(fontSize: 12.sp, color: colors.album),
+                style: TextStyle(fontSize: 10.sp, color: colors.album),
               ),
               TextSpan(
                 text: displayAlbum,
-                style: TextStyle(fontSize: 12.sp, color: colors.album),
+                style: TextStyle(fontSize: 10.sp, color: colors.album),
               ),
             ],
           ],
