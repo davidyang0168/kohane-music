@@ -251,13 +251,20 @@ class _PlayListPageState extends ConsumerState<PlayListPage> {
                       ),
                     ),
                   )
-                : ListView.builder(
+                : ListView.separated(
                     controller: _scrollController,
                     padding: EdgeInsets.symmetric(vertical: 8.w),
                     itemCount: length,
                     itemBuilder: (context, index) {
                       return _buildSongTile(index: index, songList: songList);
                     },
+                    separatorBuilder: (context, index) => const Divider(
+                      height: 2,
+                      thickness: 2,
+                      color: Color.fromARGB(20, 239, 239, 239),
+                      indent: 16, // 左侧留白（可选）
+                      endIndent: 16, // 右侧留白（可选）
+                    ),
                   ),
           ),
         ),
