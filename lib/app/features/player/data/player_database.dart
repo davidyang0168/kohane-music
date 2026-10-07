@@ -169,7 +169,7 @@ class PlayerDatabase {
           (e) => e.name == state['source_type'],
           orElse: () => PlaybackSourceType.library,
         ),
-        id: state['source_id'] as int?,
+        id: state['source_id'] as String?,
         name: state['source_name'] as String?,
       ),
     );

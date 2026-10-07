@@ -451,7 +451,7 @@ class _PlayListPageState extends ConsumerState<PlayListPage> {
 
     await controller.play(
       PlayRequest(
-        source: const PlaybackSource(type: PlaybackSourceType.library),
+        source:  PlaybackSource(type: PlaybackSourceType.library),
         songIds: songList.map((e) => e.id).toList(),
         index: index,
       ),

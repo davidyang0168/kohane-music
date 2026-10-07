@@ -108,6 +108,58 @@ class AppDatabase {
     ''');
 
     // ============================================================
+    // 自定义歌单
+    // ============================================================
+
+    await db.execute('''
+      CREATE TABLE playlists (
+        id TEXT PRIMARY KEY,
+
+        -- 歌单名称。
+        name TEXT NOT NULL,
+
+        -- 创建时间。
+        created_at INTEGER NOT NULL,
+
+        -- 最后修改时间。
+        --
+        -- 创建歌单、重命名、添加歌曲、移除歌曲、
+        -- 调整歌曲顺序都会更新这个时间。
+        updated_at INTEGER NOT NULL
+      )
+    ''');
+
+    // ============================================================
+    // 歌单歌曲关系
+    // ============================================================
+
+    await db.execute('''
+      CREATE TABLE playlist_songs (
+        playlist_id TEXT NOT NULL,
+        song_id TEXT NOT NULL,
+
+        -- 歌曲在歌单中的顺序。
+        sort_order INTEGER NOT NULL,
+
+        -- 加入歌单的时间。
+        added_at INTEGER NOT NULL,
+
+        -- 同一首歌曲不能重复出现在同一个歌单。
+        PRIMARY KEY (playlist_id, song_id)
+      )
+    ''');
+
+    await db.execute('''
+      CREATE INDEX idx_playlist_songs_playlist
+      ON playlist_songs(playlist_id)
+    ''');
+
+    await db.execute('''
+      CREATE INDEX idx_playlist_songs_song
+      ON playlist_songs(song_id)
+    ''');
+
+    // ============================================================
     // 播放器状态
     // ============================================================
 

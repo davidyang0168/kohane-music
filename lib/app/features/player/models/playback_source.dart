@@ -30,26 +30,50 @@ class PlaybackSource {
   final PlaybackSourceType type;
 
   /// 来源实体 ID。
-  ///
-  /// 例如：
-  /// playlist -> playlistId
-  /// album    -> albumId
-  /// artist   -> artistId
-  ///
-  /// library/search/favorites/history 可以为空。
-  final int? id;
+  final String? id;
 
   /// 来源名称。
-  ///
-  /// 主要用于 UI 显示和恢复状态时辅助使用。
-  ///
-  /// 例如：
-  /// playlist -> 歌单名称
-  /// album    -> 专辑名称
-  /// search   -> 搜索关键词
   final String? name;
 
-  const PlaybackSource({required this.type, this.id, this.name});
+  PlaybackSource({required this.type, this.id, this.name})
+    : assert(_validateSource(type, id, name), _getErrorMessage(type, id, name));
+
+  /// 校验规则逻辑
+  static bool _validateSource(
+    PlaybackSourceType type,
+    String? id,
+    String? name,
+  ) {
+    switch (type) {
+      // 需要 id 和 name 的类型
+      case PlaybackSourceType.playlist:
+      case PlaybackSourceType.album:
+      case PlaybackSourceType.artist:
+        return (id != null && id.isNotEmpty) &&
+            (name != null && name.isNotEmpty);
+
+      // 搜索类型：不需要 id，但必须有搜索关键词 name
+      case PlaybackSourceType.search:
+        return name != null && name.isNotEmpty;
+
+      // 其他类型（library, favorites, history, system* 等）不需要强制校验 id 和 name
+      default:
+        return true;
+    }
+  }
+
+  /// 错误提示信息格式化
+  static String _getErrorMessage(
+    PlaybackSourceType type,
+    String? id,
+    String? name,
+  ) {
+    if (type == PlaybackSourceType.search) {
+      return '当 PlaybackSourceType 为 search 时，[name](搜索关键词) 不能为空！';
+    }
+    return '当 PlaybackSourceType 为 ${type.name} 时，[id] 和 [name] 均不能为空！'
+        ' (当前 id: $id, name: $name)';
+  }
 
   String get typeValue => type.name;
 
@@ -59,7 +83,7 @@ class PlaybackSource {
         (e) => e.name == map['source_type'],
         orElse: () => PlaybackSourceType.library,
       ),
-      id: map['source_id'] as int?,
+      id: map['source_id'] as String?,
       name: map['source_name'] as String?,
     );
   }

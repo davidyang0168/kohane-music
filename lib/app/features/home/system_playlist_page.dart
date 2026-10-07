@@ -349,7 +349,7 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
                     ? null
                     : () => _playSongs(
                         songs: items.map((item) => item.song).toList(),
-                        source: const PlaybackSource(
+                        source:  PlaybackSource(
                           type: PlaybackSourceType.systemRadar,
                           name: '今日雷达',
                         ),
@@ -486,7 +486,7 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
     return GestureDetector(
       onTap: () => _playSongs(
         songs: [item.song],
-        source: const PlaybackSource(
+        source:  PlaybackSource(
           type: PlaybackSourceType.systemFavorite,
           name: '常听精选',
         ),
