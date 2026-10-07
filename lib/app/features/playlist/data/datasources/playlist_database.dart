@@ -17,7 +17,10 @@ class PlaylistDatabase {
 
   /// 获取全部歌单。
   ///
-  /// 最近修改的歌单排在前面。
+  /// 同时获取：
+  /// - 歌曲数量
+  /// - 第一首有封面的歌曲
+  /// - 第一首有封面歌曲的调色板
   Future<List<PlaylistModel>> getAllPlaylists() async {
     final db = await database;
 
@@ -25,17 +28,143 @@ class PlaylistDatabase {
       SELECT
         p.id,
         p.name,
+        p.description,
         p.created_at,
         p.updated_at,
-        COUNT(ps.song_id) AS song_count
+
+        COUNT(ps.song_id) AS song_count,
+
+        (
+          SELECT s.cover_thumbnail_path
+          FROM playlist_songs ps2
+          INNER JOIN songs s
+            ON s.id = ps2.song_id
+          WHERE ps2.playlist_id = p.id
+            AND s.cover_thumbnail_path IS NOT NULL
+            AND s.cover_thumbnail_path != ''
+          ORDER BY ps2.sort_order ASC, ps2.added_at ASC
+          LIMIT 1
+        ) AS first_song_cover_thumbnail_path,
+
+        (
+          SELECT s.palette_version
+          FROM playlist_songs ps2
+          INNER JOIN songs s
+            ON s.id = ps2.song_id
+          WHERE ps2.playlist_id = p.id
+            AND s.cover_thumbnail_path IS NOT NULL
+            AND s.cover_thumbnail_path != ''
+          ORDER BY ps2.sort_order ASC, ps2.added_at ASC
+          LIMIT 1
+        ) AS first_song_palette_version,
+
+        (
+          SELECT s.palette_primary
+          FROM playlist_songs ps2
+          INNER JOIN songs s
+            ON s.id = ps2.song_id
+          WHERE ps2.playlist_id = p.id
+            AND s.cover_thumbnail_path IS NOT NULL
+            AND s.cover_thumbnail_path != ''
+          ORDER BY ps2.sort_order ASC, ps2.added_at ASC
+          LIMIT 1
+        ) AS first_song_palette_primary,
+
+        (
+          SELECT s.palette_secondary
+          FROM playlist_songs ps2
+          INNER JOIN songs s
+            ON s.id = ps2.song_id
+          WHERE ps2.playlist_id = p.id
+            AND s.cover_thumbnail_path IS NOT NULL
+            AND s.cover_thumbnail_path != ''
+          ORDER BY ps2.sort_order ASC, ps2.added_at ASC
+          LIMIT 1
+        ) AS first_song_palette_secondary,
+
+        (
+          SELECT s.palette_background
+          FROM playlist_songs ps2
+          INNER JOIN songs s
+            ON s.id = ps2.song_id
+          WHERE ps2.playlist_id = p.id
+            AND s.cover_thumbnail_path IS NOT NULL
+            AND s.cover_thumbnail_path != ''
+          ORDER BY ps2.sort_order ASC, ps2.added_at ASC
+          LIMIT 1
+        ) AS first_song_palette_background,
+
+        (
+          SELECT s.palette_mesh_1
+          FROM playlist_songs ps2
+          INNER JOIN songs s
+            ON s.id = ps2.song_id
+          WHERE ps2.playlist_id = p.id
+            AND s.cover_thumbnail_path IS NOT NULL
+            AND s.cover_thumbnail_path != ''
+          ORDER BY ps2.sort_order ASC, ps2.added_at ASC
+          LIMIT 1
+        ) AS first_song_palette_mesh_1,
+
+        (
+          SELECT s.palette_mesh_2
+          FROM playlist_songs ps2
+          INNER JOIN songs s
+            ON s.id = ps2.song_id
+          WHERE ps2.playlist_id = p.id
+            AND s.cover_thumbnail_path IS NOT NULL
+            AND s.cover_thumbnail_path != ''
+          ORDER BY ps2.sort_order ASC, ps2.added_at ASC
+          LIMIT 1
+        ) AS first_song_palette_mesh_2,
+
+        (
+          SELECT s.palette_mesh_3
+          FROM playlist_songs ps2
+          INNER JOIN songs s
+            ON s.id = ps2.song_id
+          WHERE ps2.playlist_id = p.id
+            AND s.cover_thumbnail_path IS NOT NULL
+            AND s.cover_thumbnail_path != ''
+          ORDER BY ps2.sort_order ASC, ps2.added_at ASC
+          LIMIT 1
+        ) AS first_song_palette_mesh_3,
+
+        (
+          SELECT s.palette_mesh_4
+          FROM playlist_songs ps2
+          INNER JOIN songs s
+            ON s.id = ps2.song_id
+          WHERE ps2.playlist_id = p.id
+            AND s.cover_thumbnail_path IS NOT NULL
+            AND s.cover_thumbnail_path != ''
+          ORDER BY ps2.sort_order ASC, ps2.added_at ASC
+          LIMIT 1
+        ) AS first_song_palette_mesh_4,
+
+        (
+          SELECT s.palette_mesh_5
+          FROM playlist_songs ps2
+          INNER JOIN songs s
+            ON s.id = ps2.song_id
+          WHERE ps2.playlist_id = p.id
+            AND s.cover_thumbnail_path IS NOT NULL
+            AND s.cover_thumbnail_path != ''
+          ORDER BY ps2.sort_order ASC, ps2.added_at ASC
+          LIMIT 1
+        ) AS first_song_palette_mesh_5
+
       FROM playlists p
       LEFT JOIN playlist_songs ps
         ON ps.playlist_id = p.id
+
       GROUP BY
         p.id,
         p.name,
+        p.description,
         p.created_at,
         p.updated_at
+
       ORDER BY p.updated_at DESC
     ''');
 
@@ -51,18 +180,146 @@ class PlaylistDatabase {
       SELECT
         p.id,
         p.name,
+        p.description,
         p.created_at,
         p.updated_at,
-        COUNT(ps.song_id) AS song_count
+
+        COUNT(ps.song_id) AS song_count,
+
+        (
+          SELECT s.cover_thumbnail_path
+          FROM playlist_songs ps2
+          INNER JOIN songs s
+            ON s.id = ps2.song_id
+          WHERE ps2.playlist_id = p.id
+            AND s.cover_thumbnail_path IS NOT NULL
+            AND s.cover_thumbnail_path != ''
+          ORDER BY ps2.sort_order ASC, ps2.added_at ASC
+          LIMIT 1
+        ) AS first_song_cover_thumbnail_path,
+
+        (
+          SELECT s.palette_version
+          FROM playlist_songs ps2
+          INNER JOIN songs s
+            ON s.id = ps2.song_id
+          WHERE ps2.playlist_id = p.id
+            AND s.cover_thumbnail_path IS NOT NULL
+            AND s.cover_thumbnail_path != ''
+          ORDER BY ps2.sort_order ASC, ps2.added_at ASC
+          LIMIT 1
+        ) AS first_song_palette_version,
+
+        (
+          SELECT s.palette_primary
+          FROM playlist_songs ps2
+          INNER JOIN songs s
+            ON s.id = ps2.song_id
+          WHERE ps2.playlist_id = p.id
+            AND s.cover_thumbnail_path IS NOT NULL
+            AND s.cover_thumbnail_path != ''
+          ORDER BY ps2.sort_order ASC, ps2.added_at ASC
+          LIMIT 1
+        ) AS first_song_palette_primary,
+
+        (
+          SELECT s.palette_secondary
+          FROM playlist_songs ps2
+          INNER JOIN songs s
+            ON s.id = ps2.song_id
+          WHERE ps2.playlist_id = p.id
+            AND s.cover_thumbnail_path IS NOT NULL
+            AND s.cover_thumbnail_path != ''
+          ORDER BY ps2.sort_order ASC, ps2.added_at ASC
+          LIMIT 1
+        ) AS first_song_palette_secondary,
+
+        (
+          SELECT s.palette_background
+          FROM playlist_songs ps2
+          INNER JOIN songs s
+            ON s.id = ps2.song_id
+          WHERE ps2.playlist_id = p.id
+            AND s.cover_thumbnail_path IS NOT NULL
+            AND s.cover_thumbnail_path != ''
+          ORDER BY ps2.sort_order ASC, ps2.added_at ASC
+          LIMIT 1
+        ) AS first_song_palette_background,
+
+        (
+          SELECT s.palette_mesh_1
+          FROM playlist_songs ps2
+          INNER JOIN songs s
+            ON s.id = ps2.song_id
+          WHERE ps2.playlist_id = p.id
+            AND s.cover_thumbnail_path IS NOT NULL
+            AND s.cover_thumbnail_path != ''
+          ORDER BY ps2.sort_order ASC, ps2.added_at ASC
+          LIMIT 1
+        ) AS first_song_palette_mesh_1,
+
+        (
+          SELECT s.palette_mesh_2
+          FROM playlist_songs ps2
+          INNER JOIN songs s
+            ON s.id = ps2.song_id
+          WHERE ps2.playlist_id = p.id
+            AND s.cover_thumbnail_path IS NOT NULL
+            AND s.cover_thumbnail_path != ''
+          ORDER BY ps2.sort_order ASC, ps2.added_at ASC
+          LIMIT 1
+        ) AS first_song_palette_mesh_2,
+
+        (
+          SELECT s.palette_mesh_3
+          FROM playlist_songs ps2
+          INNER JOIN songs s
+            ON s.id = ps2.song_id
+          WHERE ps2.playlist_id = p.id
+            AND s.cover_thumbnail_path IS NOT NULL
+            AND s.cover_thumbnail_path != ''
+          ORDER BY ps2.sort_order ASC, ps2.added_at ASC
+          LIMIT 1
+        ) AS first_song_palette_mesh_3,
+
+        (
+          SELECT s.palette_mesh_4
+          FROM playlist_songs ps2
+          INNER JOIN songs s
+            ON s.id = ps2.song_id
+          WHERE ps2.playlist_id = p.id
+            AND s.cover_thumbnail_path IS NOT NULL
+            AND s.cover_thumbnail_path != ''
+          ORDER BY ps2.sort_order ASC, ps2.added_at ASC
+          LIMIT 1
+        ) AS first_song_palette_mesh_4,
+
+        (
+          SELECT s.palette_mesh_5
+          FROM playlist_songs ps2
+          INNER JOIN songs s
+            ON s.id = ps2.song_id
+          WHERE ps2.playlist_id = p.id
+            AND s.cover_thumbnail_path IS NOT NULL
+            AND s.cover_thumbnail_path != ''
+          ORDER BY ps2.sort_order ASC, ps2.added_at ASC
+          LIMIT 1
+        ) AS first_song_palette_mesh_5
+
       FROM playlists p
+
       LEFT JOIN playlist_songs ps
         ON ps.playlist_id = p.id
+
       WHERE p.id = ?
+
       GROUP BY
         p.id,
         p.name,
+        p.description,
         p.created_at,
         p.updated_at
+
       LIMIT 1
       ''',
       [playlistId],
@@ -76,19 +333,19 @@ class PlaylistDatabase {
   }
 
   /// 创建歌单。
-  Future<PlaylistModel> createPlaylist(String name) async {
+  Future<PlaylistModel> createPlaylist(
+    String name, {
+    String description = '',
+  }) async {
     final db = await database;
 
     final now = DateTime.now().millisecondsSinceEpoch;
-
-    // 使用时间戳作为 String ID。
-    //
-    // 歌单 ID 不需要暴露给用户，因此这里不使用 INTEGER。
     final id = now.toString();
 
     await db.insert('playlists', {
       'id': id,
       'name': name,
+      'description': description,
       'created_at': now,
       'updated_at': now,
     });
@@ -96,13 +353,38 @@ class PlaylistDatabase {
     return PlaylistModel(
       id: id,
       name: name,
+      description: description,
       createdAt: now,
       updatedAt: now,
       songCount: 0,
     );
   }
 
-  /// 重命名歌单。
+  /// 修改歌单。
+  ///
+  /// 同时修改：
+  /// - 名称
+  /// - 描述
+  Future<void> updatePlaylist({
+    required String playlistId,
+    required String name,
+    required String description,
+  }) async {
+    final db = await database;
+
+    final now = DateTime.now().millisecondsSinceEpoch;
+
+    await db.update(
+      'playlists',
+      {'name': name, 'description': description, 'updated_at': now},
+      where: 'id = ?',
+      whereArgs: [playlistId],
+    );
+  }
+
+  /// 保留原来的重命名接口。
+  ///
+  /// 兼容已有调用。
   Future<void> renamePlaylist(String playlistId, String name) async {
     final db = await database;
 
@@ -117,10 +399,6 @@ class PlaylistDatabase {
   }
 
   /// 删除单个歌单。
-  ///
-  /// 只删除：
-  /// - 歌单
-  /// - 歌单与歌曲之间的关系
   ///
   /// 不删除 songs 表中的歌曲。
   Future<void> deletePlaylist(String playlistId) async {
@@ -162,7 +440,6 @@ class PlaylistDatabase {
   // 歌单歌曲
   // ============================================================
 
-  /// 获取歌单中的歌曲。
   Future<List<SongModel>> getPlaylistSongs(String playlistId) async {
     final db = await database;
 
@@ -181,7 +458,6 @@ class PlaylistDatabase {
     return rows.map(SongModel.fromMap).toList();
   }
 
-  /// 获取歌单中已经存在的歌曲 ID。
   Future<Set<String>> getPlaylistSongIds(String playlistId) async {
     final db = await database;
 
@@ -195,15 +471,6 @@ class PlaylistDatabase {
     return rows.map((row) => row['song_id'] as String).toSet();
   }
 
-  /// 添加一首歌曲到歌单。
-  ///
-  /// 使用 INSERT OR IGNORE。
-  ///
-  /// playlist_songs 的 PRIMARY KEY 是：
-  ///
-  /// (playlist_id, song_id)
-  ///
-  /// 因此同一首歌不会重复进入同一个歌单。
   Future<void> addSongToPlaylist({
     required String playlistId,
     required String songId,
@@ -234,7 +501,7 @@ class PlaylistDatabase {
 
       final maxOrder = (maxOrderResult.first['max_order'] as int?) ?? -1;
 
-      await txn.rawInsert(
+      final result = await txn.rawInsert(
         '''
         INSERT OR IGNORE INTO playlist_songs (
           playlist_id,
@@ -252,16 +519,17 @@ class PlaylistDatabase {
         ],
       );
 
-      await txn.update(
-        'playlists',
-        {'updated_at': DateTime.now().millisecondsSinceEpoch},
-        where: 'id = ?',
-        whereArgs: [playlistId],
-      );
+      if (result > 0) {
+        await txn.update(
+          'playlists',
+          {'updated_at': DateTime.now().millisecondsSinceEpoch},
+          where: 'id = ?',
+          whereArgs: [playlistId],
+        );
+      }
     });
   }
 
-  /// 批量添加歌曲到歌单。
   Future<void> addSongsToPlaylist({
     required String playlistId,
     required List<String> songIds,
@@ -286,6 +554,8 @@ class PlaylistDatabase {
 
       final now = DateTime.now().millisecondsSinceEpoch;
 
+      var addedCount = 0;
+
       for (final songId in songIds) {
         final songRows = await txn.query(
           'songs',
@@ -299,9 +569,7 @@ class PlaylistDatabase {
           continue;
         }
 
-        sortOrder++;
-
-        await txn.rawInsert(
+        final result = await txn.rawInsert(
           '''
           INSERT OR IGNORE INTO playlist_songs (
             playlist_id,
@@ -311,22 +579,26 @@ class PlaylistDatabase {
           )
           VALUES (?, ?, ?, ?)
           ''',
-          [playlistId, songId, sortOrder, now],
+          [playlistId, songId, sortOrder + 1, now],
         );
+
+        if (result > 0) {
+          sortOrder++;
+          addedCount++;
+        }
       }
 
-      await txn.update(
-        'playlists',
-        {'updated_at': now},
-        where: 'id = ?',
-        whereArgs: [playlistId],
-      );
+      if (addedCount > 0) {
+        await txn.update(
+          'playlists',
+          {'updated_at': now},
+          where: 'id = ?',
+          whereArgs: [playlistId],
+        );
+      }
     });
   }
 
-  /// 从歌单移除歌曲。
-  ///
-  /// 不删除 songs 表中的歌曲。
   Future<void> removeSongFromPlaylist({
     required String playlistId,
     required String songId,
@@ -349,7 +621,6 @@ class PlaylistDatabase {
     });
   }
 
-  /// 修改歌单中歌曲的顺序。
   Future<void> reorderSongs({
     required String playlistId,
     required List<String> songIds,

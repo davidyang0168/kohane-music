@@ -1,9 +1,13 @@
+import 'dart:io';
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/widget/kohane_action_sheet_item.dart';
 import '../../core/widget/kohane_custom_input_dialog.dart';
+import '../songs/data/models/song_palette.dart';
 import 'data/models/playlist_model.dart';
 import 'data/repositories/playlist_repository.dart';
 import 'playlist_provider.dart';
@@ -19,6 +23,12 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
   bool _isBatchMode = false;
 
   final Set<String> _selectedPlaylistIds = {};
+
+  /// 没有封面时使用的颜色。
+  ///
+  /// 每个歌单只分配一次，因此不会因为 build 重新执行
+  /// 而导致颜色不断变化。
+  final Map<String, int> _fallbackGradientIndexes = {};
 
   @override
   Widget build(BuildContext context) {
@@ -191,7 +201,7 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
   // ============================================================
 
   Widget _buildPlaylistItemCard(PlaylistModel playlist, bool isSelected) {
-    final gradient = _gradientForPlaylist(playlist.id);
+    final gradient = _gradientForPlaylist(playlist);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -215,15 +225,8 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
         leading: Stack(
           alignment: Alignment.center,
           children: [
-            Container(
-              width: 56,
-              height: 56,
-              decoration: BoxDecoration(
-                gradient: LinearGradient(colors: gradient.cover),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: const Icon(Icons.queue_music_rounded, color: Colors.white),
-            ),
+            _buildPlaylistCover(playlist, gradient),
+
             if (_isBatchMode)
               Positioned.fill(
                 child: Container(
@@ -251,6 +254,8 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
         ),
         title: Text(
           playlist.name,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: const TextStyle(
             fontWeight: FontWeight.bold,
             fontSize: 15,
@@ -260,7 +265,9 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
         subtitle: Padding(
           padding: const EdgeInsets.only(top: 4),
           child: Text(
-            '${playlist.songCount} 首歌曲 · 最近更新',
+            _buildPlaylistSubtitle(playlist),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 12, color: Colors.grey),
           ),
         ),
@@ -289,30 +296,93 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
     );
   }
 
+  /// 歌单副标题。
+  ///
+  /// 原来：
+  ///
+  /// 10 首歌曲 · 最近更新
+  ///
+  /// 现在：
+  ///
+  /// 10 首歌曲 · 我的收藏音乐
+  String _buildPlaylistSubtitle(PlaylistModel playlist) {
+    final description = playlist.description.trim();
+
+    if (description.isEmpty) {
+      return '${playlist.songCount} 首歌曲';
+    }
+
+    return '${playlist.songCount} 首歌曲 · $description';
+  }
+
+  /// 歌单封面。
+  ///
+  /// 有歌曲封面：
+  /// 使用第一首有封面的歌曲。
+  ///
+  /// 没有歌曲封面：
+  /// 使用颜色渐变 + 音乐图标。
+  Widget _buildPlaylistCover(
+    PlaylistModel playlist,
+    _PlaylistGradient gradient,
+  ) {
+    final coverPath = playlist.firstSongCoverThumbnailPath;
+
+    if (coverPath != null &&
+        coverPath.isNotEmpty &&
+        File(coverPath).existsSync()) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: Image.file(
+          File(coverPath),
+          width: 56,
+          height: 56,
+          fit: BoxFit.cover,
+          errorBuilder: (context, error, stackTrace) {
+            return _buildGradientCover(gradient);
+          },
+        ),
+      );
+    }
+
+    return _buildGradientCover(gradient);
+  }
+
+  Widget _buildGradientCover(_PlaylistGradient gradient) {
+    return Container(
+      width: 56,
+      height: 56,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: gradient.cover,
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: const Icon(Icons.queue_music_rounded, color: Colors.white),
+    );
+  }
+
   // ============================================================
   // 歌单操作菜单
   // ============================================================
 
   void _showPlaylistMenu(PlaylistModel playlist) {
+    final gradient = _gradientForPlaylist(playlist);
+
     CustomActionSheet.show(
       context: context,
-      headerLeading: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: _gradientForPlaylist(playlist.id).cover,
-          ),
-        ),
-        child: const Icon(Icons.queue_music_rounded, color: Colors.white),
-      ),
+      headerLeading: _buildMenuCover(playlist, gradient),
       title: playlist.name,
-      subtitle: '${playlist.songCount} 首歌曲',
+      subtitle: _buildPlaylistSubtitle(playlist),
       items: [
         ActionSheetItem(
-          id: 'rename',
+          id: 'edit',
           icon: Icons.edit_outlined,
-          title: '重命名歌单',
+          title: '编辑歌单',
           onTap: () {
-            _showRenamePlaylistDialog(playlist);
+            _showEditPlaylistDialog(playlist);
           },
         ),
         ActionSheetItem(
@@ -328,6 +398,41 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
     );
   }
 
+  Widget _buildMenuCover(PlaylistModel playlist, _PlaylistGradient gradient) {
+    final coverPath = playlist.firstSongCoverThumbnailPath;
+
+    if (coverPath != null &&
+        coverPath.isNotEmpty &&
+        File(coverPath).existsSync()) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: Image.file(
+          File(coverPath),
+          width: 48,
+          height: 48,
+          fit: BoxFit.cover,
+          errorBuilder: (context, error, stackTrace) {
+            return _buildMenuGradientCover(gradient);
+          },
+        ),
+      );
+    }
+
+    return _buildMenuGradientCover(gradient);
+  }
+
+  Widget _buildMenuGradientCover(_PlaylistGradient gradient) {
+    return Container(
+      width: 48,
+      height: 48,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(colors: gradient.cover),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: const Icon(Icons.queue_music_rounded, color: Colors.white),
+    );
+  }
+
   // ============================================================
   // 新建歌单
   // ============================================================
@@ -337,15 +442,14 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
       context: context,
       topIcon: Icons.playlist_add_rounded,
       title: '新建歌单',
-      subtitle: '给自建歌单起个名字',
+      subtitle: '给自建歌单起个名字和描述',
       inputHint: '请输入歌单名称',
-
-      // 不做自定义封面。
+      descriptionHint: '请输入歌单描述（可选）',
+      showDescriptionField: true,
       showCoverPicker: false,
-
       confirmText: '创建',
       cancelText: '取消',
-      onConfirm: (playlistName) async {
+      onConfirmWithDescription: (playlistName, description) async {
         final name = playlistName.trim();
 
         if (name.isEmpty) {
@@ -354,7 +458,7 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
 
         final repository = ref.read(playlistRepositoryProvider);
 
-        await repository.createPlaylist(name);
+        await repository.createPlaylist(name, description: description.trim());
 
         ref.invalidate(playlistsProvider);
       },
@@ -362,59 +466,41 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
   }
 
   // ============================================================
-  // 重命名
+  // 编辑歌单
   // ============================================================
 
-Future<void> _showRenamePlaylistDialog(PlaylistModel playlist) async {
-    String name = playlist.name;
-
-    final result = await showDialog<String>(
+  void _showEditPlaylistDialog(PlaylistModel playlist) {
+    CustomInputDialog.show(
       context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: const Text('重命名歌单'),
-          content: TextFormField(
-            initialValue: playlist.name,
-            autofocus: true,
-            maxLength: 50,
-            decoration: const InputDecoration(hintText: '请输入歌单名称'),
-            onChanged: (value) {
-              name = value;
-            },
-          ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.pop(dialogContext);
-              },
-              child: const Text('取消'),
-            ),
-            TextButton(
-              onPressed: () {
-                final value = name.trim();
+      topIcon: Icons.edit_rounded,
+      title: '编辑歌单',
+      subtitle: '修改歌单名称和描述',
+      inputHint: '请输入歌单名称',
+      initialValue: playlist.name,
+      descriptionHint: '请输入歌单描述（可选）',
+      initialDescription: playlist.description,
+      showDescriptionField: true,
+      showCoverPicker: false,
+      confirmText: '保存',
+      cancelText: '取消',
+      onConfirmWithDescription: (playlistName, description) async {
+        final name = playlistName.trim();
 
-                if (value.isEmpty) {
-                  return;
-                }
+        if (name.isEmpty) {
+          return;
+        }
 
-                Navigator.pop(dialogContext, value);
-              },
-              child: const Text('保存'),
-            ),
-          ],
+        final repository = ref.read(playlistRepositoryProvider);
+
+        await repository.updatePlaylist(
+          playlistId: playlist.id,
+          name: name,
+          description: description.trim(),
         );
+
+        ref.invalidate(playlistsProvider);
       },
     );
-
-    if (result == null || result.trim().isEmpty) {
-      return;
-    }
-
-    final repository = ref.read(playlistRepositoryProvider);
-
-    await repository.renamePlaylist(playlist.id, result.trim());
-
-    ref.invalidate(playlistsProvider);
   }
 
   // ============================================================
@@ -462,6 +548,7 @@ Future<void> _showRenamePlaylistDialog(PlaylistModel playlist) async {
     if (mounted) {
       setState(() {
         _selectedPlaylistIds.remove(playlist.id);
+        _fallbackGradientIndexes.remove(playlist.id);
       });
     }
   }
@@ -471,8 +558,8 @@ Future<void> _showRenamePlaylistDialog(PlaylistModel playlist) async {
   // ============================================================
 
   Widget _buildBatchBottomBar() {
-    // 1. 提取变量，避免在 build/回调中反复调用 ref.read
     final playlists = ref.read(playlistsProvider).value ?? [];
+
     final isAllSelected =
         playlists.isNotEmpty && _selectedPlaylistIds.length == playlists.length;
 
@@ -584,6 +671,10 @@ Future<void> _showRenamePlaylistDialog(PlaylistModel playlist) async {
 
     if (mounted) {
       setState(() {
+        for (final id in _selectedPlaylistIds) {
+          _fallbackGradientIndexes.remove(id);
+        }
+
         _selectedPlaylistIds.clear();
         _isBatchMode = false;
       });
@@ -591,32 +682,73 @@ Future<void> _showRenamePlaylistDialog(PlaylistModel playlist) async {
   }
 
   // ============================================================
-  // 歌单卡片颜色
+  // 歌单颜色
   // ============================================================
 
-  _PlaylistGradient _gradientForPlaylist(String playlistId) {
-    final index =
-        playlistId.codeUnits.fold<int>(0, (sum, value) => sum + value) % 3;
+  _PlaylistGradient _gradientForPlaylist(PlaylistModel playlist) {
+    final palette = playlist.firstSongPalette;
 
-    switch (index) {
-      case 0:
-        return const _PlaylistGradient(
-          card: [Color(0xFFFFF0F5), Color(0xFFFFE4E1)],
-          cover: [Color(0xFFFF9A9E), Color(0xFFFECFEF)],
-        );
+    // ==========================================================
+    // 有封面
+    // ==========================================================
 
-      case 1:
-        return const _PlaylistGradient(
-          card: [Color(0xFFF0F8FF), Color(0xFFEBF0F8)],
-          cover: [Color(0xFFA1C4FD), Color(0xFFC2E9FB)],
-        );
-
-      default:
-        return const _PlaylistGradient(
-          card: [Color(0xFFF8F0FE), Color(0xFFF3E8FF)],
-          cover: [Color(0xFFE0C3FC), Color(0xFF8EC5FC)],
-        );
+    if (palette != null) {
+      return _gradientFromPalette(palette);
     }
+
+    // ==========================================================
+    // 没有封面
+    // ==========================================================
+
+    final index = _getFallbackGradientIndex(playlist.id);
+
+    return _fallbackGradients[index];
+  }
+
+  /// 使用歌曲自己的 MeshGradient 调色板。
+  ///
+  /// 这里使用 5 个颜色，让歌单卡片颜色和歌曲播放器
+  /// 使用同一套视觉语言。
+  _PlaylistGradient _gradientFromPalette(SongPalette palette) {
+    return _PlaylistGradient(
+      card: [
+        palette.primary.withValues(alpha: 0.4),
+        palette.secondary.withValues(alpha: 0.4),
+      ],
+      cover: [palette.primary, palette.secondary],
+    );
+  }
+
+  /// 为没有封面的歌单分配一个不重复的渐变。
+  int _getFallbackGradientIndex(String playlistId) {
+    final existing = _fallbackGradientIndexes[playlistId];
+
+    if (existing != null) {
+      return existing;
+    }
+
+    final usedIndexes = _fallbackGradientIndexes.values.toSet();
+
+    final available = <int>[];
+
+    for (var i = 0; i < _fallbackGradients.length; i++) {
+      if (!usedIndexes.contains(i)) {
+        available.add(i);
+      }
+    }
+
+    int index;
+
+    if (available.isNotEmpty) {
+      index = available[Random().nextInt(available.length)];
+    } else {
+      // 颜色池全部使用后才允许重复。
+      index = Random().nextInt(_fallbackGradients.length);
+    }
+
+    _fallbackGradientIndexes[playlistId] = index;
+
+    return index;
   }
 }
 
@@ -626,3 +758,33 @@ class _PlaylistGradient {
 
   const _PlaylistGradient({required this.card, required this.cover});
 }
+
+/// 没有歌曲封面时的备用渐变池。
+///
+/// 正常情况下会尽量保证同时存在的歌单颜色不重复。
+const List<_PlaylistGradient> _fallbackGradients = [
+  _PlaylistGradient(
+    card: [Color(0xFFFFF0F5), Color(0xFFFFE4E1)],
+    cover: [Color(0xFFFF9A9E), Color(0xFFFECFEF)],
+  ),
+  _PlaylistGradient(
+    card: [Color(0xFFF0F8FF), Color(0xFFEBF0F8)],
+    cover: [Color(0xFFA1C4FD), Color(0xFFC2E9FB)],
+  ),
+  _PlaylistGradient(
+    card: [Color(0xFFF8F0FE), Color(0xFFF3E8FF)],
+    cover: [Color(0xFFE0C3FC), Color(0xFF8EC5FC)],
+  ),
+  _PlaylistGradient(
+    card: [Color(0xFFFFF8E7), Color(0xFFFFEFD2)],
+    cover: [Color(0xFFFFD166), Color(0xFFFFA69E)],
+  ),
+  _PlaylistGradient(
+    card: [Color(0xFFEFFAF5), Color(0xFFDFF5EC)],
+    cover: [Color(0xFF84FAB0), Color(0xFF8FD3F4)],
+  ),
+  _PlaylistGradient(
+    card: [Color(0xFFF3F0FF), Color(0xFFE8E0FF)],
+    cover: [Color(0xFFA18CD1), Color(0xFFFBC2EB)],
+  ),
+];

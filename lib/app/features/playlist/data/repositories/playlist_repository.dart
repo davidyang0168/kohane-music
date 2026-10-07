@@ -1,6 +1,6 @@
+import '../../../songs/data/models/song_model.dart';
 import '../datasources/playlist_database.dart';
 import '../models/playlist_model.dart';
-import '../../../songs/data/models/song_model.dart';
 
 class PlaylistRepository {
   PlaylistRepository._();
@@ -21,10 +21,23 @@ class PlaylistRepository {
     return _database.getPlaylist(playlistId);
   }
 
-  Future<PlaylistModel> createPlaylist(String name) {
-    return _database.createPlaylist(name);
+  Future<PlaylistModel> createPlaylist(String name, {String description = ''}) {
+    return _database.createPlaylist(name, description: description);
   }
 
+  Future<void> updatePlaylist({
+    required String playlistId,
+    required String name,
+    required String description,
+  }) {
+    return _database.updatePlaylist(
+      playlistId: playlistId,
+      name: name,
+      description: description,
+    );
+  }
+
+  /// 保留旧接口。
   Future<void> renamePlaylist(String playlistId, String name) {
     return _database.renamePlaylist(playlistId, name);
   }

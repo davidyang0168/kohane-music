@@ -112,22 +112,25 @@ class AppDatabase {
     // ============================================================
 
     await db.execute('''
-      CREATE TABLE playlists (
-        id TEXT PRIMARY KEY,
+  CREATE TABLE playlists (
+    id TEXT PRIMARY KEY,
 
-        -- 歌单名称。
-        name TEXT NOT NULL,
+    -- 歌单名称。
+    name TEXT NOT NULL,
 
-        -- 创建时间。
-        created_at INTEGER NOT NULL,
+    -- 歌单描述。
+    description TEXT NOT NULL DEFAULT '',
 
-        -- 最后修改时间。
-        --
-        -- 创建歌单、重命名、添加歌曲、移除歌曲、
-        -- 调整歌曲顺序都会更新这个时间。
-        updated_at INTEGER NOT NULL
-      )
-    ''');
+    -- 创建时间。
+    created_at INTEGER NOT NULL,
+
+    -- 最后修改时间。
+    --
+    -- 创建歌单、修改名称、修改描述、添加歌曲、
+    -- 移除歌曲、调整歌曲顺序都会更新这个时间。
+    updated_at INTEGER NOT NULL
+  )
+''');
 
     // ============================================================
     // 歌单歌曲关系
@@ -305,25 +308,25 @@ class AppDatabase {
     });
 
     // 每种规则独立保存数量，默认 20。
-await db.insert('app_settings', {
+    await db.insert('app_settings', {
       'key': 'home_count_recentPlayed',
       'value': '20',
       'short_description': '最近播放展示数量',
       'full_description': '首页系统歌单中“最近播放”规则允许生成的最大歌曲数量。',
     });
-await db.insert('app_settings', {
+    await db.insert('app_settings', {
       'key': 'home_count_recentAdded',
       'value': '20',
       'short_description': '最近添加展示数量',
       'full_description': '首页系统歌单中“最近添加”规则允许生成的最大歌曲数量。',
     });
-await db.insert('app_settings', {
+    await db.insert('app_settings', {
       'key': 'home_count_mostPlayed',
       'value': '20',
       'short_description': '最常播放展示数量',
       'full_description': '首页系统歌单中“最常播放”规则允许生成的最大歌曲数量。',
     });
-await db.insert('app_settings', {
+    await db.insert('app_settings', {
       'key': 'home_count_leastPlayed',
       'value': '20',
       'short_description': '最少播放展示数量',
