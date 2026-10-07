@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../core/widget/kohane_action_sheet_item.dart';
 import '../../core/widget/kohane_custom_input_dialog.dart';
@@ -264,6 +265,8 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
               }
             });
           }
+          
+          context.push('/playlist/detail/${item['id']}');
         },
       ),
     );

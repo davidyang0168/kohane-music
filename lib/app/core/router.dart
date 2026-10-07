@@ -5,6 +5,7 @@ import 'package:kohane/app/features/player/pages/player_main_page.dart';
 import 'package:kohane/app/features/songs/presentation/pages/song_list_page.dart';
 
 import '../features/bottom_navigation_bar/page.dart';
+import '../features/playlist/playlist_detail_page.dart';
 import '../features/playlist/playlist_screen.dart';
 import '../features/setting/page.dart';
 
@@ -31,7 +32,20 @@ List<StatefulShellBranch> _branchesRoutes = [
   ),
   StatefulShellBranch(
     routes: <RouteBase>[
-      GoRoute(path: '/playlist', builder: (context, state) => PlaylistScreen()),
+      GoRoute(
+        path: '/playlist',
+        builder: (context, state) => PlaylistScreen(),
+        routes: [
+          GoRoute(
+            path: 'detail/:id',
+            builder: (context, state) {
+              final playlistId = state.pathParameters['id']!;
+
+              return PlaylistDetailPage(playlistId: playlistId);
+            },
+          ),
+        ],
+      ),
     ],
   ),
   StatefulShellBranch(

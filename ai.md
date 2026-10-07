@@ -1,6 +1,6 @@
 # 当前用户指令
 
-开发阶段不使用数据库的版本迁移，
+根据SettingPage和SystemPlaylistPage的设计风格、ui。重新设置SongListPage和SongTile的界面。要求不要删除功能，只修改界面样式。
 
 ---
 
@@ -20,2170 +20,1811 @@
 /Users/kohane/Projects/kohane
 
 更新时间:
-2026-10-07 01:46:25.654604
+2026-10-07 16:43:17.695976
 
 文件数量:
-9
+5
 
 
 
 ## 文件内容
 
 
-### 文件：lib/app/core/database/app_database.dart
+### 文件：lib/app/features/home/system_playlist_page.dart
 
 ```dart
-import 'package:path/path.dart';
-import 'package:sqflite/sqflite.dart';
-
-class AppDatabase {
-  AppDatabase._();
-
-  static final AppDatabase instance = AppDatabase._();
-
-  static const String _databaseName = 'music_app.db';
-
-  /// 当前数据库版本。
-  ///
-  /// 以后修改数据库结构时：
-  ///
-  /// 1. version + 1
-  /// 2. 在 onUpgrade 中增加迁移代码
-  static const int _databaseVersion = 1;
-
-  Database? _db;
-
-  /// 获取数据库实例。
-  Future<Database> get database async {
-    if (_db != null) {
-      return _db!;
-    }
-
-    final databasesPath = await getDatabasesPath();
-
-    final path = join(databasesPath, _databaseName);
-
-    _db = await openDatabase(
-      path,
-
-      // 数据库版本。
-      version: _databaseVersion,
-
-      // 第一次创建数据库。
-      onCreate: _onCreate,
-
-      // 已存在数据库升级。
-      onUpgrade: _onUpgrade,
-    );
-
-    return _db!;
-  }
-
-  /// 创建数据库。
-  ///
-  /// 所有表的 CREATE TABLE 都统一放在这里。
-  Future<void> _onCreate(Database db, int version) async {
-    // ============================================================
-    // 音乐库
-    // ============================================================
-
-    await db.execute('''
-      CREATE TABLE songs (
-        id TEXT PRIMARY KEY,
-
-        path TEXT NOT NULL,
-        file_name TEXT NOT NULL,
-        extension TEXT NOT NULL,
-        size TEXT NOT NULL,
-        duration TEXT NOT NULL,
-
-        title TEXT,
-        artist TEXT,
-        album TEXT,
-        album_artist TEXT,
-        lyrics TEXT,
-        comment TEXT,
-        genre TEXT,
-
-        track TEXT,
-        disc TEXT,
-        year TEXT,
-        encoder TEXT,
-
-        cover_original_path TEXT,
-        cover_thumbnail_path TEXT,
-        modified_time INTEGER,
-
-        -- ========================================================
-        -- 歌曲调色板
-        -- ========================================================
-
-        -- 调色板算法版本。
-        --
-        -- 将来修改取色算法时，可以通过这个字段判断
-        -- 当前歌曲是否需要重新生成调色板。
-        palette_version INTEGER NOT NULL DEFAULT 1,
-
-        -- UI 主色。
-        palette_primary INTEGER NOT NULL DEFAULT 0xFF9E9E9E,
-
-        -- UI 辅助色。
-        palette_secondary INTEGER NOT NULL DEFAULT 0xFF616161,
-
-        -- 页面背景色。
-        palette_background INTEGER NOT NULL DEFAULT 0xFF151515,
-
-        -- MeshGradient 颜色。
-        palette_mesh_1 INTEGER NOT NULL DEFAULT 0xFF151515,
-        palette_mesh_2 INTEGER NOT NULL DEFAULT 0xFF292929,
-        palette_mesh_3 INTEGER NOT NULL DEFAULT 0xFF3A3A3A,
-        palette_mesh_4 INTEGER NOT NULL DEFAULT 0xFF202020,
-        palette_mesh_5 INTEGER NOT NULL DEFAULT 0xFF101010
-      )
-    ''');
-
-    // ============================================================
-    // 播放器状态
-    // ============================================================
-
-    await db.execute('''
-      CREATE TABLE playback_state (
-        id INTEGER PRIMARY KEY,
-
-        current_song_id TEXT,
-        current_index INTEGER NOT NULL,
-
-        position_ms INTEGER NOT NULL DEFAULT 0,
-
-        is_playing INTEGER NOT NULL DEFAULT 0,
-
-        source_type TEXT NOT NULL,
-        source_id INTEGER,
-        source_name TEXT,
-
-        updated_at INTEGER NOT NULL
-      )
-    ''');
-
-    // ============================================================
-    // 播放队列
-    // ============================================================
-
-    await db.execute('''
-      CREATE TABLE playback_queue (
-        queue_index INTEGER PRIMARY KEY,
-        song_id TEXT NOT NULL
-      )
-    ''');
-  }
-
-  /// 数据库升级。
-  Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
-    // 当前为初始版本 1，暂无升级逻辑。
-  }
-
-  /// 关闭数据库。
-  Future<void> close() async {
-    await _db?.close();
-
-    _db = null;
-  }
-}
-
-```
-
-
-
-### 文件：lib/app/features/player/player_provider.dart
-
-```dart
-import 'dart:async';
-
-import 'package:flutter/foundation.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_riverpod/legacy.dart';
-import 'package:just_audio/just_audio.dart';
-
-import '../songs/data/models/song_model.dart';
-import '../songs/data/repositories/music_repository.dart';
-import 'data/player_database.dart';
-import 'models/play_mode.dart';
-import 'models/play_request.dart';
-import 'models/playback_state.dart';
-import 'services/audio_player_service.dart';
-
-/// PlayerController 的 Riverpod Provider。
-///
-/// 整个 App 共用一个播放器控制器。
-final playerControllerProvider =
-    NotifierProvider<PlayerController, PlaybackState?>(
-  PlayerController.new,
-);
-
-/// 当前播放歌曲 ID。
-final currentSongIdProvider = Provider<String?>((ref) {
-  final playerState = ref.watch(playerControllerProvider);
-
-  return playerState?.currentSongId;
-});
-
-/// 当前播放歌曲。
-final currentSongProvider = FutureProvider.autoDispose<SongModel?>((ref) async {
-  final songId = ref.watch(currentSongIdProvider);
-
-  if (songId == null) {
-    return null;
-  }
-
-  return MusicRepository().getSongById(songId);
-});
-
-/// 当前播放模式。
-///
-/// 这里必须使用响应式 Provider。
-///
-/// 不能把 PlayMode 只保存成 PlayerController 的普通字段，
-/// 因为普通字段发生变化时不会通知 UI 重建。
-///
-/// UI：
-///
-/// PlayerMainPage
-///      ↓
-/// ref.watch(playModeProvider)
-///      ↓
-/// 播放模式发生变化
-///      ↓
-/// UI 自动刷新
-final playModeProvider = StateProvider<PlayMode>((ref) {
-  return PlayMode.sequence;
-});
-
-/// 播放器控制器。
-///
-/// 职责：
-///
-/// 1. 管理播放队列
-/// 2. 管理当前歌曲
-/// 3. 管理播放位置
-/// 4. 管理播放状态
-/// 5. 管理播放模式
-/// 6. 调用 AudioPlayerService
-/// 7. 持久化播放器状态
-class PlayerController extends Notifier<PlaybackState?> {
-  late final PlayerDatabase _database;
-
-  late final AudioPlayerService _audioPlayer;
-
-  StreamSubscription<Duration>? _positionSubscription;
-
-  StreamSubscription<PlayerState>? _playerStateSubscription;
-
-  StreamSubscription<PlayerException>? _errorSubscription;
-
-  StreamSubscription<int?>? _currentIndexSubscription;
-
-  /// 防止快速连续切歌时旧操作覆盖新操作。
-  int _operationId = 0;
-
-  /// 防止歌曲切换过程中重复处理 currentIndex。
-  bool _ignoreIndexChange = false;
-
-  @override
-  PlaybackState? build() {
-    _database = PlayerDatabase.instance;
-
-    _audioPlayer = AudioPlayerService();
-
-    // ===============================================================
-    // just_audio -> Riverpod
-    // ===============================================================
-
-    _listenToAudioPlayer();
-
-    // ===============================================================
-    // 恢复 SQLite 状态
-    // ===============================================================
-
-    _restore();
-
-    // ===============================================================
-    // Provider 销毁
-    // ===============================================================
-
-    ref.onDispose(() {
-      _positionSubscription?.cancel();
-      _playerStateSubscription?.cancel();
-      _errorSubscription?.cancel();
-      _currentIndexSubscription?.cancel();
-
-      _audioPlayer.dispose();
-    });
-
-    return null;
-  }
-
-  // =================================================================
-  // just_audio 状态监听
-  // =================================================================
-
-  void _listenToAudioPlayer() {
-    // ---------------------------------------------------------------
-    // 播放位置
-    // ---------------------------------------------------------------
-
-    _positionSubscription = _audioPlayer.positionStream.listen((position) {
-      final current = state;
-
-      if (current == null) {
-        return;
-      }
-
-      updatePosition(
-        positionMs: position.inMilliseconds,
-        isPlaying: _audioPlayer.playing,
-      );
-    });
-
-    // ---------------------------------------------------------------
-    // 播放状态
-    // ---------------------------------------------------------------
-
-    _playerStateSubscription =
-        _audioPlayer.playerStateStream.listen((playerState) {
-      final current = state;
-
-      if (current == null) {
-        return;
-      }
-
-      // -------------------------------------------------------------
-      // 歌曲播放完成。
-      //
-      // 单曲循环 / 列表循环：
-      //
-      // just_audio 自己处理循环。
-      //
-      // 顺序 / 随机：
-      //
-      // 到达最后一首后停止。
-      // -------------------------------------------------------------
-
-      if (playerState.processingState == ProcessingState.completed) {
-        final mode = ref.read(playModeProvider);
-
-        if (mode == PlayMode.sequence ||
-            mode == PlayMode.shuffle) {
-          _handleCompleted();
-        }
-
-        return;
-      }
-
-      // -------------------------------------------------------------
-      // 播放 / 暂停状态
-      // -------------------------------------------------------------
-
-      if (current.isPlaying != playerState.playing) {
-        state = current.copyWith(
-          isPlaying: playerState.playing,
-        );
-      }
-    });
-
-    // ---------------------------------------------------------------
-    // 当前歌曲索引
-    // ---------------------------------------------------------------
-
-    _currentIndexSubscription =
-        _audioPlayer.currentIndexStream.listen((index) {
-      if (index == null) {
-        return;
-      }
-
-      if (_ignoreIndexChange) {
-        return;
-      }
-
-      final current = state;
-
-      if (current == null) {
-        return;
-      }
-
-      if (index < 0 || index >= current.queue.length) {
-        return;
-      }
-
-      if (current.currentIndex == index) {
-        return;
-      }
-
-      final newState = current.copyWith(
-        currentIndex: index,
-        positionMs: 0,
-      );
-
-      state = newState;
-
-      _database
-          .updateCurrentIndex(
-            currentIndex: index,
-            positionMs: 0,
-            isPlaying: _audioPlayer.playing,
-          )
-          .catchError((e) {
-        debugPrint('保存当前歌曲失败: $e');
-      });
-    });
-
-    // ---------------------------------------------------------------
-    // 播放错误
-    // ---------------------------------------------------------------
-
-    _errorSubscription = _audioPlayer.errorStream.listen((error) {
-      debugPrint(
-        'just_audio 播放错误: '
-        'code=${error.code}, '
-        'message=${error.message}, '
-        'index=${error.index}',
-      );
-    });
-  }
-
-  // =================================================================
-  // 恢复播放器
-  // =================================================================
-Future<void> _restore() async {
-    final restoredState = await _database.restoreState();
-
-    if (!ref.mounted) {
-      return;
-    }
-
-    if (restoredState == null || restoredState.queue.isEmpty) {
-      return;
-    }
-
-    // App 重启后恢复歌曲、播放队列、播放位置，
-    // 但不恢复“正在播放”状态。
-    state = restoredState.copyWith(isPlaying: false);
-
-    try {
-      // -------------------------------------------------------------
-      // 恢复整个播放列表。
-      // -------------------------------------------------------------
-
-      final paths = await _getSongPaths(restoredState.queue);
-
-      if (!ref.mounted) {
-        return;
-      }
-
-      if (paths.length != restoredState.queue.length) {
-        debugPrint('恢复播放列表失败：部分歌曲不存在');
-
-        state = restoredState.copyWith(isPlaying: false);
-
-        return;
-      }
-
-      await _audioPlayer.setPlaylist(
-        filePaths: paths,
-        initialIndex: restoredState.currentIndex,
-        initialPosition: Duration(milliseconds: restoredState.positionMs),
-      );
-
-      // -------------------------------------------------------------
-      // 当前数据库没有保存播放模式。
-      //
-      // App 重启默认使用顺序播放。
-      // -------------------------------------------------------------
-
-      await _applyPlayMode(PlayMode.sequence, persist: false);
-
-      // -------------------------------------------------------------
-      // App 重启后自动播放。
-      // if (restoredState.isPlaying) {
-      //   await _audioPlayer.play();
-      // }
-      // -------------------------------------------------------------
-    } catch (e, stack) {
-      debugPrint(
-        '恢复播放器失败:\n'
-        '$e\n'
-        '$stack',
-      );
-
-      state = restoredState.copyWith(isPlaying: false);
-    }
-  }
-
-  // =================================================================
-  // 获取歌曲文件路径
-  // =================================================================
-
-  Future<List<String>> _getSongPaths(
-    List<String> songIds,
-  ) async {
-    final repository = MusicRepository();
-
-    final paths = <String>[];
-
-    for (final songId in songIds) {
-      final song = await repository.getSongById(songId);
-
-      if (song == null || song.path.trim().isEmpty) {
-        throw StateError(
-          '找不到歌曲文件: $songId',
-        );
-      }
-
-      paths.add(song.path);
-    }
-
-    return paths;
-  }
-
-  // =================================================================
-  // 播放新的 PlayRequest
-  // =================================================================
-
-  Future<void> play(PlayRequest request) async {
-    if (request.songIds.isEmpty) {
-      throw StateError('播放列表不能为空');
-    }
-
-    if (request.index < 0 ||
-        request.index >= request.songIds.length) {
-      throw RangeError.index(
-        request.index,
-        request.songIds,
-        'index',
-      );
-    }
-
-    final newState = PlaybackState(
-      queue: List.unmodifiable(
-        request.songIds,
-      ),
-      currentIndex: request.index,
-      positionMs: 0,
-      isPlaying: true,
-      source: request.source,
-    );
-
-    state = newState;
-
-    // ---------------------------------------------------------------
-    // 保存 SQLite 队列。
-    // ---------------------------------------------------------------
-
-    await _database.replaceQueue(
-      songIds: request.songIds,
-      currentIndex: request.index,
-      positionMs: 0,
-      isPlaying: true,
-      source: request.source,
-    );
-
-    // ---------------------------------------------------------------
-    // 获取全部歌曲文件路径。
-    // ---------------------------------------------------------------
-
-    final paths = await _getSongPaths(
-      request.songIds,
-    );
-
-    if (!ref.mounted) {
-      return;
-    }
-
-    final operationId = ++_operationId;
-
-    _ignoreIndexChange = true;
-
-    try {
-      // -------------------------------------------------------------
-      // 设置 just_audio Playlist。
-      // -------------------------------------------------------------
-
-      await _audioPlayer.setPlaylist(
-        filePaths: paths,
-        initialIndex: request.index,
-        initialPosition: Duration.zero,
-      );
-
-      if (!ref.mounted ||
-          operationId != _operationId) {
-        return;
-      }
-
-      // -------------------------------------------------------------
-      // 应用当前播放模式。
-      // -------------------------------------------------------------
-
-      await _applyPlayMode(
-        ref.read(playModeProvider),
-        persist: false,
-      );
-
-      if (!ref.mounted ||
-          operationId != _operationId) {
-        return;
-      }
-
-      await _audioPlayer.play();
-
-      if (!ref.mounted ||
-          operationId != _operationId) {
-        return;
-      }
-
-      state = newState.copyWith(
-        isPlaying: true,
-        positionMs: 0,
-      );
-    } finally {
-      _ignoreIndexChange = false;
-    }
-  }
-
-  // =================================================================
-  // 播放指定 Queue 项
-  // =================================================================
-
-  Future<void> playAt(int index) async {
-    final current = state;
-
-    if (current == null) {
-      throw StateError('播放器尚未初始化');
-    }
-
-    if (index < 0 ||
-        index >= current.queue.length) {
-      throw RangeError.index(
-        index,
-        current.queue,
-        'index',
-      );
-    }
-
-    final newState = current.copyWith(
-      currentIndex: index,
-      positionMs: 0,
-      isPlaying: true,
-    );
-
-    state = newState;
-
-    final operationId = ++_operationId;
-
-    _ignoreIndexChange = true;
-
-    try {
-      await _audioPlayer.playAt(index);
-
-      if (!ref.mounted ||
-          operationId != _operationId) {
-        return;
-      }
-
-      await _database.updateCurrentIndex(
-        currentIndex: index,
-        positionMs: 0,
-        isPlaying: true,
-      );
-    } finally {
-      _ignoreIndexChange = false;
-    }
-  }
-
-  // =================================================================
-  // 播放模式
-  // =================================================================
-
-  /// 设置播放模式。
-  ///
-  /// 这里同时完成两件事情：
-  ///
-  /// 1. 更新 Riverpod 的 playModeProvider
-  /// 2. 更新 just_audio 的真实播放模式
-  Future<void> setPlayMode(
-    PlayMode mode,
-  ) async {
-    await _applyPlayMode(
-      mode,
-      persist: true,
-    );
-  }
-
-  Future<void> _applyPlayMode(
-    PlayMode mode, {
-    required bool persist,
-  }) async {
-    // =============================================================
-    // 第一件事：
-    //
-    // 更新 Riverpod。
-    //
-    // 这是之前 UI 不刷新的根本修复。
-    // =============================================================
-
-    ref.read(playModeProvider.notifier).state = mode;
-
-    // =============================================================
-    // 第二件事：
-    //
-    // 真正更新 just_audio。
-    // =============================================================
-
-    await _audioPlayer.setPlayMode(mode);
-
-    // =============================================================
-    // 当前数据库还没有 playback_mode 字段。
-    //
-    // 所以暂时只保存在内存中。
-    // =============================================================
-
-    if (persist) {
-      debugPrint(
-        '播放模式已切换: ${mode.label}',
-      );
-    }
-  }
-
-  // =================================================================
-  // 播放 / 暂停
-  // =================================================================
-
-  Future<void> togglePlayPause() async {
-    final current = state;
-
-    if (current == null) {
-      return;
-    }
-
-    if (_audioPlayer.playing) {
-      await pause();
-    } else {
-      await resume();
-    }
-  }
-
-  // =================================================================
-  // 恢复播放
-  // =================================================================
-
-  Future<void> resume() async {
-    final current = state;
-
-    if (current == null) {
-      return;
-    }
-
-    try {
-      await _audioPlayer.play();
-
-      if (!ref.mounted) {
-        return;
-      }
-
-      state = current.copyWith(
-        positionMs:
-            _audioPlayer.position.inMilliseconds,
-        isPlaying: true,
-      );
-
-      await _database.updatePosition(
-        positionMs:
-            _audioPlayer.position.inMilliseconds,
-        isPlaying: true,
-      );
-    } catch (e) {
-      debugPrint(
-        '恢复播放失败: $e',
-      );
-
-      await _reloadCurrentSongAndPlay(
-        current,
-      );
-    }
-  }
-
-  // =================================================================
-  // 重新加载当前歌曲
-  // =================================================================
-
-  Future<void> _reloadCurrentSongAndPlay(
-    PlaybackState current,
-  ) async {
-    final paths = await _getSongPaths(
-      current.queue,
-    );
-
-    if (!ref.mounted) {
-      return;
-    }
-
-    _ignoreIndexChange = true;
-
-    try {
-      await _audioPlayer.setPlaylist(
-        filePaths: paths,
-        initialIndex: current.currentIndex,
-        initialPosition: Duration(
-          milliseconds: current.positionMs,
-        ),
-      );
-
-      await _applyPlayMode(
-        ref.read(playModeProvider),
-        persist: false,
-      );
-
-      await _audioPlayer.play();
-
-      if (!ref.mounted) {
-        return;
-      }
-
-      state = current.copyWith(
-        isPlaying: true,
-      );
-    } finally {
-      _ignoreIndexChange = false;
-    }
-  }
-
-  // =================================================================
-  // 暂停
-  // =================================================================
-
-  Future<void> pause() async {
-    final current = state;
-
-    if (current == null) {
-      return;
-    }
-
-    final positionMs =
-        _audioPlayer.position.inMilliseconds;
-
-    await _audioPlayer.pause();
-
-    if (!ref.mounted) {
-      return;
-    }
-
-    state = current.copyWith(
-      positionMs: positionMs,
-      isPlaying: false,
-    );
-
-    await _database.updatePosition(
-      positionMs: positionMs,
-      isPlaying: false,
-    );
-  }
-
-  // =================================================================
-  // Seek
-  // =================================================================
-
-  Future<void> seek(
-    Duration position,
-  ) async {
-    final current = state;
-
-    if (current == null) {
-      return;
-    }
-
-    await _audioPlayer.seek(position);
-
-    if (!ref.mounted) {
-      return;
-    }
-
-    state = current.copyWith(
-      positionMs: position.inMilliseconds,
-    );
-  }
-
-  // =================================================================
-  // 下一首
-  // =================================================================
-
-  Future<void> next() async {
-    final current = state;
-
-    if (current == null ||
-        current.queue.isEmpty) {
-      return;
-    }
-
-    final mode =
-        ref.read(playModeProvider);
-
-    // ---------------------------------------------------------------
-    // 列表循环
-    // ---------------------------------------------------------------
-
-    if (mode == PlayMode.loop) {
-      if (_audioPlayer.hasNext) {
-        await _audioPlayer.next();
-      } else {
-        await _audioPlayer.playAt(0);
-      }
-
-      return;
-    }
-
-    // ---------------------------------------------------------------
-    // 随机 / 顺序
-    // ---------------------------------------------------------------
-
-    if (_audioPlayer.hasNext) {
-      await _audioPlayer.next();
-
-      return;
-    }
-
-    // ---------------------------------------------------------------
-    // 已经到最后一首。
-    // 顺序 / 随机模式停止。
-    // ---------------------------------------------------------------
-
-    await _stopAtEnd();
-  }
-
-  // =================================================================
-  // 上一首
-  // =================================================================
-
-  Future<void> previous() async {
-    final current = state;
-
-    if (current == null ||
-        current.queue.isEmpty) {
-      return;
-    }
-
-    // ---------------------------------------------------------------
-    // just_audio 会自己维护：
-    //
-    // shuffle order
-    // previous history
-    //
-    // 所以随机模式下上一首也是真正正确的。
-    // ---------------------------------------------------------------
-
-    if (_audioPlayer.hasPrevious) {
-      await _audioPlayer.previous();
-
-      return;
-    }
-
-    // ---------------------------------------------------------------
-    // 第一首：
-    //
-    // 保持原来的行为，回到当前歌曲开头。
-    // ---------------------------------------------------------------
-
-    await _audioPlayer.seek(
-      Duration.zero,
-    );
-  }
-
-  // =================================================================
-  // 播放完成
-  // =================================================================
-
-  Future<void> _handleCompleted() async {
-    final current = state;
-
-    if (current == null) {
-      return;
-    }
-
-    final mode =
-        ref.read(playModeProvider);
-
-    // ---------------------------------------------------------------
-    // 单曲循环 / 列表循环
-    //
-    // just_audio 自己处理。
-    // ---------------------------------------------------------------
-
-    if (mode == PlayMode.singleLoop ||
-        mode == PlayMode.loop) {
-      return;
-    }
-
-    // ---------------------------------------------------------------
-    // 顺序 / 随机
-    //
-    // 到最后停止。
-    // ---------------------------------------------------------------
-
-    await _stopAtEnd();
-  }
-
-  // =================================================================
-  // 播放列表结束
-  // =================================================================
-
-  Future<void> _stopAtEnd() async {
-    final current = state;
-
-    if (current == null) {
-      return;
-    }
-
-    final positionMs =
-        _audioPlayer.position.inMilliseconds;
-
-    if (!ref.mounted) {
-      return;
-    }
-
-    state = current.copyWith(
-      positionMs: positionMs,
-      isPlaying: false,
-    );
-
-    await _database.updatePosition(
-      positionMs: positionMs,
-      isPlaying: false,
-    );
-  }
-
-  // =================================================================
-  // 更新播放进度
-  // =================================================================
-
-  void updatePosition({
-    required int positionMs,
-    required bool isPlaying,
-  }) {
-    final current = state;
-
-    if (current == null) {
-      return;
-    }
-
-    state = current.copyWith(
-      positionMs: positionMs,
-      isPlaying: isPlaying,
-    );
-  }
-
-  // =================================================================
-  // 清空播放器
-  // =================================================================
-
-  Future<void> clear() async {
-    ++_operationId;
-
-    await _audioPlayer.stop();
-
-    await _database.clear();
-
-    if (!ref.mounted) {
-      return;
-    }
-
-    state = null;
-  }
-}
-```
-
-
-
-### 文件：lib/app/features/player/services/audio_player_service.dart
-
-```dart
-import 'package:just_audio/just_audio.dart';
-
-/// just_audio 播放服务。
-///
-/// 职责：
-///
-/// 1. 管理 AudioPlayer
-/// 2. 管理播放列表
-/// 3. 播放 / 暂停
-/// 4. Seek
-/// 5. 下一首 / 上一首
-/// 6. 随机播放
-/// 7. 顺序播放
-/// 8. 单曲循环
-/// 9. 列表循环
-///
-/// PlayerController 不直接操作 just_audio。
-/// 所有底层播放操作统一经过这个 Service。
-class AudioPlayerService {
-  AudioPlayerService() : _player = AudioPlayer();
-
-  final AudioPlayer _player;
-
-  // =================================================================
-  // 基础状态
-  // =================================================================
-
-  /// 当前播放位置。
-  Duration get position => _player.position;
-
-  /// 当前是否正在播放。
-  bool get playing => _player.playing;
-
-  /// 当前播放器状态。
-  PlayerState get playerState => _player.playerState;
-
-  /// 当前歌曲时长。
-  Duration? get duration => _player.duration;
-
-  /// 当前歌曲索引。
-  int? get currentIndex => _player.currentIndex;
-
-  /// 当前是否存在下一首。
-  bool get hasNext => _player.hasNext;
-
-  /// 当前是否存在上一首。
-  bool get hasPrevious => _player.hasPrevious;
-
-  /// 当前循环模式。
-  LoopMode get loopMode => _player.loopMode;
-
-  /// 当前是否开启随机播放。
-  bool get shuffleModeEnabled => _player.shuffleModeEnabled;
-
-  // =================================================================
-  // Stream
-  // =================================================================
-
-  /// 播放位置。
-  Stream<Duration> get positionStream => _player.positionStream;
-
-  /// 播放器状态。
-  Stream<PlayerState> get playerStateStream => _player.playerStateStream;
-
-  /// 播放错误。
-  Stream<PlayerException> get errorStream => _player.errorStream;
-
-  /// 当前歌曲索引变化。
-  Stream<int?> get currentIndexStream => _player.currentIndexStream;
-
-  // =================================================================
-  // 设置播放列表
-  // =================================================================
-
-  /// 设置整个播放列表。
-  ///
-  /// [filePaths]
-  ///     本地音乐文件路径。
-  ///
-  /// [initialIndex]
-  ///     初始播放歌曲索引。
-  ///
-  /// [initialPosition]
-  ///     初始播放位置。
-  ///
-  /// 例如：
-  ///
-  /// A
-  /// B
-  /// C
-  /// D
-  ///
-  /// initialIndex = 2
-  ///
-  /// 就从 C 开始。
-  Future<void> setPlaylist({
-    required List<String> filePaths,
-    required int initialIndex,
-    Duration initialPosition = Duration.zero,
-  }) async {
-    if (filePaths.isEmpty) {
-      throw StateError('播放列表不能为空');
-    }
-
-    if (initialIndex < 0 || initialIndex >= filePaths.length) {
-      throw RangeError.index(initialIndex, filePaths, 'initialIndex');
-    }
-
-    final sources = filePaths
-        .map((path) {
-          return AudioSource.file(path);
-        })
-        .toList(growable: false);
-
-    await _player.setAudioSources(
-      sources,
-      initialIndex: initialIndex,
-      initialPosition: initialPosition,
-      // useLazyPreparation: true,
-      shuffleOrder: DefaultShuffleOrder(),
-    );
-  }
-
-  // =================================================================
-  // 播放
-  // =================================================================
-
-  Future<void> play() {
-    return _player.play();
-  }
-
-  // =================================================================
-  // 播放 / 加载指定文件
-  // =================================================================
-
-  /// 保留单文件播放能力。
-  ///
-  /// 当前播放器主要使用 setPlaylist()。
-  /// 这个方法保留是为了兼容原有调用。
-  Future<Duration?> playFile(
-    String filePath, {
-    Duration initialPosition = Duration.zero,
-  }) async {
-    final duration = await _player.setFilePath(
-      filePath,
-      initialPosition: initialPosition,
-      preload: true,
-    );
-
-    await _player.play();
-
-    return duration;
-  }
-
-  // =================================================================
-  // 播放模式
-  // =================================================================
-
-  /// 设置播放模式。
-  ///
-  /// shuffle:
-  ///     随机播放
-  ///
-  /// sequence:
-  ///     顺序播放
-  ///
-  /// singleLoop:
-  ///     当前歌曲无限循环
-  ///
-  /// loop:
-  ///     播放列表循环
-  Future<void> setPlayMode(dynamic mode) async {
-    // ---------------------------------------------------------------
-    // 这里不直接依赖 App 层 PlayMode。
-    //
-    // 使用字符串判断，Service 可以保持底层独立。
-    // ---------------------------------------------------------------
-
-    switch (mode.toString()) {
-      case 'PlayMode.shuffle':
-        await _player.setLoopMode(LoopMode.off);
-        await _player.setShuffleModeEnabled(true);
-        break;
-
-      case 'PlayMode.sequence':
-        await _player.setShuffleModeEnabled(false);
-        await _player.setLoopMode(LoopMode.off);
-        break;
-
-      case 'PlayMode.singleLoop':
-        await _player.setShuffleModeEnabled(false);
-        await _player.setLoopMode(LoopMode.one);
-        break;
-
-      case 'PlayMode.loop':
-        await _player.setShuffleModeEnabled(false);
-        await _player.setLoopMode(LoopMode.all);
-        break;
-
-      default:
-        await _player.setShuffleModeEnabled(false);
-        await _player.setLoopMode(LoopMode.off);
-    }
-  }
-
-  // =================================================================
-  // 下一首
-  // =================================================================
-
-  Future<void> next() {
-    return _player.seekToNext();
-  }
-
-  // =================================================================
-  // 上一首
-  // =================================================================
-
-  Future<void> previous() {
-    return _player.seekToPrevious();
-  }
-
-  // =================================================================
-  // 播放指定歌曲
-  // =================================================================
-
-  /// 播放播放列表中的指定索引。
-  ///
-  /// 这里使用 just_audio 的：
-  ///
-  /// seek(position, index: index)
-  ///
-  /// 而不是重新加载整个播放列表。
-  Future<void> playAt(int index, {Duration position = Duration.zero}) async {
-    await _player.seek(position, index: index);
-
-    await _player.play();
-  }
-
-  // =================================================================
-  // 暂停
-  // =================================================================
-
-  Future<void> pause() {
-    return _player.pause();
-  }
-
-  // =================================================================
-  // Seek
-  // =================================================================
-
-  Future<void> seek(Duration position) {
-    return _player.seek(position);
-  }
-
-  // =================================================================
-  // 停止
-  // =================================================================
-
-  Future<void> stop() {
-    return _player.stop();
-  }
-
-  // =================================================================
-  // 释放
-  // =================================================================
-
-  Future<void> dispose() {
-    return _player.dispose();
-  }
-}
-
-```
-
-
-
-### 文件：lib/app/features/player/models/playback_state.dart
-
-```dart
-import 'playback_source.dart';
-
-/// 播放器当前的完整状态。
-///
-/// 这个对象代表“播放器现在是什么状态”。
-class PlaybackState {
-  /// 当前播放队列。
-  ///
-  /// 数字代表 Song.id。
-  final List<String> queue;
-
-  /// 当前歌曲在 queue 中的位置。
-  final int currentIndex;
-
-  /// 当前播放位置。
-  final int positionMs;
-
-  /// 是否正在播放。
-  final bool isPlaying;
-
-  /// 当前播放队列的来源。
-  final PlaybackSource source;
-
-  const PlaybackState({
-    required this.queue,
-    required this.currentIndex,
-    required this.positionMs,
-    required this.isPlaying,
-    required this.source,
-  });
-
-  /// 当前歌曲 ID。
-  String? get currentSongId {
-    if (queue.isEmpty) {
-      return null;
-    }
-
-    if (currentIndex < 0 || currentIndex >= queue.length) {
-      return null;
-    }
-
-    return queue[currentIndex];
-  }
-
-  PlaybackState copyWith({
-    List<String>? queue,
-    int? currentIndex,
-    int? positionMs,
-    bool? isPlaying,
-    PlaybackSource? source,
-  }) {
-    return PlaybackState(
-      queue: queue ?? this.queue,
-      currentIndex: currentIndex ?? this.currentIndex,
-      positionMs: positionMs ?? this.positionMs,
-      isPlaying: isPlaying ?? this.isPlaying,
-      source: source ?? this.source,
-    );
-  }
-}
-
-```
-
-
-
-### 文件：lib/app/features/player/data/player_database.dart
-
-```dart
-import 'package:path/path.dart';
-import 'package:sqflite/sqflite.dart';
-
-import '../../../core/database/app_database.dart';
-import '../models/playback_source.dart';
-import '../models/playback_state.dart';
-
-/// 播放器本地数据库。
-///
-/// 只负责播放器相关的 SQLite 数据。
-///
-/// 表：
-///
-/// playback_state
-///     保存播放器当前状态
-///
-/// playback_queue
-///     保存当前播放队列
-class PlayerDatabase {
-  PlayerDatabase._();
-
-  static final PlayerDatabase instance = PlayerDatabase._();
-
-  Future<Database> get database {
-    return AppDatabase.instance.database;
-  }
-
-  /// 保存一个新的播放队列。
-  ///
-  /// 这个方法会：
-  ///
-  /// 1. 删除旧 Queue
-  /// 2. 写入新 Queue
-  /// 3. 保存播放器当前状态
-  ///
-  /// 三个操作必须放在同一个事务中。
-  Future<void> replaceQueue({
-    required List<String> songIds,
-    required int currentIndex,
-    required int positionMs,
-    required bool isPlaying,
-    required PlaybackSource source,
-  }) async {
-    final db = await database;
-
-    await db.transaction((txn) async {
-      /// 新的播放请求来了，旧 Queue 整体失效。
-      await txn.delete('playback_queue');
-
-      /// 写入新的 Queue。
-      for (var i = 0; i < songIds.length; i++) {
-        await txn.insert('playback_queue', {
-          'queue_index': i,
-          'song_id': songIds[i],
-        });
-      }
-
-      /// 播放器状态只有一条记录。
-      await txn.insert('playback_state', {
-        'id': 1,
-        'current_song_id': songIds[currentIndex],
-        'current_index': currentIndex,
-        'position_ms': positionMs,
-        'is_playing': isPlaying ? 1 : 0,
-        ...source.toMap(),
-        'updated_at': DateTime.now().millisecondsSinceEpoch,
-      }, conflictAlgorithm: ConflictAlgorithm.replace);
-    });
-  }
-
-  /// 更新当前播放歌曲。
-  ///
-  /// Queue 本身不发生变化。
-  Future<void> updateCurrentIndex({
-    required int currentIndex,
-    required int positionMs,
-    required bool isPlaying,
-  }) async {
-    final db = await database;
-
-    final queue = await getQueue();
-
-    if (queue.isEmpty || currentIndex < 0 || currentIndex >= queue.length) {
-      return;
-    }
-
-    await db.update(
-      'playback_state',
-      {
-        'current_song_id': queue[currentIndex],
-        'current_index': currentIndex,
-        'position_ms': positionMs,
-        'is_playing': isPlaying ? 1 : 0,
-        'updated_at': DateTime.now().millisecondsSinceEpoch,
-      },
-      where: 'id = ?',
-      whereArgs: [1],
-    );
-  }
-
-  /// 更新播放进度。
-  ///
-  /// 这个方法不要每秒写一次 SQLite。
-  /// 建议在暂停、切歌、退出页面等关键时机调用。
-  Future<void> updatePosition({
-    required int positionMs,
-    required bool isPlaying,
-  }) async {
-    final db = await database;
-
-    await db.update(
-      'playback_state',
-      {
-        'position_ms': positionMs,
-        'is_playing': isPlaying ? 1 : 0,
-        'updated_at': DateTime.now().millisecondsSinceEpoch,
-      },
-      where: 'id = ?',
-      whereArgs: [1],
-    );
-  }
-
-  /// 获取当前播放队列。
-  Future<List<String>> getQueue() async {
-    final db = await database;
-
-    final rows = await db.query('playback_queue', orderBy: 'queue_index ASC');
-
-    return rows.map((row) => row['song_id'] as String).toList();
-  }
-
-  /// 恢复完整播放器状态。
-  Future<PlaybackState?> restoreState() async {
-    final db = await database;
-
-    final stateRows = await db.query(
-      'playback_state',
-      where: 'id = ?',
-      whereArgs: [1],
-      limit: 1,
-    );
-
-    if (stateRows.isEmpty) {
-      return null;
-    }
-
-    final state = stateRows.first;
-
-    final queue = await getQueue();
-
-    if (queue.isEmpty) {
-      return null;
-    }
-
-    final currentIndex = state['current_index'] as int;
-
-    /// 防止数据库数据异常导致数组越界。
-    if (currentIndex < 0 || currentIndex >= queue.length) {
-      return null;
-    }
-
-    return PlaybackState(
-      queue: queue,
-      currentIndex: currentIndex,
-      positionMs: state['position_ms'] as int,
-      isPlaying: (state['is_playing'] as int) == 1,
-      source: PlaybackSource(
-        type: PlaybackSourceType.values.firstWhere(
-          (e) => e.name == state['source_type'],
-          orElse: () => PlaybackSourceType.library,
-        ),
-        id: state['source_id'] as int?,
-        name: state['source_name'] as String?,
-      ),
-    );
-  }
-
-  Future<void> clear() async {
-    final db = await database;
-
-    await db.transaction((txn) async {
-      await txn.delete('playback_queue');
-      await txn.delete('playback_state');
-    });
-  }
-
-
-}
-
-```
-
-
-
-### 文件：lib/app/features/player/models/play_request.dart
-
-```dart
-import 'playback_source.dart';
-
-/// 用户从某个页面点击歌曲后产生的播放请求。
-///
-/// 注意：
-/// PlayRequest 是一次性的“播放命令”。
-/// 真正长期存在的是 PlaybackState。
-class PlayRequest {
-  /// 本次播放来自哪里。
-  final PlaybackSource source;
-
-  /// 本次播放要使用的歌曲列表。
-  ///
-  /// 例如：
-  /// 音乐库 -> 当前音乐库所有歌曲
-  /// 歌单   -> 当前歌单所有歌曲
-  /// 搜索   -> 当前搜索结果
-  final List<String> songIds;
-
-  /// 用户点击的歌曲在 songIds 中的位置。
-  final int index;
-
-  const PlayRequest({
-    required this.source,
-    required this.songIds,
-    required this.index,
-  });
-
-  /// 当前点击的歌曲 ID。
-  String get currentSongId => songIds[index];
-}
-
-```
-
-
-
-### 文件：lib/app/features/player/models/playback_source.dart
-
-```dart
-/// 播放队列的来源类型。
-enum PlaybackSourceType {
-  library,
-  playlist,
-  album,
-  artist,
-  search,
-  favorites,
-  history,
-}
-
-/// 描述当前播放队列是从哪里来的。
-class PlaybackSource {
-  /// 来源类型。
-  final PlaybackSourceType type;
-
-  /// 来源实体 ID。
-  ///
-  /// 例如：
-  /// playlist -> playlistId
-  /// album    -> albumId
-  /// artist   -> artistId
-  ///
-  /// library/search/favorites/history 可以为空。
-  final int? id;
-
-  /// 来源名称。
-  ///
-  /// 主要用于 UI 显示和恢复状态时辅助使用。
-  ///
-  /// 例如：
-  /// playlist -> 歌单名称
-  /// album    -> 专辑名称
-  /// search   -> 搜索关键词
-  final String? name;
-
-  const PlaybackSource({required this.type, this.id, this.name});
-
-  String get typeValue => type.name;
-
-  factory PlaybackSource.fromMap(Map<String, dynamic> map) {
-    return PlaybackSource(
-      type: PlaybackSourceType.values.firstWhere(
-        (e) => e.name == map['source_type'],
-        orElse: () => PlaybackSourceType.library,
-      ),
-      id: map['source_id'] as int?,
-      name: map['source_name'] as String?,
-    );
-  }
-
-  Map<String, dynamic> toMap() {
-    return {'source_type': type.name, 'source_id': id, 'source_name': name};
-  }
-}
-
-```
-
-
-
-### 文件：lib/app/features/songs/data/models/song_model.dart
-
-```dart
+import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../core/music_file_scanner.dart';
-import 'audio_metadata.dart';
-import 'song_palette.dart';
+import '../player/models/play_mode.dart';
+import '../player/models/playback_source.dart';
+import '../player/player_provider.dart';
+import '../songs/data/models/song_model.dart';
+import 'carousel_banner_card.dart';
+import 'data/home_repository.dart';
 
-/// SQLite 中对应一首歌曲的数据模型。
-class SongModel {
-  const SongModel({
-    required this.id,
-    required this.path,
-    required this.fileName,
-    required this.extension,
-    required this.size,
-    required this.duration,
-    this.title,
-    this.artist,
-    this.album,
-    this.albumArtist,
-    this.lyrics,
-    this.comment,
-    this.genre,
-    this.track,
-    this.disc,
-    this.year,
-    this.encoder,
-    this.coverOriginalPath,
-    this.coverThumbnailPath,
-    this.modifiedTime,
+class SystemPlaylistPage extends ConsumerStatefulWidget {
+  const SystemPlaylistPage({Key? key}) : super(key: key);
 
-    /// 歌曲调色板。
-    ///
-    /// 如果没有传入，则使用默认调色板。
-    this.palette = const SongPalette(
-      version: 1,
-      primary: Color(ColorValue.primary) ,
-      secondary: Color(ColorValue.secondary),
-      background: Color(ColorValue.background),
-      mesh1: Color(ColorValue.mesh1),
-      mesh2: Color(ColorValue.mesh2),
-      mesh3: Color(ColorValue.mesh3),
-      mesh4: Color(ColorValue.mesh4),
-      mesh5: Color(ColorValue.mesh5),
-    ),
-  });
+  @override
+  ConsumerState<SystemPlaylistPage> createState() => _SystemPlaylistPageState();
+}
 
-  final String id;
+class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
+  final HomeRepository _repository = HomeRepository();
 
-  final String path;
-  final String fileName;
-  final String extension;
-  final String size;
-  final String duration;
+  late Future<_HomePageData> _dataFuture;
 
-  final String? title;
-  final String? artist;
-  final String? album;
-  final String? albumArtist;
-  final String? lyrics;
-  final String? comment;
-  final String? genre;
-  final String? track;
-  final String? disc;
-  final String? year;
-  final String? encoder;
-  final int? modifiedTime;
+  @override
+  void initState() {
+    super.initState();
+    _dataFuture = _loadData();
+  }
 
-  /// 原始封面文件路径。
-  final String? coverOriginalPath;
+  Future<_HomePageData> _loadData() async {
+    final results = await Future.wait([
+      _repository.getTodayRadar(),
+      _repository.getFrequentlyListened(),
+    ]);
 
-  /// 低质量封面文件路径。
-  ///
-  /// 用于：
-  /// - 播放器背景
-  /// - 调色
-  /// - MeshGradient
-  final String? coverThumbnailPath;
+    return _HomePageData(
+      radar: results[0] as List<HomeRadarItem>,
+      frequentlyListened: results[1] as List<HomeFavoriteItem>,
+    );
+  }
 
-  /// 歌曲颜色主题。
-  final SongPalette palette;
+  Future<void> _playSongs({
+    required List<SongModel> songs,
+    required PlaybackSource source,
+    required PlayMode mode,
+  }) async {
+    if (songs.isEmpty) {
+      return;
+    }
 
-  /// 从扫描文件 + 音频元数据创建 SongModel。
-  factory SongModel.fromMusicFile({
-    required String id,
-    required MusicFile file,
-    required AudioMetadata metadata,
-    String? coverOriginalPath,
-    String? coverThumbnailPath,
-    SongPalette? palette,
+    await ref
+        .read(playerControllerProvider.notifier)
+        .playSystemPlaylist(
+          songIds: songs.map((song) => song.id).toList(),
+          index: 0,
+          source: source,
+          mode: mode,
+        );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFF8F9FA),
+      appBar: AppBar(
+        title: const Text(
+          '系统歌单',
+          style: TextStyle(color: Colors.black87, fontWeight: FontWeight.bold),
+        ),
+        elevation: 0,
+        centerTitle: false,
+      ),
+      body: FutureBuilder<_HomePageData>(
+        future: _dataFuture,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+
+          if (snapshot.hasError) {
+            return Center(
+              child: Text(
+                '首页数据加载失败：${snapshot.error}',
+                style: const TextStyle(color: Colors.black54),
+              ),
+            );
+          }
+
+          final data = snapshot.data ?? const _HomePageData.empty();
+
+          return SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(
+              horizontal: 16.0,
+              vertical: 8.0,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // 1. 系统播放轮播区
+                const CarouselBannerCard(),
+                const SizedBox(height: 16),
+
+                // 2. 快捷金刚区
+                _buildQuickAccessGrid(context),
+                const SizedBox(height: 16),
+
+                // 3. 我的收藏卡片
+                _buildFavoritesCard(context),
+                const SizedBox(height: 24),
+
+                // 4. 今日雷达
+                _buildRecommendationCard(context, data.radar),
+                const SizedBox(height: 24),
+
+                // 5. 常听精选
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: const [
+                    Text(
+                      '常听精选',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.black87,
+                      ),
+                    ),
+                    SizedBox(height: 2),
+                    Text(
+                      '听不够的单曲循环',
+                      style: TextStyle(fontSize: 12, color: Colors.grey),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                _buildNewReleasesGrid(context, data.frequentlyListened),
+                const SizedBox(height: 100),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  /// 2. 金刚区（包含“最少播放”）
+  Widget _buildQuickAccessGrid(BuildContext context) {
+    final items = [
+      {
+        'title': '最近播放',
+        'subtitle': '播放记录',
+        'colors': [const Color(0xFFFFE3EC), const Color(0xFFFFC6D9)],
+        'icon': Icons.history,
+      },
+      {
+        'title': '最近添加',
+        'subtitle': '最新入库',
+        'colors': [const Color(0xFFE1F5FE), const Color(0xFFB3E5FC)],
+        'icon': Icons.add_circle_outline,
+      },
+      {
+        'title': '最常播放',
+        'subtitle': '播放排行',
+        'colors': [const Color(0xFFE8F5E9), const Color(0xFFC8E6C9)],
+        'icon': Icons.bar_chart,
+      },
+      {
+        'title': '最少播放',
+        'subtitle': '寻找冷门',
+        'colors': [const Color(0xFFFFF3E0), const Color(0xFFFFE0B2)],
+        'icon': Icons.hourglass_empty_rounded,
+      },
+    ];
+
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      physics: const BouncingScrollPhysics(),
+      child: Row(
+        children: items.map((item) {
+          return Container(
+            width: 110,
+            margin: const EdgeInsets.only(right: 10),
+            child: _buildSmallCard(
+              title: item['title'] as String,
+              subtitle: item['subtitle'] as String,
+              gradientColors: item['colors'] as List<Color>,
+              icon: item['icon'] as IconData,
+              onTap: () {},
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
+  Widget _buildSmallCard({
+    required String title,
+    required String subtitle,
+    required List<Color> gradientColors,
+    required IconData icon,
+    required VoidCallback onTap,
   }) {
-    return SongModel(
-      id: id,
-      path: file.path,
-      fileName: file.fileName,
-      extension: file.extension,
-      size: file.size.toString(),
-      duration: file.duration.toString(),
-      title: metadata.title,
-      artist: metadata.artist,
-      album: metadata.album,
-      albumArtist: metadata.albumArtist,
-      lyrics: metadata.lyrics,
-      comment: metadata.comment,
-      genre: metadata.genre,
-      track: metadata.track,
-      disc: metadata.disc,
-      year: metadata.year,
-      encoder: metadata.encoder,
-      coverOriginalPath: coverOriginalPath,
-      coverThumbnailPath: coverThumbnailPath,
-      modifiedTime: metadata.modifiedTime,
-      palette: palette ?? SongPalette.fallback(),
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        height: 90,
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(16),
+          gradient: LinearGradient(
+            colors: gradientColors,
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13,
+                    color: Colors.black87,
+                  ),
+                ),
+                Icon(icon, size: 16, color: Colors.black45),
+              ],
+            ),
+            Text(
+              subtitle,
+              style: const TextStyle(fontSize: 11, color: Colors.black54),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
-  /// 转换成 SQLite Map。
-  Map<String, Object?> toMap() {
-    return {
-      'id': id,
-      'path': path,
-      'file_name': fileName,
-      'extension': extension,
-      'size': size,
-      'duration': duration,
-      'title': title,
-      'artist': artist,
-      'album': album,
-      'album_artist': albumArtist,
-      'lyrics': lyrics,
-      'comment': comment,
-      'genre': genre,
-      'track': track,
-      'disc': disc,
-      'year': year,
-      'encoder': encoder,
-      'cover_original_path': coverOriginalPath,
-      'cover_thumbnail_path': coverThumbnailPath,
-      'modified_time': modifiedTime,
-
-      // 调色板字段。
-      ...palette.toMap(),
-    };
+  /// 3. 我的收藏卡片
+  Widget _buildFavoritesCard(BuildContext context) {
+    return GestureDetector(
+      onTap: () {},
+      child: Container(
+        width: double.infinity,
+        height: 95,
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(20),
+          gradient: const LinearGradient(
+            colors: [Color(0xFFEBE7FF), Color(0xFFDCD6FF)],
+            begin: Alignment.centerLeft,
+            end: Alignment.centerRight,
+          ),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: const [
+                Text(
+                  '我的收藏',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.black87,
+                  ),
+                ),
+                SizedBox(height: 4),
+                Text(
+                  '128 首红心标记歌曲',
+                  style: TextStyle(fontSize: 13, color: Colors.black54),
+                ),
+              ],
+            ),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.favorite,
+                color: Color(0xFFFF5252),
+                size: 22,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
-  /// 从 SQLite Map 创建 SongModel。
-  factory SongModel.fromMap(Map<String, Object?> map) {
-    return SongModel(
-      id: map['id'] as String,
-      path: map['path'] as String,
-      fileName: map['file_name'] as String,
-      extension: map['extension'] as String,
-      size: map['size'] as String,
-      duration: map['duration'] as String,
-      title: map['title'] as String?,
-      artist: map['artist'] as String?,
-      album: map['album'] as String?,
-      albumArtist: map['album_artist'] as String?,
-      lyrics: map['lyrics'] as String?,
-      comment: map['comment'] as String?,
-      genre: map['genre'] as String?,
-      track: map['track'] as String?,
-      disc: map['disc'] as String?,
-      year: map['year'] as String?,
-      encoder: map['encoder'] as String?,
-      coverOriginalPath: map['cover_original_path'] as String?,
-      coverThumbnailPath: map['cover_thumbnail_path'] as String?,
-      modifiedTime: map['modified_time'] as int?,
-
-      // 从 SQLite 恢复颜色。
-      palette: SongPalette.fromMap(map),
+  /// 4. 今日雷达
+  Widget _buildRecommendationCard(
+    BuildContext context,
+    List<HomeRadarItem> items,
+  ) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        gradient: const LinearGradient(
+          colors: [Color(0xFFD4F1F4), Color(0xFF75E6DA)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Color(0x4D75E6DA),
+            blurRadius: 10,
+            offset: Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: const [
+                  Text(
+                    '今日雷达',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.black87,
+                    ),
+                  ),
+                  SizedBox(height: 2),
+                  Text(
+                    '唤醒灵感的声音',
+                    style: TextStyle(fontSize: 12, color: Colors.black54),
+                  ),
+                ],
+              ),
+              IconButton(
+                onPressed: items.isEmpty
+                    ? null
+                    : () => _playSongs(
+                        songs: items.map((item) => item.song).toList(),
+                        source: const PlaybackSource(
+                          type: PlaybackSourceType.systemRadar,
+                          name: '今日雷达',
+                        ),
+                        mode: PlayMode.loop,
+                      ),
+                icon: const Icon(
+                  Icons.play_circle_fill,
+                  color: Colors.black87,
+                  size: 36,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (items.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Text(
+                '暂时没有可推荐的歌曲',
+                style: TextStyle(fontSize: 13, color: Colors.black54),
+              ),
+            )
+          else
+            ...items.take(3).map(_buildRecSongRow),
+        ],
+      ),
     );
+  }
+
+  Widget _buildRecSongRow(HomeRadarItem item) {
+    final title = _songTitle(item.song);
+    final artist = _songArtist(item.song);
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 8.0),
+      child: Row(
+        children: [
+          _buildTinyCover(item.song),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 13,
+                    color: Colors.black87,
+                  ),
+                ),
+                const SizedBox(height: 1),
+                Text(
+                  artist,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 10, color: Colors.black45),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              item.reason,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.right,
+              style: const TextStyle(fontSize: 10, color: Colors.black45),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 5. 横向三列常听精选
+  Widget _buildNewReleasesGrid(
+    BuildContext context,
+    List<HomeFavoriteItem> items,
+  ) {
+    if (items.isEmpty) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(vertical: 30),
+        alignment: Alignment.center,
+        child: const Text(
+          '播放记录不足，暂时没有常听精选',
+          style: TextStyle(fontSize: 13, color: Colors.grey),
+        ),
+      );
+    }
+
+    final chunkedItems = <List<HomeFavoriteItem>>[];
+    for (var i = 0; i < items.length; i += 3) {
+      chunkedItems.add(
+        items.sublist(i, i + 3 > items.length ? items.length : i + 3),
+      );
+    }
+
+    return Column(
+      children: chunkedItems.asMap().entries.map((entry) {
+        final rowIndex = entry.key;
+        final rowItems = entry.value;
+
+        return Padding(
+          padding: EdgeInsets.only(
+            bottom: rowIndex < chunkedItems.length - 1 ? 16.0 : 0.0,
+          ),
+          child: Row(
+            children: [
+              ...rowItems.map((item) {
+                return Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4.0),
+                    child: _buildFavoriteItem(item),
+                  ),
+                );
+              }),
+              ...List.generate(
+                3 - rowItems.length,
+                (_) => const Expanded(child: SizedBox()),
+              ),
+            ],
+          ),
+        );
+      }).toList(),
+    );
+  }
+
+  Widget _buildFavoriteItem(HomeFavoriteItem item) {
+    return GestureDetector(
+      onTap: () => _playSongs(
+        songs: [item.song],
+        source: const PlaybackSource(
+          type: PlaybackSourceType.systemFavorite,
+          name: '常听精选',
+        ),
+        mode: PlayMode.singleLoop,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            height: 100,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Positioned(
+                  right: 0,
+                  top: 0,
+                  bottom: 10,
+                  child: Container(
+                    width: 70,
+                    decoration: const BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Color(0xFF212121), Color(0xFFA8A8A8)],
+                      ),
+                    ),
+                    child: Center(
+                      child: Container(
+                        width: 30,
+                        height: 30,
+                        decoration: const BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: Color(0xFFE0E0E0),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  left: 0,
+                  top: 0,
+                  child: _buildCover(item.song, width: 88, height: 88),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            _songTitle(item.song),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 13,
+              color: Colors.black87,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            _songArtist(item.song),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 11, color: Colors.black54),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            '已播 ${item.playCount} 次',
+            style: const TextStyle(fontSize: 10, color: Colors.grey),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTinyCover(SongModel song) {
+    return _buildCover(song, width: 32, height: 32, radius: 8);
+  }
+
+  Widget _buildCover(
+    SongModel song, {
+    required double width,
+    required double height,
+    double radius = 12,
+  }) {
+    final path = song.coverThumbnailPath;
+
+    return Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(radius),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.08),
+            blurRadius: 6,
+            offset: const Offset(2, 2),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(radius),
+        child: path != null && path.isNotEmpty && File(path).existsSync()
+            ? Image.file(
+                File(path),
+                width: width,
+                height: height,
+                fit: BoxFit.cover,
+                errorBuilder: (context, error, stackTrace) =>
+                    _buildPlaceholderContainer(width, height),
+              )
+            : _buildPlaceholderContainer(width, height),
+      ),
+    );
+  }
+
+  Widget _buildPlaceholderContainer(double width, double height) {
+    return Container(
+      width: width,
+      height: height,
+      color: const Color(0xFFCFD8DC),
+      child: const Icon(Icons.music_note, color: Colors.white, size: 24),
+    );
+  }
+
+  String _songTitle(SongModel song) {
+    final title = song.title?.trim();
+    return title == null || title.isEmpty ? song.fileName : title;
+  }
+
+  String _songArtist(SongModel song) {
+    final artist = song.artist?.trim();
+    return artist == null || artist.isEmpty ? '未知歌手' : artist;
   }
 }
 
-/// SongModel 默认颜色常量。
-///
-/// 这里只是为了让 const SongModel 构造函数能够使用 const。
-/// 正常情况下没有封面时也建议使用 SongPalette.fallback()。
-class ColorValue {
-  static const int primary = 0xFF9E9E9E;
-  static const int secondary = 0xFF616161;
-  static const int background = 0xFF151515;
+class _HomePageData {
+  const _HomePageData({required this.radar, required this.frequentlyListened});
 
-  static const int mesh1 = 0xFF151515;
-  static const int mesh2 = 0xFF292929;
-  static const int mesh3 = 0xFF3A3A3A;
-  static const int mesh4 = 0xFF202020;
-  static const int mesh5 = 0xFF101010;
+  const _HomePageData.empty() : radar = const [], frequentlyListened = const [];
+
+  final List<HomeRadarItem> radar;
+  final List<HomeFavoriteItem> frequentlyListened;
 }
 
 ```
 
 
 
-### 文件：lib/app/features/songs/data/repositories/music_repository.dart
+### 文件：lib/app/features/setting/page.dart
 
 ```dart
-import 'dart:convert';
-import 'dart:typed_data';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:kohane/app/features/setting/scan_file.dart';
 
-import 'package:crypto/crypto.dart';
-import 'package:image/image.dart' as img;
+class SettingPage extends ConsumerWidget {
+  const SettingPage({super.key});
 
-import '../../../../core/music_file_scanner.dart';
-import '../datasources/music_database.dart';
-import '../models/song_model.dart';
-import '../models/song_palette.dart';
-import '../services/audio_metadata_reader.dart';
-import '../services/cover_storage.dart';
-import '../services/palette_service.dart';
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFF7F9FC),
+      appBar: AppBar(
+        backgroundColor: const Color(0xFFF7F9FC),
+        elevation: 0,
+        centerTitle: false,
+        title: const Text(
+          '我的',
+          style: TextStyle(
+            color: Color(0xFF2D3436),
+            fontSize: 24,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ),
+      body: CustomScrollView(
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            sliver: SliverList(
+              delegate: SliverChildListDelegate([
+                // 1. 用户个人头部区域
+                _buildUserProfileCard(),
+                const SizedBox(height: 16),
 
-/// 音乐仓库。
-///
-/// 负责：
-/// 1. MusicFile -> SongModel
-/// 2. 元数据读取
-/// 3. 封面保存
-/// 4. 封面取色
-/// 5. SQLite 音乐库重建
-/// 6. 查询歌曲
-class MusicRepository {
-  MusicRepository({
-    MusicDatabase? database,
-    AudioMetadataReader? metadataReader,
-    CoverStorage? coverStorage,
-    PaletteService? paletteService,
-  }) : _database = database ?? MusicDatabase.instance,
-       _metadataReader = metadataReader ?? const AudioMetadataReader(),
-       _coverStorage = coverStorage ?? CoverStorage(),
-       _paletteService = paletteService ?? const PaletteService();
+                // 2. 我的音乐 (网格快捷入口)
+                _buildSectionHeader('我的音乐'),
+                const SizedBox(height: 8),
+                _buildQuickAccessGrid(context),
+                const SizedBox(height: 20),
 
-  final MusicDatabase _database;
+                // 3. 数据统计 (独立卡片)
+                _buildSectionHeader('数据分析'),
+                const SizedBox(height: 8),
+                _buildCardGroup([
+                  _buildListTile(
+                    icon: Icons.bar_chart_rounded,
+                    iconBgColor: const Color(0xFFFF7675),
+                    title: '数据统计',
+                    subtitle: '查看你的听歌偏好与时长统计',
+                    onTap: () {
+                      // 跳转数据统计
+                    },
+                  ),
+                ]),
+                const SizedBox(height: 20),
 
-  final AudioMetadataReader _metadataReader;
+                // 4. 音乐库管理
+                _buildSectionHeader('音乐库管理'),
+                const SizedBox(height: 8),
+                _buildCardGroup([
+                  // 完美保留原有 ScanFile.handle(context, ref) 逻辑
+                  _buildListTile(
+                    icon: Icons.find_in_page_rounded,
+                    iconBgColor: const Color(0xFF6C5CE7),
+                    title: '扫描音乐',
+                    subtitle: '全盘扫描本地音频文件',
+                    onTap: () => ScanFile.handle(context, ref),
+                  ),
+                  _buildDivider(),
+                  _buildListTile(
+                    icon: Icons.folder_special_rounded,
+                    iconBgColor: const Color(0xFF00CEC9),
+                    title: '音乐目录',
+                    subtitle: '管理音乐扫描文件夹路径',
+                    onTap: () {
+                      // 音乐目录设置
+                    },
+                  ),
+                  _buildDivider(),
+                  _buildListTile(
+                    icon: Icons.cleaning_services_rounded,
+                    iconBgColor: const Color(0xFFE17055),
+                    title: '清理数据库',
+                    subtitle: '重置本地数据与失效索引',
+                    onTap: () => _showClearDatabaseDialog(context),
+                  ),
+                ]),
+                const SizedBox(height: 20),
 
-  final CoverStorage _coverStorage;
+                // 5. 设置
+                _buildSectionHeader('应用设置'),
+                const SizedBox(height: 8),
+                _buildCardGroup([
+                  _buildListTile(
+                    icon: Icons.play_circle_outline_rounded,
+                    iconBgColor: const Color(0xFF0984E3),
+                    title: '播放设置',
+                    onTap: () {},
+                  ),
+                  _buildDivider(),
+                  _buildListTile(
+                    icon: Icons.color_lens_outlined,
+                    iconBgColor: const Color(0xFFFD79A8),
+                    title: '外观设置',
+                    onTap: () {},
+                  ),
+                  _buildDivider(),
+                  _buildListTile(
+                    icon: Icons.subtitles_outlined,
+                    iconBgColor: const Color(0xFF6C5CE7),
+                    title: '歌词设置',
+                    onTap: () {},
+                  ),
+                  _buildDivider(),
+                  _buildListTile(
+                    icon: Icons.equalizer_rounded,
+                    iconBgColor: const Color(0xFF00B894),
+                    title: '音频设置',
+                    onTap: () {},
+                  ),
+                  _buildDivider(),
+                  _buildListTile(
+                    icon: Icons.sd_storage_outlined,
+                    iconBgColor: const Color(0xFFFDCB6E),
+                    title: '存储管理',
+                    onTap: () {},
+                  ),
+                  _buildDivider(),
+                  _buildListTile(
+                    icon: Icons.security_rounded,
+                    iconBgColor: const Color(0xFFE84393),
+                    title: '权限管理',
+                    onTap: () {},
+                  ),
+                ]),
+                const SizedBox(height: 20),
 
-  /// 专门负责封面取色。
-  final PaletteService _paletteService;
+                // 6. 关于
+                _buildSectionHeader('其他'),
+                const SizedBox(height: 8),
+                _buildCardGroup([
+                  _buildListTile(
+                    icon: Icons.info_outline_rounded,
+                    iconBgColor: const Color(0xFFB2BEC3),
+                    title: '关于',
+                    trailingText: 'v1.0.0',
+                    onTap: () {},
+                  ),
+                ]),
 
-  /// 根据文件路径生成稳定的歌曲 ID。
-  ///
-  /// 同一个路径永远生成同一个 ID。
-  String createSongId(String path) {
-    final normalizedPath = path.trim();
-
-    return sha256.convert(utf8.encode(normalizedPath)).toString();
-  }
-
-  /// 根据扫描结果重新建立整个音乐库。
-  ///
-  /// 流程：
-  ///
-  /// MusicFile
-  ///   ↓
-  /// 读取元数据
-  ///   ↓
-  /// 保存封面
-  ///   ↓
-  /// 缩略图取色
-  ///   ↓
-  /// SongPalette
-  ///   ↓
-  /// SongModel
-  ///   ↓
-  /// SQLite
-  Future<void> rebuildMusicLibrary(List<MusicFile> musicFiles) async {
-    final songs = <SongModel>[];
-
-    for (final file in musicFiles) {
-      try {
-        final song = await _buildSong(file);
-
-        songs.add(song);
-      } catch (e) {
-        // 单个文件损坏时，不影响其他歌曲。
-        //
-        // 正式项目这里可以换成 logger。
-        print('读取音乐失败: ${file.path}\n$e');
-      }
-    }
-
-    final db = await _database.database;
-
-    // 使用事务。
-    //
-    // 如果写入过程中发生异常：
-    // 整个 songs 表恢复到事务开始前的状态。
-    await db.transaction((txn) async {
-      await _database.deleteAllSongs(txn);
-
-      await _database.insertSongs(txn, songs);
-    });
-  }
-
-  /// MusicFile -> SongModel。
-  Future<SongModel> _buildSong(MusicFile file) async {
-    // ------------------------------------------------------------
-    // 1. 读取音频元数据
-    // ------------------------------------------------------------
-
-    final metadata = await _metadataReader.read(file);
-
-    // ------------------------------------------------------------
-    // 2. 创建歌曲 ID
-    // ------------------------------------------------------------
-
-    final songId = createSongId(file.path);
-
-    // ------------------------------------------------------------
-    // 3. 默认调色板
-    // ------------------------------------------------------------
-
-    var palette = SongPalette.fallback();
-
-    String? originalCoverPath;
-
-    String? thumbnailCoverPath;
-
-    // ------------------------------------------------------------
-    // 4. 保存封面 + 生成调色板
-    // ------------------------------------------------------------
-
-    final cover = metadata.cover;
-
-    if (cover != null && cover.isNotEmpty) {
-      final result = await _saveCover(songId: songId, cover: cover);
-
-      originalCoverPath = result.originalPath;
-
-      thumbnailCoverPath = result.thumbnailPath;
-
-      // ----------------------------------------------------------
-      // 5. 使用 thumbnail 进行取色
-      //
-      // 不再使用原始大尺寸封面。
-      //
-      // _saveCover 已经生成：
-      //
-      // 512px JPEG
-      // ----------------------------------------------------------
-
-      if (result.thumbnailBytes != null) {
-        palette = await _paletteService.generate(result.thumbnailBytes!);
-      }
-    }
-
-    // ------------------------------------------------------------
-    // 6. 创建 SongModel
-    // ------------------------------------------------------------
-
-    return SongModel.fromMusicFile(
-      id: songId,
-      file: file,
-      metadata: metadata,
-      coverOriginalPath: originalCoverPath,
-      coverThumbnailPath: thumbnailCoverPath,
-      palette: palette,
+                // 统一保留底部 100 像素留白
+                const SizedBox(height: 100),
+              ]),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
-  /// 保存封面。
-  ///
-  /// 原图：
-  /// 保持原始图片格式。
-  ///
-  /// thumbnail：
-  /// 512px JPEG。
-  ///
-  /// 同时把 thumbnail bytes 返回给调用者，
-  /// 避免保存完成后再次从磁盘读取图片。
-  Future<CoverStorageResult> _saveCover({
-    required String songId,
-    required Uint8List cover,
+  /// 头部个人信息卡片
+  Widget _buildUserProfileCard() {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFFA29BFE), Color(0xFF6C5CE7)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF6C5CE7).withOpacity(0.3),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          CircleAvatar(
+            radius: 28,
+            backgroundColor: Colors.white.withOpacity(0.2),
+            child: const Icon(
+              Icons.person_rounded,
+              size: 32,
+              color: Colors.white,
+            ),
+          ),
+          const SizedBox(width: 14),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Kohane Music',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                SizedBox(height: 4),
+                Text(
+                  '享受纯粹的本地音乐体验',
+                  style: TextStyle(color: Colors.white70, fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 组标题
+  Widget _buildSectionHeader(String title) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 4),
+      child: Text(
+        title,
+        style: const TextStyle(
+          fontSize: 14,
+          fontWeight: FontWeight.bold,
+          color: Color(0xFF636E72),
+        ),
+      ),
+    );
+  }
+
+  /// 我的音乐：三列网格快捷入口（我喜欢、最近播放、我的歌单）
+  Widget _buildQuickAccessGrid(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: _buildGridCard(
+            icon: Icons.favorite_rounded,
+            color: const Color(0xFFFF758C),
+            title: '我喜欢',
+            onTap: () {},
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: _buildGridCard(
+            icon: Icons.history_rounded,
+            color: const Color(0xFFA29BFE),
+            title: '最近播放',
+            onTap: () {},
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: _buildGridCard(
+            icon: Icons.queue_music_rounded,
+            color: const Color(0xFF6C5CE7),
+            title: '我的歌单',
+            onTap: () {},
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildGridCard({
+    required IconData icon,
+    required Color color,
+    required String title,
+    required VoidCallback onTap,
+  }) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.02),
+            blurRadius: 10,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: color.withOpacity(0.12),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(icon, color: color, size: 22),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF2D3436),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 卡片外框组
+  Widget _buildCardGroup(List<Widget> children) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.02),
+            blurRadius: 10,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(children: children),
+    );
+  }
+
+  /// 通用列表项 ListTile
+  Widget _buildListTile({
+    required IconData icon,
+    required Color iconBgColor,
+    required String title,
+    String? subtitle,
+    String? trailingText,
+    required VoidCallback onTap,
+  }) {
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+      leading: Container(
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: iconBgColor.withOpacity(0.12),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Icon(icon, color: iconBgColor, size: 20),
+      ),
+      title: Text(
+        title,
+        style: const TextStyle(
+          fontSize: 15,
+          fontWeight: FontWeight.w600,
+          color: Color(0xFF2D3436),
+        ),
+      ),
+      subtitle: subtitle != null
+          ? Text(
+              subtitle,
+              style: const TextStyle(fontSize: 12, color: Colors.grey),
+            )
+          : null,
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (trailingText != null)
+            Text(
+              trailingText,
+              style: const TextStyle(fontSize: 13, color: Colors.grey),
+            ),
+          const SizedBox(width: 4),
+          const Icon(
+            Icons.chevron_right_rounded,
+            color: Color(0xFFDFE6E9),
+            size: 22,
+          ),
+        ],
+      ),
+      onTap: onTap,
+    );
+  }
+
+  /// 通用分割线
+  Widget _buildDivider() {
+    return const Divider(
+      height: 1,
+      thickness: 0.6,
+      indent: 56,
+      endIndent: 16,
+      color: Color(0xFFF1F2F6),
+    );
+  }
+
+  /// 清理数据库提示框
+  void _showClearDatabaseDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text(
+          '清理数据库',
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
+        content: const Text('确定要清理数据库吗？这将会清空本地缓存的索引信息，你需要重新扫描音乐。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('取消', style: TextStyle(color: Colors.grey)),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFFF7675),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+              elevation: 0,
+            ),
+            onPressed: () {
+              Navigator.pop(context);
+              // 清理逻辑
+            },
+            child: const Text('清理', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+```
+
+
+
+### 文件：lib/app/features/songs/presentation/pages/song_list_page.dart
+
+```dart
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+
+import '../../../player/models/play_request.dart';
+import '../../../player/models/playback_source.dart';
+import '../../../player/player_provider.dart';
+import '../../data/models/song_model.dart';
+import '../providers/song_list_provider.dart';
+import '../widgets/song_tile.dart';
+import '../widgets/song_tile_style.dart';
+
+class SongListPage extends ConsumerStatefulWidget {
+  const SongListPage({super.key});
+
+  @override
+  ConsumerState<SongListPage> createState() => _SongListPageState();
+}
+
+class _SongListPageState extends ConsumerState<SongListPage> {
+  @override
+  Widget build(BuildContext context) {
+    //监听所有歌曲
+    final songs = ref.watch(songsProvider);
+
+    return songs.when(
+      loading: () => const CircularProgressIndicator(),
+      error: (error, stack) => Text('加载失败：$error'),
+      data: (list) {
+        return _buildContent(lenth: list.length, songList: list);
+      },
+    );
+  }
+
+  Widget _buildContent({
+    required int lenth,
+    required List<SongModel> songList,
+  }) {
+    return Scaffold(
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            // 顶栏：全部歌曲 + 计数 + 排序筛选按钮
+            _buildHeader(lenth: lenth),
+            SizedBox(height: 10.w),
+            // 歌曲列表区域（带有圆角白底背景）
+            Expanded(
+              child: Container(
+                margin: EdgeInsets.symmetric(horizontal: 12.w),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.vertical(
+                    top: Radius.circular(20.r),
+                  ),
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.vertical(
+                    top: Radius.circular(20.r),
+                  ),
+                  child: ListView.separated(
+                    padding: EdgeInsets.symmetric(vertical: 8.w),
+                    itemCount: lenth,
+                    itemBuilder: (context, index) {
+                      return _buildSongTile(index: index, songList: songList);
+                    },
+                    separatorBuilder: (context, index) => const Divider(
+                      height: 2,
+                      thickness: 2,
+                      color: Color.fromARGB(100, 239, 239, 239),
+                      indent: 16, // 左侧留白（可选）
+                      endIndent: 16, // 右侧留白（可选）
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      // 右下角置顶/快捷图标按钮
+      // floatingActionButton: FloatingActionButton.small(
+      //   onPressed: () {},
+      //   backgroundColor: Colors.white,
+      //   elevation: 2,
+      //   shape: const CircleBorder(),
+      //   child: const Icon(Icons.keyboard_double_arrow_up, color: Colors.grey),
+      // ),
+    );
+  }
+
+  // 构建页头
+  Widget _buildHeader({required int lenth}) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20.w, 16.w, 20.w, 4.w),
+      child: Row(
+        children: [
+          Text(
+            '全部歌曲',
+            style: TextStyle(
+              fontSize: 22.sp,
+              fontWeight: FontWeight.bold,
+              color: Colors.black87,
+            ),
+          ),
+          SizedBox(width: 8.w),
+          Text(
+            '$lenth 首',
+            style: TextStyle(fontSize: 14.sp, color: Colors.grey[500]),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSongTile({
+    required int index,
+    required List<SongModel> songList,
+  }) {
+    // 1. 监听播放器当前状态
+    final playerState = ref.watch(playerControllerProvider);
+    final currentSong = songList[index];
+
+    // 2. 动态判断当前列表项是否正在播放（建议通过 songId 比对，更稳妥）
+    final isCurrentSong =
+        playerState != null && playerState.currentSongId == currentSong.id;
+
+    final isPlaying = isCurrentSong && playerState!.isPlaying;
+
+    final isPaused = isCurrentSong && !playerState.isPlaying;
+
+    return Column(
+      children: [
+        SongTile(
+          song: currentSong,
+          isPlaying: isPlaying,
+          isPaused: isPaused,
+          theme: SongTileTheme.colorful,
+          onTap: () => _songTileOnTap(index: index, songList: songList),
+        ),
+      ],
+    );
+  }
+
+  // 点击歌曲
+  void _songTileOnTap({
+    required int index,
+    required List<SongModel> songList,
   }) async {
-    // 解码原始封面。
-    final image = img.decodeImage(cover);
+    final controller = ref.read(playerControllerProvider.notifier);
 
-    // 图片无法解析时：
-    //
-    // 原图仍然保存。
-    // thumbnail 直接使用原图。
-    if (image == null) {
-      return _coverStorage.save(
-        songId: songId,
-        original: cover,
-        thumbnail: cover,
-      );
+    final playerState = ref.read(playerControllerProvider);
+
+    final clickedSong = songList[index];
+
+    // ============================================================
+    // 点击的就是当前歌曲
+    // ============================================================
+
+    if (playerState?.currentSongId == clickedSong.id) {
+      // 当前正在播放 → 暂停
+      if (playerState!.isPlaying) {
+        await controller.pause();
+      }
+      // 当前已经暂停 → 继续播放
+      else {
+        await controller.resume();
+      }
+
+      return;
     }
 
-    // ------------------------------------------------------------
-    // 缩放成最长边 512px。
+    // ============================================================
+    // 点击的是其他歌曲
     //
-    // copyResize 会保持比例。
-    // ------------------------------------------------------------
+    // 正常切换歌曲，并从头开始播放。
+    // ============================================================
 
-    final thumbnailImage = img.copyResize(
-      image,
-      width: image.width >= image.height ? 512 : null,
-      height: image.height > image.width ? 512 : null,
-      interpolation: img.Interpolation.average,
-    );
-
-    // ------------------------------------------------------------
-    // 编码成 JPEG。
-    //
-    // quality 60：
-    // 足够用于：
-    // - 播放器背景
-    // - 调色
-    // - MeshGradient
-    //
-    // 同时比原始封面小很多。
-    // ------------------------------------------------------------
-
-    final thumbnail = Uint8List.fromList(
-      img.encodeJpg(thumbnailImage, quality: 60),
-    );
-
-    return _coverStorage.save(
-      songId: songId,
-      original: cover,
-      thumbnail: thumbnail,
+    await controller.play(
+      PlayRequest(
+        source: const PlaybackSource(type: PlaybackSourceType.library),
+        songIds: songList.map((e) => e.id).toList(),
+        index: index,
+      ),
     );
   }
+}
 
-  /// 从 SQLite 获取音乐列表。
-  Future<List<SongModel>> getSongs() {
-    return _database.getAllSongs();
-  }
+```
 
-  /// 根据歌曲 ID 获取歌曲。
+
+
+### 文件：lib/app/features/songs/presentation/widgets/song_tile.dart
+
+```dart
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+
+import '../../data/models/song_model.dart';
+import 'song_tile_style.dart';
+
+/// 公共歌曲列表 Item。
+///
+/// 不同页面通过 [theme] 控制视觉风格：
+///
+/// black    : 黑色文字，适合普通歌曲列表。
+/// white    : 白色文字，适合播放列表页 / 深色背景。
+/// colorful : 使用歌曲自己的动态调色板。
+///
+/// 当前歌曲可以进一步区分：
+///
+/// isPlaying = true
+///   正在播放
+///
+/// isPaused = true
+///   当前歌曲，但已经暂停
+class SongTile extends StatelessWidget {
+  final SongModel song;
+
+  /// 是否是当前正在播放的歌曲。
+  final bool isPlaying;
+
+  /// 是否是当前歌曲，但处于暂停状态。
+  final bool isPaused;
+
+  /// 点击歌曲。
+  final VoidCallback? onTap;
+
+  /// 点击右侧更多按钮。
+  final VoidCallback? onMoreTap;
+
+  /// 右侧更多按钮图标。
+  final IconData? moreIcon;
+
+  /// SongTile 的视觉主题。
+  final SongTileTheme theme;
+
+  /// 完整的颜色配置。
   ///
-  /// 这是播放器根据 currentSongId 获取完整 SongModel 的入口。
-  Future<SongModel?> getSongById(String id) {
-    return _database.getSongById(id);
+  /// 如果传入，则优先于 [theme]。
+  final SongTileColors? colors;
+
+  const SongTile({
+    super.key,
+    required this.song,
+    this.isPlaying = false,
+    this.isPaused = false,
+    this.onTap,
+    this.onMoreTap,
+    this.moreIcon,
+    this.theme = SongTileTheme.black,
+    this.colors,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    // 如果外部提供完整 colors，则直接使用。
+    // 否则根据 theme 自动生成颜色。
+    final resolvedColors = colors ?? SongTileColors.fromTheme(theme, song);
+
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: _buildSongTile(song, colors: resolvedColors),
+    );
+  }
+
+  /// 构建单行歌曲 Item。
+  Widget _buildSongTile(SongModel song, {required SongTileColors colors}) {
+    // ------------------------------------------------------------
+    // 歌曲名称
+    // ------------------------------------------------------------
+
+    final displayTitle = (song.title != null && song.title!.trim().isNotEmpty)
+        ? song.title!
+        : song.fileName;
+
+    // ------------------------------------------------------------
+    // 歌手
+    // ------------------------------------------------------------
+
+    final displayArtist =
+        (song.artist != null && song.artist!.trim().isNotEmpty)
+        ? song.artist!
+        : '未知歌手';
+
+    // ------------------------------------------------------------
+    // 专辑
+    // ------------------------------------------------------------
+
+    final displayAlbum = song.album;
+
+    // ------------------------------------------------------------
+    // 封面
+    // ------------------------------------------------------------
+
+    final coverPath = song.coverThumbnailPath ?? song.coverOriginalPath;
+
+    // 当前歌曲是否处于某种播放状态。
+    final hasPlaybackState = isPlaying || isPaused;
+
+    return Container(
+      color: hasPlaybackState ? colors.activeBackground : Colors.transparent,
+      padding: EdgeInsets.only(left: 16.w, top: 8.w, bottom: 8.w, right: 6.w),
+      child: Row(
+        children: [
+          // ============================================================
+          // 封面
+          // ============================================================
+          ClipRRect(
+            borderRadius: BorderRadius.circular(12.r),
+            child: (coverPath != null && coverPath.isNotEmpty)
+                ? Image.file(
+                    File(coverPath),
+                    width: 46.w,
+                    height: 46.w,
+                    fit: BoxFit.cover,
+                    errorBuilder: (context, error, stackTrace) {
+                      return _buildPlaceholder(
+                        backgroundColor: colors.placeholder,
+                        iconColor: colors.placeholderIcon,
+                      );
+                    },
+                  )
+                : _buildPlaceholder(
+                    backgroundColor: colors.placeholder,
+                    iconColor: colors.placeholderIcon,
+                  ),
+          ),
+
+          SizedBox(width: 12.w),
+
+          // ============================================================
+          // 歌曲信息
+          // ============================================================
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // ------------------------------------------------------
+                // 歌名
+                // ------------------------------------------------------
+                Text(
+                  displayTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 14.sp,
+                    fontWeight: FontWeight.bold,
+                    color: hasPlaybackState ? colors.active : colors.title,
+                  ),
+                ),
+
+                SizedBox(height: 8.w),
+
+                // ------------------------------------------------------
+                // 标签 + 播放状态 + 歌手 + 专辑
+                // ------------------------------------------------------
+                Row(
+                  children: [
+                    // --------------------------------------------------
+                    // 格式标签
+                    // --------------------------------------------------
+                    Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 4.w,
+                        vertical: 1.w,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colors.tagBackground,
+                        borderRadius: BorderRadius.circular(4.r),
+                      ),
+                      child: Text(
+                        song.extension.toUpperCase(),
+                        style: TextStyle(
+                          fontSize: 8.sp,
+                          fontWeight: FontWeight.w600,
+                          color: colors.tag,
+                        ),
+                      ),
+                    ),
+
+                    SizedBox(width: 6.w),
+
+                    // --------------------------------------------------
+                    // 播放状态 / 歌手 / 专辑
+                    // --------------------------------------------------
+                    Expanded(
+                      child: _buildSecondaryInfo(
+                        displayArtist: displayArtist,
+                        displayAlbum: displayAlbum,
+                        colors: colors,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+
+          // ============================================================
+          // 更多操作
+          // ============================================================
+          IconButton(
+            onPressed: onMoreTap,
+            icon: Icon(moreIcon ?? Icons.more_horiz, color: colors.moreIcon),
+            constraints: const BoxConstraints(),
+            padding: EdgeInsets.zero,
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 构建：
+  ///
+  /// 播放状态
+  /// 歌手
+  /// 专辑
+  ///
+  /// 三者分别使用不同颜色。
+  Widget _buildSecondaryInfo({
+    required String displayArtist,
+    required String? displayAlbum,
+    required SongTileColors colors,
+  }) {
+    final hasAlbum = displayAlbum != null && displayAlbum.isNotEmpty;
+
+    return ClipRect(
+      child: Text.rich(
+        TextSpan(
+          children: [
+            // ------------------------------------------------------------
+            // 播放状态
+            // ------------------------------------------------------------
+            if (isPlaying || isPaused) ...[
+              TextSpan(
+                text: isPlaying ? '正在播放' : '已暂停',
+                style: TextStyle(
+                  fontSize: 12.sp,
+                  fontWeight: FontWeight.w600,
+                  color: colors.playbackState,
+                ),
+              ),
+
+              TextSpan(
+                text: ' · ',
+                style: TextStyle(fontSize: 12.sp, color: colors.playbackState),
+              ),
+            ],
+
+            // ------------------------------------------------------------
+            // 歌手
+            // ------------------------------------------------------------
+            TextSpan(
+              text: displayArtist,
+              style: TextStyle(fontSize: 10.sp, color: colors.artist),
+            ),
+
+            // ------------------------------------------------------------
+            // 专辑
+            // ------------------------------------------------------------
+            if (hasAlbum) ...[
+              TextSpan(
+                text: ' · ',
+                style: TextStyle(fontSize: 10.sp, color: colors.album),
+              ),
+              TextSpan(
+                text: displayAlbum,
+                style: TextStyle(fontSize: 10.sp, color: colors.album),
+              ),
+            ],
+          ],
+        ),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+    );
+  }
+
+  /// 无封面时的占位图。
+  Widget _buildPlaceholder({
+    required Color backgroundColor,
+    required Color iconColor,
+  }) {
+    return Container(
+      width: 52.w,
+      height: 52.w,
+      color: backgroundColor,
+      child: Icon(Icons.music_note, color: iconColor, size: 28.sp),
+    );
+  }
+}
+
+```
+
+
+
+### 文件：lib/app/features/songs/presentation/widgets/song_tile_style.dart
+
+```dart
+import 'package:flutter/material.dart';
+
+import '../../data/models/song_model.dart';
+
+/// SongTile 的视觉主题。
+///
+/// black    : 黑色文字，适合普通歌曲列表。
+/// white    : 白色文字，适合播放列表页 / 深色背景。
+/// colorful : 使用歌曲自己的动态调色板。
+enum SongTileTheme { black, white, colorful }
+
+/// SongTile 的颜色配置。
+///
+/// 将 SongTile 所有颜色集中到这里，避免在 SongTile 中出现大量
+/// Color? 参数，也方便不同页面复用统一的视觉风格。
+class SongTileColors {
+  /// 歌曲标题颜色。
+  final Color title;
+
+  /// 兼容旧代码的次要颜色。
+  ///
+  /// 新的 SongTile 已经分别使用：
+  /// artist / album / playbackState。
+  final Color secondary;
+
+  /// 格式标签文字颜色。
+  final Color tag;
+
+  /// 格式标签背景颜色。
+  final Color tagBackground;
+
+  /// 当前歌曲标题颜色。
+  final Color active;
+
+  /// 当前歌曲背景颜色。
+  final Color activeBackground;
+
+  /// 播放状态颜色。
+  final Color playbackState;
+
+  /// 歌手颜色。
+  final Color artist;
+
+  /// 专辑颜色。
+  final Color album;
+
+  /// 右侧更多按钮颜色。
+  final Color moreIcon;
+
+  /// 兼容旧代码的图标颜色。
+  final Color icon;
+
+  /// 分割线颜色。
+  final Color divider;
+
+  /// 封面占位背景颜色。
+  final Color placeholder;
+
+  /// 封面占位图标颜色。
+  final Color placeholderIcon;
+
+  const SongTileColors({
+    required this.title,
+    required this.secondary,
+    required this.tag,
+    required this.tagBackground,
+    required this.active,
+    required this.activeBackground,
+    required this.playbackState,
+    required this.artist,
+    required this.album,
+    required this.moreIcon,
+    required this.icon,
+    required this.divider,
+    required this.placeholder,
+    required this.placeholderIcon,
+  });
+
+  /// 黑色歌曲列表。
+  ///
+  /// 适合白色 / 浅色背景。
+  const SongTileColors.black()
+    : title = Colors.black87,
+      secondary = Colors.black54,
+      tag = Colors.black87,
+      tagBackground = const Color(0x14000000),
+      active = Colors.black87,
+      activeBackground = const Color(0x0F000000),
+      playbackState = Colors.black87,
+      artist = Colors.black54,
+      album = Colors.black45,
+      moreIcon = Colors.black54,
+      icon = Colors.black54,
+      divider = const Color(0x18000000),
+      placeholder = const Color(0x12000000),
+      placeholderIcon = Colors.black45;
+
+  /// 白色歌曲列表。
+  ///
+  /// 适合深色、图片或播放页背景。
+  const SongTileColors.white()
+    : title = Colors.white,
+      secondary = Colors.white70,
+      tag = Colors.white,
+      tagBackground = const Color(0x1FFFFFFF),
+      active = Colors.white,
+      activeBackground = const Color(0x1AFFFFFF),
+      playbackState = Colors.white,
+      artist = Colors.white70,
+      album = Colors.white54,
+      moreIcon = Colors.white70,
+      icon = Colors.white70,
+      divider = const Color(0x26FFFFFF),
+      placeholder = const Color(0x26FFFFFF),
+      placeholderIcon = Colors.white70;
+
+  /// 根据歌曲动态调色板生成颜色。
+  factory SongTileColors.colorful(SongModel song) {
+    final palette = song.palette;
+
+    final primary = palette.primary;
+    final secondary = palette.secondary;
+
+    return SongTileColors(
+      title: primary,
+      secondary: secondary,
+
+      // 格式标签
+      tag: secondary,
+      tagBackground: secondary.withValues(alpha: 0.3),
+
+      // 当前歌曲
+      active: primary,
+      activeBackground: primary.withValues(alpha: 0.12),
+
+      // 播放状态
+      playbackState: primary,
+
+      // 歌手
+      artist: secondary.withValues(alpha: 0.5),
+
+      // 专辑
+      album: palette.mesh1.withValues(alpha: 0.35),
+
+      // 右侧三个点
+      moreIcon: secondary.withValues(alpha: 0.65),
+
+      // 兼容旧字段
+      icon: secondary.withValues(alpha: 0.65),
+
+      divider: palette.mesh1.withValues(alpha: 0.18),
+      placeholder: palette.background,
+      placeholderIcon: secondary,
+    );
+  }
+
+  /// 根据 SongTileTheme 获取对应颜色。
+  factory SongTileColors.fromTheme(SongTileTheme theme, SongModel song) {
+    switch (theme) {
+      case SongTileTheme.black:
+        return const SongTileColors.black();
+
+      case SongTileTheme.white:
+        return const SongTileColors.white();
+
+      case SongTileTheme.colorful:
+        return SongTileColors.colorful(song);
+    }
+  }
+
+  /// 根据外部传入的颜色进行覆盖。
+  ///
+  /// 用于极少数特殊场景。
+  SongTileColors copyWith({
+    Color? title,
+    Color? secondary,
+    Color? tag,
+    Color? tagBackground,
+    Color? active,
+    Color? activeBackground,
+    Color? playbackState,
+    Color? artist,
+    Color? album,
+    Color? moreIcon,
+    Color? icon,
+    Color? divider,
+    Color? placeholder,
+    Color? placeholderIcon,
+  }) {
+    return SongTileColors(
+      title: title ?? this.title,
+      secondary: secondary ?? this.secondary,
+      tag: tag ?? this.tag,
+      tagBackground: tagBackground ?? this.tagBackground,
+      active: active ?? this.active,
+      activeBackground: activeBackground ?? this.activeBackground,
+      playbackState: playbackState ?? this.playbackState,
+      artist: artist ?? this.artist,
+      album: album ?? this.album,
+      moreIcon: moreIcon ?? this.moreIcon,
+      icon: icon ?? this.icon,
+      divider: divider ?? this.divider,
+      placeholder: placeholder ?? this.placeholder,
+      placeholderIcon: placeholderIcon ?? this.placeholderIcon,
+    );
   }
 }
 
