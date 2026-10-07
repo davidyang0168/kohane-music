@@ -6,9 +6,9 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../data/models/song_model.dart';
 import 'song_tile_style.dart';
 
-/// 公共歌曲列表 Item。
 class SongTile extends StatelessWidget {
   final SongModel song;
+  final int? index;
   final bool isPlaying;
   final bool isPaused;
   final VoidCallback? onTap;
@@ -20,6 +20,7 @@ class SongTile extends StatelessWidget {
   const SongTile({
     super.key,
     required this.song,
+    this.index,
     this.isPlaying = false,
     this.isPaused = false,
     this.onTap,
@@ -32,6 +33,7 @@ class SongTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final resolvedColors = colors ?? SongTileColors.fromTheme(theme, song);
+    final hasPlaybackState = isPlaying || isPaused;
 
     return Material(
       color: Colors.transparent,
@@ -39,229 +41,206 @@ class SongTile extends StatelessWidget {
         onTap: onTap,
         splashColor: resolvedColors.active.withOpacity(0.06),
         highlightColor: resolvedColors.active.withOpacity(0.03),
-        child: _buildSongTile(song, colors: resolvedColors),
+        child: Container(
+          decoration: BoxDecoration(
+            color: hasPlaybackState
+                ? resolvedColors.activeBackground
+                : Colors.transparent,
+          ),
+          // padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 16.w),
+          padding: EdgeInsets.only(
+            left: 6.w,
+            right: 15.w,
+            top: 16.w,
+            bottom: 16.w,
+          ),
+          child: Row(
+            children: [
+              // 1. 左侧数字序号 / 播放动画图标
+              if (index != null) ...[
+                SizedBox(
+                  width: 28.w,
+                  child: Center(
+                    child: hasPlaybackState
+                        ? Icon(
+                            isPlaying
+                                ? Icons.volume_up_rounded
+                                : Icons.pause_rounded,
+                            size: 28.sp,
+                            color: isPlaying
+                                ? resolvedColors.secondary
+                                : resolvedColors.playbackState,
+                          )
+                        : Text(
+                            '${index! + 1}'.padLeft(2, '0'),
+                            style: TextStyle(
+                              fontSize: 12.sp,
+                              fontWeight: FontWeight.w600,
+                              color: resolvedColors.secondary.withValues(
+                                alpha: 0.35,
+                              ),
+                            ),
+                          ),
+                  ),
+                ),
+                SizedBox(width: 6.w),
+              ],
+
+              // 2. 封面图片
+              _buildCover(resolvedColors),
+
+              SizedBox(width: 12.w),
+
+              // 3. 歌曲信息
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    // 歌名
+                    Text(
+                      (song.title != null && song.title!.trim().isNotEmpty)
+                          ? song.title!
+                          : song.fileName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13.sp,
+                        fontWeight: FontWeight.w600,
+                        color: hasPlaybackState
+                            ? resolvedColors.active
+                            : resolvedColors.title,
+                      ),
+                    ),
+
+                    SizedBox(height: 3.h),
+
+                    // 副标题 (格式 + 歌手 + 专辑)
+                    Row(
+                      children: [
+                        if (song.extension.isNotEmpty) ...[
+                          Container(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: 4.w,
+                              vertical: 1.h,
+                            ),
+                            decoration: BoxDecoration(
+                              color: resolvedColors.tagBackground,
+                              borderRadius: BorderRadius.circular(4.r),
+                            ),
+                            child: Text(
+                              song.extension.toUpperCase(),
+                              style: TextStyle(
+                                fontSize: 8.5.sp,
+                                fontWeight: FontWeight.bold,
+                                color: resolvedColors.tag,
+                                letterSpacing: 0.3,
+                              ),
+                            ),
+                          ),
+                          SizedBox(width: 6.w),
+                        ],
+                        Expanded(child: _buildSecondaryInfo(resolvedColors)),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+
+              SizedBox(width: 8.w),
+
+              // 4. 更多按钮
+              Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(20.r),
+                  onTap: onMoreTap,
+                  child: Padding(
+                    padding: EdgeInsets.all(6.w),
+                    child: Icon(
+                      moreIcon ?? Icons.more_vert_rounded,
+                      color: resolvedColors.moreIcon,
+                      size: 20.sp,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
 
-  /// 构建单行歌曲 Item。
-  Widget _buildSongTile(SongModel song, {required SongTileColors colors}) {
-    final displayTitle = (song.title != null && song.title!.trim().isNotEmpty)
-        ? song.title!
-        : song.fileName;
+  Widget _buildCover(SongTileColors colors) {
+    final coverPath = song.coverThumbnailPath ?? song.coverOriginalPath;
 
+    return Container(
+      width: 40.w,
+      height: 40.w,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12.r),
+        color: colors.placeholder,
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12.r),
+        child: (coverPath != null && coverPath.isNotEmpty)
+            ? Image.file(
+                File(coverPath),
+                width: 48.w,
+                height: 48.w,
+                fit: BoxFit.cover,
+                errorBuilder: (context, error, stackTrace) =>
+                    _buildPlaceholderIcon(colors),
+              )
+            : _buildPlaceholderIcon(colors),
+      ),
+    );
+  }
+
+  Widget _buildPlaceholderIcon(SongTileColors colors) {
+    return Center(
+      child: Icon(
+        Icons.music_note_rounded,
+        color: colors.placeholderIcon,
+        size: 22.sp,
+      ),
+    );
+  }
+
+  Widget _buildSecondaryInfo(SongTileColors colors) {
     final displayArtist =
         (song.artist != null && song.artist!.trim().isNotEmpty)
         ? song.artist!
         : '未知歌手';
-
     final displayAlbum = song.album;
-    final coverPath = song.coverThumbnailPath ?? song.coverOriginalPath;
-    final hasPlaybackState = isPlaying || isPaused;
-
-    return Container(
-      decoration: BoxDecoration(
-        color: hasPlaybackState ? colors.activeBackground : Colors.transparent,
-      ),
-      padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 10.h),
-      child: Row(
-        children: [
-          // ============================================================
-          // 封面
-          // ============================================================
-          Container(
-            width: 48.w,
-            height: 48.w,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(10.r),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.06),
-                  blurRadius: 6,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(10.r),
-              child: (coverPath != null && coverPath.isNotEmpty)
-                  ? Image.file(
-                      File(coverPath),
-                      width: 48.w,
-                      height: 48.w,
-                      fit: BoxFit.cover,
-                      errorBuilder: (context, error, stackTrace) {
-                        return _buildPlaceholder(
-                          backgroundColor: colors.placeholder,
-                          iconColor: colors.placeholderIcon,
-                        );
-                      },
-                    )
-                  : _buildPlaceholder(
-                      backgroundColor: colors.placeholder,
-                      iconColor: colors.placeholderIcon,
-                    ),
-            ),
-          ),
-
-          SizedBox(width: 12.w),
-
-          // ============================================================
-          // 歌曲信息
-          // ============================================================
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                // 歌名
-                Text(
-                  displayTitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 15.sp,
-                    fontWeight: hasPlaybackState
-                        ? FontWeight.bold
-                        : FontWeight.w600,
-                    color: hasPlaybackState ? colors.active : colors.title,
-                    letterSpacing: -0.2,
-                  ),
-                ),
-
-                SizedBox(height: 5.h),
-
-                // 标签 + 播放状态 + 歌手 + 专辑
-                Row(
-                  children: [
-                    // 格式标签
-                    Container(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: 5.w,
-                        vertical: 1.5.h,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colors.tagBackground,
-                        borderRadius: BorderRadius.circular(4.r),
-                      ),
-                      child: Text(
-                        song.extension.toUpperCase(),
-                        style: TextStyle(
-                          fontSize: 9.sp,
-                          fontWeight: FontWeight.bold,
-                          color: colors.tag,
-                          letterSpacing: 0.3,
-                        ),
-                      ),
-                    ),
-
-                    SizedBox(width: 6.w),
-
-                    // 播放状态 / 歌手 / 专辑
-                    Expanded(
-                      child: _buildSecondaryInfo(
-                        displayArtist: displayArtist,
-                        displayAlbum: displayAlbum,
-                        colors: colors,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-
-          SizedBox(width: 8.w),
-
-          // ============================================================
-          // 更多操作按钮
-          // ============================================================
-          Material(
-            color: Colors.transparent,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(20.r),
-              onTap: onMoreTap,
-              child: Padding(
-                padding: EdgeInsets.all(6.w),
-                child: Icon(
-                  moreIcon ?? Icons.more_horiz_rounded,
-                  color: colors.moreIcon,
-                  size: 20.sp,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// 构建副标题信息
-  Widget _buildSecondaryInfo({
-    required String displayArtist,
-    required String? displayAlbum,
-    required SongTileColors colors,
-  }) {
     final hasAlbum = displayAlbum != null && displayAlbum.trim().isNotEmpty;
 
-    return ClipRect(
-      child: Text.rich(
-        TextSpan(
-          children: [
-            if (isPlaying || isPaused) ...[
-              TextSpan(
-                text: isPlaying ? '正在播放' : '已暂停',
-                style: TextStyle(
-                  fontSize: 11.sp,
-                  fontWeight: FontWeight.bold,
-                  color: colors.playbackState,
-                ),
-              ),
-              TextSpan(
-                text: ' · ',
-                style: TextStyle(
-                  fontSize: 11.sp,
-                  fontWeight: FontWeight.bold,
-                  color: colors.playbackState,
-                ),
-              ),
-            ],
-            TextSpan(
-              text: displayArtist,
-              style: TextStyle(
-                fontSize: 11.sp,
-                color: colors.artist,
-                fontWeight: FontWeight.w400,
-              ),
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(
+            text: displayArtist,
+            style: TextStyle(
+              fontSize: 11.sp,
+              color: colors.artist,
+              fontWeight: FontWeight.w400,
             ),
-            if (hasAlbum) ...[
-              TextSpan(
-                text: ' · ',
-                style: TextStyle(fontSize: 11.sp, color: colors.album),
-              ),
-              TextSpan(
-                text: displayAlbum,
-                style: TextStyle(fontSize: 11.sp, color: colors.album),
-              ),
-            ],
+          ),
+          if (hasAlbum) ...[
+            TextSpan(
+              text: ' · ',
+              style: TextStyle(fontSize: 11.sp, color: colors.album),
+            ),
+            TextSpan(
+              text: displayAlbum,
+              style: TextStyle(fontSize: 11.sp, color: colors.album),
+            ),
           ],
-        ),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
+        ],
       ),
-    );
-  }
-
-  /// 无封面时的占位图
-  Widget _buildPlaceholder({
-    required Color backgroundColor,
-    required Color iconColor,
-  }) {
-    return Container(
-      width: 48.w,
-      height: 48.w,
-      color: backgroundColor,
-      child: Icon(Icons.music_note_rounded, color: iconColor, size: 24.sp),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
     );
   }
 }

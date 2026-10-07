@@ -137,10 +137,10 @@ class SongTileColors {
       playbackState: primary,
 
       // 歌手
-      artist: secondary.withValues(alpha: 0.5),
+      artist: secondary.withValues(alpha: 0.65),
 
       // 专辑
-      album: palette.mesh1.withValues(alpha: 0.35),
+      album: palette.mesh1.withValues(alpha: 0.65),
 
       // 右侧三个点
       moreIcon: secondary.withValues(alpha: 0.65),
