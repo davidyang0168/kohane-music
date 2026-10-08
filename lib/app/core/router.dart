@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:kohane/app/features/favorite/presentation/favorite_page.dart';
 import 'package:kohane/app/features/home/system_playlist_page.dart';
 import 'package:kohane/app/features/player/pages/player_main_page.dart';
 import 'package:kohane/app/features/songs/presentation/pages/song_list_page.dart';
@@ -9,27 +10,33 @@ import '../features/playlist/playlist_detail_page.dart';
 import '../features/playlist/playlist_screen.dart';
 import '../features/setting/page.dart';
 
-//路由定义列表
+// 路由定义列表
 List<RouteBase> _routes = [
-  //带有底部导航栏的 路由配置
+  // 带有底部导航栏的路由配置
   StatefulShellRoute.indexedStack(
     builder: (context, state, navigationShell) {
-      // 将自动生成的 navigationShell 传递给外壳容器 MainPage
       return MusicBottomNavigationBarPage(navigationShell: navigationShell);
     },
     branches: _branchesRoutes,
   ),
-  //播放页主页
+
+  // 播放页主页
   GoRoute(path: '/player', builder: (context, state) => PlayerMainPage()),
+
+  // ============================================================
+  // 我的收藏
+  // ============================================================
+  GoRoute(path: '/favorite', builder: (context, state) => const FavoritePage()),
 ];
 
-//带有底部导航栏的 路由配置
+// 带有底部导航栏的路由配置
 List<StatefulShellBranch> _branchesRoutes = [
   StatefulShellBranch(
     routes: <RouteBase>[
       GoRoute(path: '/home', builder: (context, state) => SystemPlaylistPage()),
     ],
   ),
+
   StatefulShellBranch(
     routes: <RouteBase>[
       GoRoute(
@@ -48,11 +55,13 @@ List<StatefulShellBranch> _branchesRoutes = [
       ),
     ],
   ),
+
   StatefulShellBranch(
     routes: <RouteBase>[
       GoRoute(path: '/song_list', builder: (context, state) => SongListPage()),
     ],
   ),
+
   StatefulShellBranch(
     routes: <RouteBase>[
       GoRoute(path: '/setting', builder: (context, state) => SettingPage()),
@@ -68,12 +77,13 @@ class AppRouter {
     // 初始加载页面
     initialLocation: '/home',
 
-    //路由重定向守卫（如拦截未经认证的用户跳转到登录页）
+    // 路由重定向守卫
     redirect: (BuildContext context, GoRouterState state) => null,
 
-    //全局 404 错误处理页面
-    errorBuilder: (context, state) =>
-        Scaffold(body: Center(child: Text('页面未找到: ${state.error}'))),
+    // 全局 404 错误处理页面
+    errorBuilder: (context, state) {
+      return Scaffold(body: Center(child: Text('页面未找到: ${state.error}')));
+    },
 
     // 路由定义列表
     routes: _routes,

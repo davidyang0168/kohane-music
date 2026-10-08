@@ -2,7 +2,9 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import '../favorite/presentation/providers/favorite_provider.dart';
 import '../player/models/play_mode.dart';
 import '../player/models/playback_source.dart';
 import '../player/player_provider.dart';
@@ -61,6 +63,8 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
 
   @override
   Widget build(BuildContext context) {
+    final favoriteCountAsync = ref.watch(favoriteCountProvider);
+
     return Scaffold(
       backgroundColor: const Color(0xFFF8F9FA),
       appBar: AppBar(
@@ -106,7 +110,7 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
                 const SizedBox(height: 16),
 
                 // 3. 我的收藏卡片
-                _buildFavoritesCard(context),
+                _buildFavoritesCard(context, favoriteCountAsync),
                 const SizedBox(height: 24),
 
                 // 4. 今日雷达
@@ -133,7 +137,9 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
                   ],
                 ),
                 const SizedBox(height: 14),
+
                 _buildNewReleasesGrid(context, data.frequentlyListened),
+
                 const SizedBox(height: 100),
               ],
             ),
@@ -242,9 +248,20 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
   }
 
   /// 3. 我的收藏卡片
-  Widget _buildFavoritesCard(BuildContext context) {
+  Widget _buildFavoritesCard(
+    BuildContext context,
+    AsyncValue<int> favoriteCountAsync,
+  ) {
+    final subtitle = favoriteCountAsync.when(
+      loading: () => '正在加载收藏数量...',
+      error: (_, __) => '收藏数量获取失败',
+      data: (count) => '$count 首红心标记歌曲',
+    );
+
     return GestureDetector(
-      onTap: () {},
+      onTap: () {
+        context.push('/favorite');
+      },
       child: Container(
         width: double.infinity,
         height: 95,
@@ -263,8 +280,8 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisAlignment: MainAxisAlignment.center,
-              children: const [
-                Text(
+              children: [
+                const Text(
                   '我的收藏',
                   style: TextStyle(
                     fontSize: 18,
@@ -272,10 +289,10 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
                     color: Colors.black87,
                   ),
                 ),
-                SizedBox(height: 4),
+                const SizedBox(height: 4),
                 Text(
-                  '128 首红心标记歌曲',
-                  style: TextStyle(fontSize: 13, color: Colors.black54),
+                  subtitle,
+                  style: const TextStyle(fontSize: 13, color: Colors.black54),
                 ),
               ],
             ),
@@ -349,7 +366,7 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
                     ? null
                     : () => _playSongs(
                         songs: items.map((item) => item.song).toList(),
-                        source:  PlaybackSource(
+                        source: PlaybackSource(
                           type: PlaybackSourceType.systemRadar,
                           name: '今日雷达',
                         ),
@@ -446,6 +463,7 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
     }
 
     final chunkedItems = <List<HomeFavoriteItem>>[];
+
     for (var i = 0; i < items.length; i += 3) {
       chunkedItems.add(
         items.sublist(i, i + 3 > items.length ? items.length : i + 3),
@@ -486,7 +504,7 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
     return GestureDetector(
       onTap: () => _playSongs(
         songs: [item.song],
-        source:  PlaybackSource(
+        source: PlaybackSource(
           type: PlaybackSourceType.systemFavorite,
           name: '常听精选',
         ),
@@ -614,11 +632,13 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
 
   String _songTitle(SongModel song) {
     final title = song.title?.trim();
+
     return title == null || title.isEmpty ? song.fileName : title;
   }
 
   String _songArtist(SongModel song) {
     final artist = song.artist?.trim();
+
     return artist == null || artist.isEmpty ? '未知歌手' : artist;
   }
 }

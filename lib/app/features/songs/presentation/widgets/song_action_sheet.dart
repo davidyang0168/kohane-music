@@ -1,29 +1,29 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../../core/widget/kohane_action_sheet_item.dart';
+import '../../../../core/widget/kohane_toast.dart';
+import '../../../favorite/data/repositories/favorite_repository.dart';
+import '../../../favorite/presentation/providers/favorite_provider.dart';
 import '../../data/models/song_model.dart';
 import '../../../player/models/playback_source.dart';
 
 /// 歌曲更多操作菜单。
 ///
-/// 当前只负责前端 UI。
+/// 支持：
+/// - 音乐库
+/// - 歌单
+/// - 我的收藏
 ///
-/// 后续接入后端时，只需要把各个操作对应的回调接出去，
-/// 不需要重新修改 ActionSheet 的 UI。
+/// 收藏逻辑统一由 favorite 模块负责。
 class SongActionSheet {
   SongActionSheet._();
 
   /// 显示歌曲操作菜单。
-  ///
-  /// [sourceType]
-  /// 用于区分：
-  /// - 音乐库
-  /// - 歌单
-  ///
-  /// 当前仅实现这两种来源的 UI。
   static Future<void> show({
     required BuildContext context,
     required SongModel song,
@@ -31,44 +31,66 @@ class SongActionSheet {
   }) async {
     final isPlaylist = sourceType == PlaybackSourceType.playlist;
     final isLibrary = sourceType == PlaybackSourceType.library;
+    final isFavoritePage = sourceType == PlaybackSourceType.favorites;
 
-    // 当前需求只处理：
-    // 1. 歌单
-    // 2. 音乐库
-    //
-    // 其他来源暂时不显示操作菜单。
-    if (!isPlaylist && !isLibrary) {
+    // 当前支持：
+    // 1. 音乐库
+    // 2. 歌单
+    // 3. 我的收藏
+    if (!isPlaylist && !isLibrary && !isFavoritePage) {
       return;
     }
 
+    // ============================================================
+    // 查询当前收藏状态
+    // ============================================================
+
+    final favoriteRepository = FavoriteRepository();
+
+    final isFavorite = await favoriteRepository.isFavorite(song.id);
+
     final items = <ActionSheetItem>[
+      // ============================================================
+      // 下一首播放
+      // ============================================================
       ActionSheetItem(
         id: 'play_next',
         icon: Icons.queue_play_next_rounded,
         title: '下一首播放',
         onTap: () {
-          // UI-only：暂不处理后端逻辑。
+          // UI-only：播放队列功能暂不处理。
         },
       ),
 
+      // ============================================================
+      // 收藏
+      // ============================================================
       ActionSheetItem(
         id: 'favorite',
-        icon: Icons.favorite_border_rounded,
-        title: '收藏',
+        icon: isFavorite
+            ? Icons.favorite_rounded
+            : Icons.favorite_border_rounded,
+        title: isFavorite ? '取消收藏' : '收藏',
         onTap: () {
-          // UI-only：暂不处理后端逻辑。
+          unawaited(_toggleFavorite(context: context, song: song));
         },
       ),
 
+      // ============================================================
+      // 加入播放队列
+      // ============================================================
       ActionSheetItem(
         id: 'add_to_queue',
         icon: Icons.playlist_play_rounded,
         title: '加入播放队列',
         onTap: () {
-          // UI-only：暂不处理后端逻辑。
+          // UI-only：播放队列功能暂不处理。
         },
       ),
 
+      // ============================================================
+      // 添加到歌单
+      // ============================================================
       ActionSheetItem(
         id: 'add_to_playlist',
         icon: Icons.playlist_add_rounded,
@@ -78,11 +100,13 @@ class SongActionSheet {
           color: Color(0xFF9AA0A6),
         ),
         onTap: () {
-          // 第一层关闭后，再打开第二层。
           _showPlaylistSelectionSheet(context: context, song: song);
         },
       ),
 
+      // ============================================================
+      // 歌单：移除
+      // ============================================================
       if (isPlaylist)
         ActionSheetItem(
           id: 'remove_from_playlist',
@@ -90,10 +114,13 @@ class SongActionSheet {
           title: '移除',
           isDestructive: true,
           onTap: () {
-            // UI-only：暂不处理后端逻辑。
+            // UI-only：暂不处理歌单移除。
           },
         ),
 
+      // ============================================================
+      // 音乐库：移除 + 删除文件
+      // ============================================================
       if (isLibrary) ...[
         ActionSheetItem(
           id: 'remove_from_library',
@@ -101,7 +128,7 @@ class SongActionSheet {
           title: '移除',
           isDestructive: true,
           onTap: () {
-            // UI-only：暂不处理后端逻辑。
+            // UI-only：暂不处理音乐库移除。
           },
         ),
 
@@ -111,10 +138,17 @@ class SongActionSheet {
           title: '删除文件',
           isDestructive: true,
           onTap: () {
-            // UI-only：暂不处理后端逻辑。
+            // UI-only：暂不处理删除文件。
           },
         ),
       ],
+
+      // ============================================================
+      // 收藏页面
+      //
+      // 收藏页面不显示“移除”。
+      // 点击收藏按钮本身就是取消收藏。
+      // ============================================================
     ];
 
     await CustomActionSheet.show(
@@ -123,6 +157,47 @@ class SongActionSheet {
       title: _songTitle(song),
       subtitle: _songArtist(song),
       items: items,
+    );
+  }
+
+  /// 收藏 / 取消收藏。
+  static Future<void> _toggleFavorite({
+    required BuildContext context,
+    required SongModel song,
+  }) async {
+    final repository = FavoriteRepository();
+
+    final isFavorite = await repository.isFavorite(song.id);
+
+    if (isFavorite) {
+      await repository.removeFavorite(song.id);
+    } else {
+      await repository.addFavorite(song.id);
+    }
+
+    if (!context.mounted) {
+      return;
+    }
+
+    // ============================================================
+    // 刷新收藏相关 Provider
+    // ============================================================
+
+    final container = ProviderScope.containerOf(context);
+
+    container.invalidate(favoriteSongsProvider);
+    container.invalidate(favoriteCountProvider);
+    container.invalidate(favoriteStatusProvider(song.id));
+
+    // ============================================================
+    // 显示操作结果
+    // ============================================================
+
+    KohaneToast.favorite(
+      context,
+      isFavorite ? '已取消收藏' : '已添加到我的收藏',
+      added: !isFavorite,
+      position: KohaneToastPosition.bottom,
     );
   }
 
