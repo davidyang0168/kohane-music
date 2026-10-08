@@ -2,7 +2,7 @@ import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../../../core/database/app_database.dart';
-import '../models/playback_source.dart';
+import '../../songs/data/models/song_source.dart';
 import '../models/playback_state.dart';
 
 /// 播放器本地数据库。
@@ -39,7 +39,7 @@ class PlayerDatabase {
     required int currentIndex,
     required int positionMs,
     required bool isPlaying,
-    required PlaybackSource source,
+    required SongSource source,
   }) async {
     final db = await database;
 
@@ -164,10 +164,10 @@ class PlayerDatabase {
       currentIndex: currentIndex,
       positionMs: state['position_ms'] as int,
       isPlaying: (state['is_playing'] as int) == 1,
-      source: PlaybackSource(
-        type: PlaybackSourceType.values.firstWhere(
+      source: SongSource(
+        type: SongSourceType.values.firstWhere(
           (e) => e.name == state['source_type'],
-          orElse: () => PlaybackSourceType.library,
+          orElse: () => SongSourceType.library,
         ),
         id: state['source_id'] as String?,
         name: state['source_name'] as String?,
@@ -183,6 +183,4 @@ class PlayerDatabase {
       await txn.delete('playback_state');
     });
   }
-
-
 }

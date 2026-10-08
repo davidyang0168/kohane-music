@@ -6,7 +6,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
 import '../../core/widget/kohane_action_sheet_item.dart';
-import '../player/models/playback_source.dart';
+import '../songs/data/models/song_source.dart';
 import '../songs/data/models/song_model.dart';
 import '../songs/presentation/providers/song_list_provider.dart';
 import '../songs/presentation/widgets/song_list_screen.dart';
@@ -69,9 +69,12 @@ class PlaylistDetailPage extends ConsumerWidget {
             return SongListScreen(
               title: playlist.name,
               description: playlist.description,
-              sourceType: PlaybackSourceType.playlist,
-              sourceId: playlist.id,
-              sourceName: playlist.name,
+              source: SongSource(
+                type: SongSourceType.playlist,
+                id: playlist.id,
+                name: playlist.name,
+              ),
+
               songList: songList,
               showBackButton: true,
               headerIcon: Icons.queue_music_rounded,

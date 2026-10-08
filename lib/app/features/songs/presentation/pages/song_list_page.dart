@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
-import '../../../player/models/playback_source.dart';
+import '../../data/models/song_source.dart';
 import '../providers/song_list_provider.dart';
 import '../widgets/song_list_screen.dart';
 
@@ -31,7 +31,7 @@ class SongListPage extends ConsumerWidget {
         return SongListScreen(
           title: '全部歌曲',
           description: '本地音乐库与高品质音频收藏',
-          sourceType: PlaybackSourceType.library, // 本地音乐库类型
+          source: SongSource(type: SongSourceType.library), // 本地音乐库类型
           songList: list,
           showBackButton: false,
           headerIcon: Icons.library_music_rounded,

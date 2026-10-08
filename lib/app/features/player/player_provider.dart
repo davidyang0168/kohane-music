@@ -3,7 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:just_audio/just_audio.dart';
-import 'package:kohane/app/features/player/models/playback_source.dart';
+import 'package:kohane/app/features/songs/data/models/song_source.dart';
 import '../songs/data/models/song_model.dart';
 import '../songs/data/repositories/music_repository.dart';
 import 'data/player_database.dart';
@@ -649,7 +649,7 @@ class PlayerController extends Notifier<PlaybackState?> {
   Future<void> playSystemPlaylist({
     required List<String> songIds,
     required int index,
-    required PlaybackSource source,
+    required SongSource source,
     required PlayMode mode,
   }) async {
     if (songIds.isEmpty) {

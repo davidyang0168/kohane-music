@@ -1,10 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../player/models/playback_source.dart';
+import '../../songs/data/models/song_source.dart';
 import '../../songs/presentation/widgets/song_list_screen.dart';
 import 'providers/favorite_provider.dart';
-
 
 /// 我的收藏页面。
 class FavoritePage extends ConsumerWidget {
@@ -38,7 +37,7 @@ class FavoritePage extends ConsumerWidget {
           title: '我的收藏',
           description: '你收藏的本地音乐',
           songList: songs,
-          sourceType: PlaybackSourceType.favorites,
+          source: SongSource(type: SongSourceType.favorites),
           showBackButton: true,
           headerIcon: Icons.favorite_rounded,
         );

@@ -1,4 +1,4 @@
-import 'playback_source.dart';
+import '../../songs/data/models/song_source.dart';
 
 /// 用户从某个页面点击歌曲后产生的播放请求。
 ///
@@ -7,7 +7,7 @@ import 'playback_source.dart';
 /// 真正长期存在的是 PlaybackState。
 class PlayRequest {
   /// 本次播放来自哪里。
-  final PlaybackSource source;
+  final SongSource source;
 
   /// 本次播放要使用的歌曲列表。
   ///

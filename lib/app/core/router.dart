@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:kohane/app/features/favorite/presentation/favorite_page.dart';
 import 'package:kohane/app/features/home/system_playlist_page.dart';
-import 'package:kohane/app/features/player/models/playback_source.dart';
+import 'package:kohane/app/features/songs/data/models/song_source.dart';
 import 'package:kohane/app/features/player/pages/player_main_page.dart';
 import 'package:kohane/app/features/songs/data/models/song_model.dart';
 import 'package:kohane/app/features/songs/presentation/pages/song_list_page.dart';
@@ -70,21 +70,15 @@ List<StatefulShellBranch> _branchesRoutes = [
               }
 
               final title = extra['title'];
-
               final description = extra['description'];
-
               final songList = extra['songList'];
-
               final sourceType = extra['sourceType'];
-
               final sourceName = extra['sourceName'];
-
               final headerIcon = extra['headerIcon'];
-
               if (title is! String ||
                   description is! String ||
                   songList is! List<SongModel> ||
-                  sourceType is! PlaybackSourceType ||
+                  sourceType is! SongSourceType ||
                   sourceName is! String ||
                   headerIcon is! IconData) {
                 return const Scaffold(body: Center(child: Text('系统歌单参数错误')));
@@ -94,8 +88,7 @@ List<StatefulShellBranch> _branchesRoutes = [
                 title: title,
                 description: description,
                 songList: songList,
-                sourceType: sourceType,
-                sourceName: sourceName,
+                source: SongSource(type: sourceType, name: sourceName),
                 showBackButton: true,
                 headerIcon: headerIcon,
               );

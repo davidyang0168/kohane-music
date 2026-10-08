@@ -10,7 +10,7 @@ import '../../songs/presentation/providers/song_list_provider.dart';
 import '../../songs/presentation/widgets/song_tile.dart';
 import '../../songs/presentation/widgets/song_tile_style.dart';
 import '../models/play_request.dart';
-import '../models/playback_source.dart';
+import '../../songs/data/models/song_source.dart';
 import '../player_provider.dart';
 
 /// 播放列表/当前播放队列页面。
@@ -451,7 +451,7 @@ class _PlayListPageState extends ConsumerState<PlayListPage> {
 
     await controller.play(
       PlayRequest(
-        source:  PlaybackSource(type: PlaybackSourceType.library),
+        source: SongSource(type: SongSourceType.library),
         songIds: songList.map((e) => e.id).toList(),
         index: index,
       ),

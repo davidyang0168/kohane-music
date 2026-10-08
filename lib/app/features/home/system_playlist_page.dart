@@ -6,7 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../favorite/presentation/providers/favorite_provider.dart';
 import '../player/models/play_mode.dart';
-import '../player/models/playback_source.dart';
+import '../songs/data/models/song_source.dart';
 import '../player/player_provider.dart';
 import '../songs/data/models/song_model.dart';
 import 'carousel_banner_card.dart';
@@ -50,7 +50,7 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
     required String title,
     required String description,
     required String rule,
-    required PlaybackSourceType sourceType,
+    required SongSourceType sourceType,
     required IconData headerIcon,
   }) async {
     final count = await _repository.getRuleCount(rule);
@@ -97,7 +97,7 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
 
   Future<void> _playSongs({
     required List<SongModel> songs,
-    required PlaybackSource source,
+    required SongSource source,
     required PlayMode mode,
   }) async {
     if (songs.isEmpty) {
@@ -217,7 +217,7 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
         'colors': [const Color(0xFFFFE3EC), const Color(0xFFFFC6D9)],
         'icon': Icons.history,
         'rule': 'recentPlayed',
-        'sourceType': PlaybackSourceType.systemRecentPlayed,
+        'sourceType': SongSourceType.systemRecentPlayed,
       },
       {
         'title': '最近添加',
@@ -225,7 +225,7 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
         'colors': [const Color(0xFFE1F5FE), const Color(0xFFB3E5FC)],
         'icon': Icons.add_circle_outline,
         'rule': 'recentAdded',
-        'sourceType': PlaybackSourceType.systemRecentAdded,
+        'sourceType': SongSourceType.systemRecentAdded,
       },
       {
         'title': '最常播放',
@@ -233,7 +233,7 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
         'colors': [const Color(0xFFE8F5E9), const Color(0xFFC8E6C9)],
         'icon': Icons.bar_chart,
         'rule': 'mostPlayed',
-        'sourceType': PlaybackSourceType.systemMostPlayed,
+        'sourceType': SongSourceType.systemMostPlayed,
       },
       {
         'title': '最少播放',
@@ -241,7 +241,7 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
         'colors': [const Color(0xFFFFF3E0), const Color(0xFFFFE0B2)],
         'icon': Icons.hourglass_empty_rounded,
         'rule': 'leastPlayed',
-        'sourceType': PlaybackSourceType.systemLeastPlayed,
+        'sourceType': SongSourceType.systemLeastPlayed,
       },
     ];
 
@@ -252,7 +252,7 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
         children: items.map((item) {
           final title = item['title'] as String;
           final rule = item['rule'] as String;
-          final sourceType = item['sourceType'] as PlaybackSourceType;
+          final sourceType = item['sourceType'] as SongSourceType;
 
           return Container(
             width: 110,
@@ -394,7 +394,7 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
   }
 
   /// 4. 今日雷达。
-/// 4. 今日雷达。
+  /// 4. 今日雷达。
   Widget _buildRecommendationCard(
     BuildContext context,
     List<HomeRadarItem> items,
@@ -409,7 +409,7 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
                   'title': '今日雷达',
                   'description': '唤醒灵感的声音',
                   'songList': items.map((item) => item.song).toList(),
-                  'sourceType': PlaybackSourceType.systemRadar,
+                  'sourceType': SongSourceType.systemRadar,
                   'sourceName': '今日雷达',
                   'headerIcon': Icons.radar,
                 },
@@ -464,8 +464,7 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
                     final playerState = ref.watch(playerControllerProvider);
 
                     final isRadarSource =
-                        playerState?.source.type ==
-                        PlaybackSourceType.systemRadar;
+                        playerState?.source.type == SongSourceType.systemRadar;
 
                     final isPlaying =
                         isRadarSource && playerState?.isPlaying == true;
@@ -505,7 +504,7 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
     );
   }
 
-/// 今日雷达播放/暂停。
+  /// 今日雷达播放/暂停。
   Future<void> _toggleRadarPlayback(List<HomeRadarItem> items) async {
     if (items.isEmpty) {
       return;
@@ -514,7 +513,7 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
     final playerState = ref.read(playerControllerProvider);
 
     final isRadarSource =
-        playerState?.source.type == PlaybackSourceType.systemRadar;
+        playerState?.source.type == SongSourceType.systemRadar;
 
     // 当前播放源就是“今日雷达”
     if (isRadarSource) {
@@ -525,13 +524,10 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
     // 当前播放的不是“今日雷达”，重新播放今日雷达。
     await _playSongs(
       songs: items.map((item) => item.song).toList(),
-      source: PlaybackSource(
-        type: PlaybackSourceType.systemRadar,
-        name: '今日雷达',
-      ),
+      source: SongSource(type: SongSourceType.systemRadar, name: '今日雷达'),
       mode: PlayMode.loop,
     );
-  }  
+  }
 
   Widget _buildRecSongRow(HomeRadarItem item) {
     final title = _songTitle(item.song);
@@ -641,10 +637,7 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
     return GestureDetector(
       onTap: () => _playSongs(
         songs: [item.song],
-        source: PlaybackSource(
-          type: PlaybackSourceType.systemFavorite,
-          name: '常听精选',
-        ),
+        source: SongSource(type: SongSourceType.systemFavorite, name: '常听精选'),
         mode: PlayMode.singleLoop,
       ),
       child: Column(

@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../player/models/play_mode.dart';
-import '../player/models/playback_source.dart';
+import '../songs/data/models/song_source.dart';
 import '../player/player_provider.dart';
 import 'data/home_repository.dart';
 
@@ -188,11 +188,11 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
 
     switch (modeType) {
       case 'shuffle':
-        return playerState.source.type == PlaybackSourceType.systemRoaming;
+        return playerState.source.type == SongSourceType.systemRoaming;
       case 'loop':
-        return playerState.source.type == PlaybackSourceType.systemLoop;
+        return playerState.source.type == SongSourceType.systemLoop;
       case 'sequence':
-        return playerState.source.type == PlaybackSourceType.systemSequence;
+        return playerState.source.type == SongSourceType.systemSequence;
       default:
         return false;
     }
@@ -252,7 +252,8 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
       _heartbeatController?.value = 0;
     }
   }
-Future<void> _toggleAudioPlayPause(String modeType) async {
+
+  Future<void> _toggleAudioPlayPause(String modeType) async {
     final isPlaying = _isModePlaying(modeType);
 
     // 当前就是这张首页卡片在播放：点击后暂停。
@@ -302,10 +303,10 @@ Future<void> _toggleAudioPlayPause(String modeType) async {
     // ============================================================
 
     final sourceType = switch (modeType) {
-      'shuffle' => PlaybackSourceType.systemRoaming,
-      'loop' => PlaybackSourceType.systemLoop,
-      'sequence' => PlaybackSourceType.systemSequence,
-      _ => PlaybackSourceType.systemRoaming,
+      'shuffle' => SongSourceType.systemRoaming,
+      'loop' => SongSourceType.systemLoop,
+      'sequence' => SongSourceType.systemSequence,
+      _ => SongSourceType.systemRoaming,
     };
 
     // ============================================================
@@ -333,7 +334,7 @@ Future<void> _toggleAudioPlayPause(String modeType) async {
         .playSystemPlaylist(
           songIds: songs.map((song) => song.id).toList(),
           index: 0,
-          source: PlaybackSource(type: sourceType, name: selectedRule),
+          source: SongSource(type: sourceType, name: selectedRule),
           mode: playMode,
         );
 
@@ -344,7 +345,6 @@ Future<void> _toggleAudioPlayPause(String modeType) async {
     _stopAutoPlay();
     _updatePlaybackAnimation();
   }
-
 
   /// 自动将当前选中的规则移动到可见区域
   void _scrollToSelectedRule({String? modeType, bool force = false}) {
@@ -444,7 +444,7 @@ Future<void> _toggleAudioPlayPause(String modeType) async {
       ),
     );
 
-    ref.listen<(PlaybackSourceType, bool)?>(
+    ref.listen<(SongSourceType, bool)?>(
       playerControllerProvider.select(
         (state) => state == null ? null : (state.source.type, state.isPlaying),
       ),

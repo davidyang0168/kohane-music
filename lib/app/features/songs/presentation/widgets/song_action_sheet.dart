@@ -13,7 +13,7 @@ import '../../../favorite/presentation/providers/favorite_provider.dart';
 import '../../../playlist/data/models/playlist_model.dart';
 import '../../../playlist/data/repositories/playlist_repository.dart';
 import '../../data/models/song_model.dart';
-import '../../../player/models/playback_source.dart';
+import '../../data/models/song_source.dart';
 
 ///点击更多的弹窗
 class SongActionSheet {
@@ -22,17 +22,17 @@ class SongActionSheet {
   static Future<void> show({
     required BuildContext context,
     required SongModel song,
-    required PlaybackSourceType sourceType,
+    required SongSourceType sourceType,
   }) async {
-    final isPlaylist = sourceType == PlaybackSourceType.playlist;
-    final isLibrary = sourceType == PlaybackSourceType.library;
-    final isFavoritePage = sourceType == PlaybackSourceType.favorites;
+    final isPlaylist = sourceType == SongSourceType.playlist;
+    final isLibrary = sourceType == SongSourceType.library;
+    final isFavoritePage = sourceType == SongSourceType.favorites;
     final isSystemPlaylist =
-        sourceType == PlaybackSourceType.systemRecentPlayed ||
-        sourceType == PlaybackSourceType.systemRecentAdded ||
-        sourceType == PlaybackSourceType.systemMostPlayed ||
-        sourceType == PlaybackSourceType.systemLeastPlayed ||
-        sourceType == PlaybackSourceType.systemRadar;
+        sourceType == SongSourceType.systemRecentPlayed ||
+        sourceType == SongSourceType.systemRecentAdded ||
+        sourceType == SongSourceType.systemMostPlayed ||
+        sourceType == SongSourceType.systemLeastPlayed ||
+        sourceType == SongSourceType.systemRadar;
 
     final favoriteRepository = FavoriteRepository();
     final isFavorite = await favoriteRepository.isFavorite(song.id);

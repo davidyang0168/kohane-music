@@ -7,7 +7,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../../core/widget/kohane_track_scrollbar.dart';
 import '../../../player/models/play_request.dart';
-import '../../../player/models/playback_source.dart';
+import '../../data/models/song_source.dart';
 import '../../../player/player_provider.dart';
 import '../../data/models/song_model.dart';
 import '../widgets/song_action_sheet.dart';
@@ -25,14 +25,8 @@ class SongListScreen extends ConsumerStatefulWidget {
   /// 歌曲列表数据
   final List<SongModel> songList;
 
-  /// 播放来源类型（必传，如 PlaybackSourceType.library, PlaybackSourceType.playlist 等）
-  final PlaybackSourceType sourceType;
-
-  /// 播放来源实体 ID（如歌单 ID、专辑 ID，library 可为空）
-  final String? sourceId;
-
-  /// 播放来源名称（如歌单名称、专辑名称）
-  final String? sourceName;
+  /// 播放来源（必传）
+  final SongSource source;
 
   /// 是否显示返回按钮
   final bool showBackButton;
@@ -54,9 +48,7 @@ class SongListScreen extends ConsumerStatefulWidget {
     required this.title,
     required this.description,
     required this.songList,
-    required this.sourceType,
-    this.sourceId,
-    this.sourceName,
+    required this.source,
     this.showBackButton = false,
     this.headerIcon = Icons.library_music_rounded,
     this.onSortPressed,
@@ -191,7 +183,7 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
                               _SongTileAdapter(
                                 index: index,
                                 song: widget.songList[index],
-                                sourceType: widget.sourceType,
+                                sourceType: widget.source.type,
                                 onTap: () {
                                   _songTileOnTap(index: index);
                                 },
@@ -252,7 +244,8 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
   }
 
   List<Color> get _fallbackGradientForCurrentSource {
-    final key = widget.sourceId ?? '${widget.sourceType.name}_${widget.title}';
+    final key =
+        widget.source.id ?? '${widget.source.type.name}_${widget.title}';
     final index = _fallbackGradientIndexes[key];
 
     if (index != null) {
@@ -267,7 +260,8 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
   }
 
   void _prepareFallbackGradients() {
-    final key = widget.sourceId ?? '${widget.sourceType.name}_${widget.title}';
+    final key =
+        widget.source.id ?? '${widget.source.type.name}_${widget.title}';
     if (_fallbackGradientIndexes.containsKey(key)) return;
 
     final index = _takeUnusedFallbackGradientIndex();
@@ -625,11 +619,7 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
 
     await controller.play(
       PlayRequest(
-        source: PlaybackSource(
-          type: widget.sourceType,
-          id: widget.sourceId,
-          name: widget.sourceName,
-        ),
+        source: widget.source,
         songIds: widget.songList.map((e) => e.id).toList(),
         index: index,
       ),
@@ -640,7 +630,7 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
 class _SongTileAdapter extends ConsumerWidget {
   final int index;
   final SongModel song;
-  final PlaybackSourceType sourceType;
+  final SongSourceType sourceType;
   final VoidCallback onTap;
   final Future<void> Function(SongModel song)? onRemoveSong;
 

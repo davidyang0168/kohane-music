@@ -1,4 +1,4 @@
-import 'playback_source.dart';
+import '../../songs/data/models/song_source.dart';
 
 /// 播放器当前的完整状态。
 ///
@@ -19,7 +19,7 @@ class PlaybackState {
   final bool isPlaying;
 
   /// 当前播放队列的来源。
-  final PlaybackSource source;
+  final SongSource source;
 
   const PlaybackState({
     required this.queue,
@@ -47,7 +47,7 @@ class PlaybackState {
     int? currentIndex,
     int? positionMs,
     bool? isPlaying,
-    PlaybackSource? source,
+    SongSource? source,
   }) {
     return PlaybackState(
       queue: queue ?? this.queue,
