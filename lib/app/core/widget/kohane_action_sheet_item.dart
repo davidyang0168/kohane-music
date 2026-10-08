@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// 菜单项配置模型
+/// 菜单项配置模型。
 class ActionSheetItem {
   final String id;
   final IconData icon;
@@ -9,7 +9,16 @@ class ActionSheetItem {
   final Widget? trailing;
   final Color? iconColor;
   final Color? textColor;
-  final bool isDestructive; // 是否为危险操作（自动渲染红/粉色）
+  final bool isDestructive;
+
+  /// 点击菜单项后是否关闭当前 ActionSheet。
+  ///
+  /// 默认 true，保持原来的行为。
+  ///
+  /// 某些需要在当前 ActionSheet 上继续打开下一层页面的业务，
+  /// 可以设置为 false。
+  final bool closeOnTap;
+
   final VoidCallback? onTap;
 
   const ActionSheetItem({
@@ -21,20 +30,20 @@ class ActionSheetItem {
     this.iconColor,
     this.textColor,
     this.isDestructive = false,
+    this.closeOnTap = true,
     this.onTap,
   });
 }
 
-/// 通用生产级 BottomSheet 操作菜单组件
 class CustomActionSheet extends StatelessWidget {
-  final Widget? headerLeading; // 顶部左侧 Widget（如封面图）
-  final String title; // 标题
-  final String? subtitle; // 副标题
-  final List<ActionSheetItem> items; // 菜单列表
-  final bool showCloseButton; // 是否显示关闭按钮
-  final VoidCallback? onCloseTap; // 点击关闭回调
-  final Color backgroundColor; // 整体背景色
-  final Color cardBackgroundColor; // 菜单卡片背景色
+  final Widget? headerLeading;
+  final String title;
+  final String? subtitle;
+  final List<ActionSheetItem> items;
+  final bool showCloseButton;
+  final VoidCallback? onCloseTap;
+  final Color backgroundColor;
+  final Color cardBackgroundColor;
 
   const CustomActionSheet({
     Key? key,
@@ -48,7 +57,6 @@ class CustomActionSheet extends StatelessWidget {
     this.cardBackgroundColor = Colors.white,
   }) : super(key: key);
 
-  /// 静态快捷调用函数
   static Future<T?> show<T>({
     required BuildContext context,
     Widget? headerLeading,
@@ -89,11 +97,8 @@ class CustomActionSheet extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // 1. 顶部 Header 卡片
           _buildHeaderCard(context),
           const SizedBox(height: 12),
-
-          // 2. 下方菜单选项卡片
           Container(
             decoration: BoxDecoration(
               color: cardBackgroundColor,
@@ -112,18 +117,25 @@ class CustomActionSheet extends StatelessWidget {
               ),
               itemBuilder: (context, index) {
                 final item = items[index];
+
                 final effectiveIconColor =
                     item.iconColor ??
                     (item.isDestructive ? destructiveColor : Colors.black87);
+
                 final effectiveTextColor =
                     item.textColor ??
                     (item.isDestructive ? destructiveColor : Colors.black87);
 
                 return InkWell(
-                  onTap: () {
-                    Navigator.pop(context);
-                    if (item.onTap != null) item.onTap!();
-                  },
+                  onTap: item.onTap == null
+                      ? null
+                      : () {
+                          if (item.closeOnTap) {
+                            Navigator.pop(context);
+                          }
+
+                          item.onTap!.call();
+                        },
                   borderRadius: BorderRadius.vertical(
                     top: index == 0 ? const Radius.circular(20) : Radius.zero,
                     bottom: index == items.length - 1
@@ -177,7 +189,6 @@ class CustomActionSheet extends StatelessWidget {
     );
   }
 
-  /// 构建顶部信息 Header
   Widget _buildHeaderCard(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
