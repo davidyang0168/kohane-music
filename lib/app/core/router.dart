@@ -2,17 +2,25 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:kohane/app/features/favorite/presentation/favorite_page.dart';
 import 'package:kohane/app/features/home/system_playlist_page.dart';
+import 'package:kohane/app/features/player/models/playback_source.dart';
 import 'package:kohane/app/features/player/pages/player_main_page.dart';
+import 'package:kohane/app/features/songs/data/models/song_model.dart';
 import 'package:kohane/app/features/songs/presentation/pages/song_list_page.dart';
+import 'package:kohane/app/features/songs/presentation/widgets/song_list_screen.dart';
 
 import '../features/bottom_navigation_bar/page.dart';
 import '../features/playlist/playlist_detail_page.dart';
 import '../features/playlist/playlist_screen.dart';
 import '../features/setting/page.dart';
 
+// ============================================================
 // 路由定义列表
+// ============================================================
+
 List<RouteBase> _routes = [
-  // 带有底部导航栏的路由配置
+  // ============================================================
+  // 带有底部导航栏的路由
+  // ============================================================
   StatefulShellRoute.indexedStack(
     builder: (context, state, navigationShell) {
       return MusicBottomNavigationBarPage(navigationShell: navigationShell);
@@ -20,23 +28,95 @@ List<RouteBase> _routes = [
     branches: _branchesRoutes,
   ),
 
+  // ============================================================
   // 播放页主页
+  // ============================================================
   GoRoute(path: '/player', builder: (context, state) => PlayerMainPage()),
-
-  // ============================================================
-  // 我的收藏
-  // ============================================================
-  GoRoute(path: '/favorite', builder: (context, state) => const FavoritePage()),
 ];
 
-// 带有底部导航栏的路由配置
+// ============================================================
+// 带有底部导航栏的路由
+// ============================================================
+
 List<StatefulShellBranch> _branchesRoutes = [
+  // ============================================================
+  // 首页 Branch
+  // ============================================================
+  //
+  // /home
+  // /home/system_playlist
+  // /home/favorite
+  //
+  // 这三个页面都属于首页 Branch，
+  // 因此都会保留底部导航栏。
+  //
+  // ============================================================
   StatefulShellBranch(
     routes: <RouteBase>[
-      GoRoute(path: '/home', builder: (context, state) => SystemPlaylistPage()),
+      GoRoute(
+        path: '/home',
+        builder: (context, state) => const SystemPlaylistPage(),
+        routes: [
+          // ======================================================
+          // 系统歌单详情
+          // ======================================================
+          GoRoute(
+            path: 'system_playlist',
+            builder: (context, state) {
+              final extra = state.extra;
+
+              if (extra is! Map<String, dynamic>) {
+                return const Scaffold(body: Center(child: Text('系统歌单参数错误')));
+              }
+
+              final title = extra['title'];
+
+              final description = extra['description'];
+
+              final songList = extra['songList'];
+
+              final sourceType = extra['sourceType'];
+
+              final sourceName = extra['sourceName'];
+
+              final headerIcon = extra['headerIcon'];
+
+              if (title is! String ||
+                  description is! String ||
+                  songList is! List<SongModel> ||
+                  sourceType is! PlaybackSourceType ||
+                  sourceName is! String ||
+                  headerIcon is! IconData) {
+                return const Scaffold(body: Center(child: Text('系统歌单参数错误')));
+              }
+
+              return SongListScreen(
+                title: title,
+                description: description,
+                songList: songList,
+                sourceType: sourceType,
+                sourceName: sourceName,
+                showBackButton: true,
+                headerIcon: headerIcon,
+              );
+            },
+          ),
+
+          // ======================================================
+          // 我的收藏
+          // ======================================================
+          GoRoute(
+            path: 'favorite',
+            builder: (context, state) => const FavoritePage(),
+          ),
+        ],
+      ),
     ],
   ),
 
+  // ============================================================
+  // 歌单 Branch
+  // ============================================================
   StatefulShellBranch(
     routes: <RouteBase>[
       GoRoute(
@@ -56,12 +136,18 @@ List<StatefulShellBranch> _branchesRoutes = [
     ],
   ),
 
+  // ============================================================
+  // 歌曲 Branch
+  // ============================================================
   StatefulShellBranch(
     routes: <RouteBase>[
       GoRoute(path: '/song_list', builder: (context, state) => SongListPage()),
     ],
   ),
 
+  // ============================================================
+  // 设置 Branch
+  // ============================================================
   StatefulShellBranch(
     routes: <RouteBase>[
       GoRoute(path: '/setting', builder: (context, state) => SettingPage()),
@@ -69,7 +155,10 @@ List<StatefulShellBranch> _branchesRoutes = [
   ),
 ];
 
-/// 全局路由配置对象
+// ============================================================
+// 全局路由配置
+// ============================================================
+
 class AppRouter {
   AppRouter._();
 
@@ -85,7 +174,6 @@ class AppRouter {
       return Scaffold(body: Center(child: Text('页面未找到: ${state.error}')));
     },
 
-    // 路由定义列表
     routes: _routes,
   );
 }

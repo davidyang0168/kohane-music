@@ -9,7 +9,6 @@ import '../player/models/play_mode.dart';
 import '../player/models/playback_source.dart';
 import '../player/player_provider.dart';
 import '../songs/data/models/song_model.dart';
-import '../songs/presentation/widgets/song_list_screen.dart';
 import 'carousel_banner_card.dart';
 import 'data/home_repository.dart';
 
@@ -45,10 +44,8 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
 
   /// 打开系统歌单详情页。
   ///
-  /// 详情页统一复用 SongListScreen。
-  ///
-  /// 这里不通过 GoRouter 注册新的路由，
-  /// 避免影响现有路由结构。
+  /// 系统歌单详情属于首页 Branch，
+  /// 因此通过 GoRouter 的子路由打开。
   Future<void> _openSystemPlaylist({
     required String title,
     required String description,
@@ -85,20 +82,16 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
       return;
     }
 
-    await Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) {
-          return SongListScreen(
-            title: title,
-            description: description,
-            songList: songs,
-            sourceType: sourceType,
-            sourceName: title,
-            showBackButton: true,
-            headerIcon: headerIcon,
-          );
-        },
-      ),
+    context.push(
+      '/home/system_playlist',
+      extra: {
+        'title': title,
+        'description': description,
+        'songList': songs,
+        'sourceType': sourceType,
+        'sourceName': title,
+        'headerIcon': headerIcon,
+      },
     );
   }
 
@@ -346,7 +339,7 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
 
     return GestureDetector(
       onTap: () {
-        context.push('/favorite');
+        context.push('/home/favorite');
       },
       child: Container(
         width: double.infinity,
@@ -401,93 +394,151 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
   }
 
   /// 4. 今日雷达。
+/// 4. 今日雷达。
   Widget _buildRecommendationCard(
     BuildContext context,
     List<HomeRadarItem> items,
   ) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
-        gradient: const LinearGradient(
-          colors: [Color(0xFFD4F1F4), Color(0xFF75E6DA)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
+    return GestureDetector(
+      onTap: items.isEmpty
+          ? null
+          : () {
+              context.push(
+                '/home/system_playlist',
+                extra: {
+                  'title': '今日雷达',
+                  'description': '唤醒灵感的声音',
+                  'songList': items.map((item) => item.song).toList(),
+                  'sourceType': PlaybackSourceType.systemRadar,
+                  'sourceName': '今日雷达',
+                  'headerIcon': Icons.radar,
+                },
+              );
+            },
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(20),
+          gradient: const LinearGradient(
+            colors: [Color(0xFFD4F1F4), Color(0xFF75E6DA)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x4D75E6DA),
+              blurRadius: 10,
+              offset: Offset(0, 4),
+            ),
+          ],
         ),
-        boxShadow: [
-          BoxShadow(
-            color: Color(0x4D75E6DA),
-            blurRadius: 10,
-            offset: Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: const [
-                  Text(
-                    '今日雷达',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.black87,
-                    ),
-                  ),
-                  SizedBox(height: 2),
-                  Text(
-                    '唤醒灵感的声音',
-                    style: TextStyle(fontSize: 12, color: Colors.black54),
-                  ),
-                ],
-              ),
-              IconButton(
-                onPressed: items.isEmpty
-                    ? null
-                    : () => _playSongs(
-                        songs: items.map((item) => item.song).toList(),
-                        source: PlaybackSource(
-                          type: PlaybackSourceType.systemRadar,
-                          name: '今日雷达',
-                        ),
-                        mode: PlayMode.loop,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: const [
+                    Text(
+                      '今日雷达',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.black87,
                       ),
-                icon: const Icon(
-                  Icons.play_circle_fill,
-                  color: Colors.black87,
-                  size: 36,
+                    ),
+                    SizedBox(height: 2),
+                    Text(
+                      '唤醒灵感的声音',
+                      style: TextStyle(fontSize: 12, color: Colors.black54),
+                    ),
+                  ],
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          if (items.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 12),
-              child: Text(
-                '暂时没有可推荐的歌曲',
-                style: TextStyle(fontSize: 13, color: Colors.black54),
-              ),
-            )
-          else
-            ...items.take(3).map(_buildRecSongRow),
-        ],
+
+                // 播放 / 暂停按钮
+                Consumer(
+                  builder: (context, ref, child) {
+                    final playerState = ref.watch(playerControllerProvider);
+
+                    final isRadarSource =
+                        playerState?.source.type ==
+                        PlaybackSourceType.systemRadar;
+
+                    final isPlaying =
+                        isRadarSource && playerState?.isPlaying == true;
+
+                    return IconButton(
+                      onPressed: items.isEmpty
+                          ? null
+                          : () => _toggleRadarPlayback(items),
+                      icon: Icon(
+                        isPlaying
+                            ? Icons.pause_circle_filled
+                            : Icons.play_circle_fill,
+                        color: Colors.black87,
+                        size: 36,
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
+
+            const SizedBox(height: 12),
+
+            if (items.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child: Text(
+                  '暂时没有可推荐的歌曲',
+                  style: TextStyle(fontSize: 13, color: Colors.black54),
+                ),
+              )
+            else
+              ...items.take(3).map(_buildRecSongRow),
+          ],
+        ),
       ),
     );
   }
+
+/// 今日雷达播放/暂停。
+  Future<void> _toggleRadarPlayback(List<HomeRadarItem> items) async {
+    if (items.isEmpty) {
+      return;
+    }
+
+    final playerState = ref.read(playerControllerProvider);
+
+    final isRadarSource =
+        playerState?.source.type == PlaybackSourceType.systemRadar;
+
+    // 当前播放源就是“今日雷达”
+    if (isRadarSource) {
+      await ref.read(playerControllerProvider.notifier).togglePlayPause();
+      return;
+    }
+
+    // 当前播放的不是“今日雷达”，重新播放今日雷达。
+    await _playSongs(
+      songs: items.map((item) => item.song).toList(),
+      source: PlaybackSource(
+        type: PlaybackSourceType.systemRadar,
+        name: '今日雷达',
+      ),
+      mode: PlayMode.loop,
+    );
+  }  
 
   Widget _buildRecSongRow(HomeRadarItem item) {
     final title = _songTitle(item.song);
     final artist = _songArtist(item.song);
 
     return Padding(
-      padding: const EdgeInsets.only(top: 8.0),
+      padding: const EdgeInsets.only(top: 8),
       child: Row(
         children: [
           _buildTinyCover(item.song),

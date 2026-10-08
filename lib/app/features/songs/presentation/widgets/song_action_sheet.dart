@@ -26,10 +26,12 @@ class SongActionSheet {
     final isPlaylist = sourceType == PlaybackSourceType.playlist;
     final isLibrary = sourceType == PlaybackSourceType.library;
     final isFavoritePage = sourceType == PlaybackSourceType.favorites;
-
-    if (!isPlaylist && !isLibrary && !isFavoritePage) {
-      return;
-    }
+    final isSystemPlaylist =
+        sourceType == PlaybackSourceType.systemRecentPlayed ||
+        sourceType == PlaybackSourceType.systemRecentAdded ||
+        sourceType == PlaybackSourceType.systemMostPlayed ||
+        sourceType == PlaybackSourceType.systemLeastPlayed ||
+        sourceType == PlaybackSourceType.systemRadar;
 
     final favoriteRepository = FavoriteRepository();
     final isFavorite = await favoriteRepository.isFavorite(song.id);
@@ -78,26 +80,17 @@ class SongActionSheet {
           unawaited(_showPlaylistSelectionSheet(context: context, song: song));
         },
       ),
-      if (isPlaylist)
-        ActionSheetItem(
-          id: 'remove_from_playlist',
-          icon: Icons.remove_circle_outline_rounded,
-          title: '移除',
-          isDestructive: true,
-          onTap: () {
-            // UI-only：暂不处理歌单移除。
-          },
-        ),
+
+      ActionSheetItem(
+        id: 'remove_from_playlist',
+        icon: Icons.remove_circle_outline_rounded,
+        title: '移除',
+        isDestructive: true,
+        onTap: () {
+          // UI-only：暂不处理歌单移除。
+        },
+      ),
       if (isLibrary) ...[
-        ActionSheetItem(
-          id: 'remove_from_library',
-          icon: Icons.remove_circle_outline_rounded,
-          title: '移除',
-          isDestructive: true,
-          onTap: () {
-            // UI-only：暂不处理歌单移除。
-          },
-        ),
         ActionSheetItem(
           id: 'delete_file',
           icon: Icons.delete_outline_rounded,
