@@ -410,12 +410,18 @@ class PlaylistDetailPage extends ConsumerWidget {
             await _saveOrder(ref, playlist, sorted);
           },
         ),
-        ActionSheetItem(
+            ActionSheetItem(
           id: 'restore_order',
           icon: Icons.restore_rounded,
           title: '恢复加入顺序',
-          onTap: () {
+          onTap: () async {
+            final repository = ref.read(playlistRepositoryProvider);
+
+            await repository.restorePlaylistOrder(playlist.id);
+
+            ref.invalidate(playlistProvider(playlist.id));
             ref.invalidate(playlistSongsProvider(playlist.id));
+            ref.invalidate(playlistsProvider);
           },
         ),
       ],

@@ -97,4 +97,10 @@ class PlaylistRepository {
   }) {
     return _database.reorderSongs(playlistId: playlistId, songIds: songIds);
   }
+
+
+    /// 恢复歌单歌曲的加入顺序。
+  Future<void> restorePlaylistOrder(String playlistId) {
+    return _database.restorePlaylistOrder(playlistId);
+  }
 }

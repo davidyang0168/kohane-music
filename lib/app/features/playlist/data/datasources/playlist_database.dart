@@ -645,4 +645,48 @@ class PlaylistDatabase {
       );
     });
   }
+
+
+  /// 恢复歌单歌曲的加入顺序。
+  ///
+  /// 按歌曲加入歌单的时间 added_at 从早到晚排序，
+  /// 然后重新写入 sort_order。
+  ///
+  /// 注意：
+  /// - 不修改 added_at
+  /// - 不修改歌曲本身
+  /// - 只恢复当前歌单内的 sort_order
+  Future<void> restorePlaylistOrder(String playlistId) async {
+    final db = await database;
+
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        'playlist_songs',
+        columns: ['song_id', 'added_at'],
+        where: 'playlist_id = ?',
+        whereArgs: [playlistId],
+        orderBy: 'added_at ASC, rowid ASC',
+      );
+
+      for (var i = 0; i < rows.length; i++) {
+        final songId = rows[i]['song_id'] as String;
+
+        await txn.update(
+          'playlist_songs',
+          {'sort_order': i},
+          where: 'playlist_id = ? AND song_id = ?',
+          whereArgs: [playlistId, songId],
+        );
+      }
+
+      if (rows.isNotEmpty) {
+        await txn.update(
+          'playlists',
+          {'updated_at': DateTime.now().millisecondsSinceEpoch},
+          where: 'id = ?',
+          whereArgs: [playlistId],
+        );
+      }
+    });
+  }
 }
