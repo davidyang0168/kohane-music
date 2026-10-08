@@ -15,6 +15,7 @@ import '../../../playlist/data/repositories/playlist_repository.dart';
 import '../../data/models/song_model.dart';
 import '../../../player/models/playback_source.dart';
 
+///点击更多的弹窗
 class SongActionSheet {
   SongActionSheet._();
 
@@ -80,7 +81,6 @@ class SongActionSheet {
           unawaited(_showPlaylistSelectionSheet(context: context, song: song));
         },
       ),
-
       ActionSheetItem(
         id: 'remove_from_playlist',
         icon: Icons.remove_circle_outline_rounded,
@@ -232,11 +232,6 @@ class _PlaylistSelectionSheetState extends State<_PlaylistSelectionSheet> {
 
   final PlaylistRepository _playlistRepository = PlaylistRepository.instance;
 
-  /// 用于自动定位到第一个未选择项。
-  ///
-  /// 不依赖固定行高。
-  final ItemScrollController _itemScrollController = ItemScrollController();
-
   bool _loading = true;
 
   /// 保留原有状态。
@@ -253,23 +248,22 @@ class _PlaylistSelectionSheetState extends State<_PlaylistSelectionSheet> {
 
   /// 当前实时选择状态。
   ///
+  /// 只负责 Checkbox 状态。
+  ///
   /// 注意：
-  /// 这个 Set 只负责状态，不负责排序。
+  /// 不参与列表排序。
   final Set<String> _selectedKeys = {};
 
   /// ------------------------------------------------------------
-  /// 关键：
-  ///
-  /// 列表顺序在数据加载完成时确定一次。
+  /// 列表顺序只在第一次数据加载完成时确定。
   ///
   /// 后续点击 Checkbox：
-  /// 只修改 _selectedKeys，
-  /// 不再重新生成排序。
+  /// 只修改 _selectedKeys
+  /// 不修改 _sortedItems
+  ///
+  /// 因此点击之后项目位置完全不会改变。
   /// ------------------------------------------------------------
   List<_PlaylistSelectionItem> _sortedItems = const [];
-
-  /// 避免重复自动滚动。
-  bool _initialAutoScrollDone = false;
 
   @override
   void initState() {
@@ -324,15 +318,16 @@ class _PlaylistSelectionSheetState extends State<_PlaylistSelectionSheet> {
     }
 
     // ============================================================
-    // 第一次打开时排序
+    // 第一次打开时确定列表顺序
     //
     // 已选择：
-    //   放前面
+    //   放在前面
     //
     // 未选择：
-    //   放后面
+    //   放在后面
     //
-    // 这个顺序只在这里生成一次。
+    // 注意：
+    // 这里只执行一次。
     // ============================================================
 
     final allItems = <_PlaylistSelectionItem>[
@@ -369,63 +364,6 @@ class _PlaylistSelectionSheetState extends State<_PlaylistSelectionSheet> {
 
       _loading = false;
     });
-
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _scrollToFirstUnselected();
-    });
-  }
-
-  // ============================================================
-  // 自动定位
-  // ============================================================
-
-  void _scrollToFirstUnselected() {
-    if (!mounted) {
-      return;
-    }
-
-    if (_initialAutoScrollDone) {
-      return;
-    }
-
-    if (_loading) {
-      return;
-    }
-
-    // ------------------------------------------------------------
-    // 注意：
-    //
-    // 这里使用的是“打开弹窗时确定好的列表顺序”。
-    //
-    // 不根据当前 _selectedKeys 重新排序。
-    // ------------------------------------------------------------
-
-    final firstUnselectedIndex = _sortedItems.indexWhere(
-      (item) => !item.isSelected,
-    );
-
-    if (firstUnselectedIndex == -1) {
-      _initialAutoScrollDone = true;
-      return;
-    }
-
-    if (!_itemScrollController.isAttached) {
-      Future.delayed(
-        const Duration(milliseconds: 100),
-        _scrollToFirstUnselected,
-      );
-
-      return;
-    }
-
-    _initialAutoScrollDone = true;
-
-    _itemScrollController.scrollTo(
-      index: firstUnselectedIndex,
-      duration: const Duration(milliseconds: 350),
-      curve: Curves.easeOutCubic,
-      alignment: 0.05,
-    );
   }
 
   // ============================================================
@@ -484,7 +422,7 @@ class _PlaylistSelectionSheetState extends State<_PlaylistSelectionSheet> {
       //
       // _sortedItems 完全不变。
       //
-      // 所以当前歌单的位置不会发生任何变化。
+      // 所以当前歌单的位置完全不变。
       // ----------------------------------------------------------
 
       setState(() {
@@ -567,27 +505,11 @@ class _PlaylistSelectionSheetState extends State<_PlaylistSelectionSheet> {
           ),
           clipBehavior: Clip.antiAlias,
           child: ScrollablePositionedList.separated(
-            itemScrollController: _itemScrollController,
-
             /// 内容不足最大高度时，按照实际内容收缩。
             shrinkWrap: true,
 
             padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 8.h),
 
-            /// --------------------------------------------------
-            /// 关键：
-            ///
-            /// 永远使用第一次加载完成后的 _sortedItems。
-            ///
-            /// 点击 Checkbox 后：
-            /// _selectedKeys 改变
-            /// ↓
-            /// build()
-            /// ↓
-            /// _sortedItems 不变
-            /// ↓
-            /// 所以列表位置不变。
-            /// --------------------------------------------------
             itemCount: _sortedItems.length,
 
             separatorBuilder: (_, __) {
@@ -622,7 +544,15 @@ class _PlaylistSelectionSheetState extends State<_PlaylistSelectionSheet> {
 
     return Container(
       decoration: BoxDecoration(
-        // 选中项使用很浅的单色背景。
+        // --------------------------------------------------------
+        // 选中：
+        //   很浅的背景
+        //
+        // 未选中：
+        //   透明
+        //
+        // 背景不会影响列表排序和位置。
+        // --------------------------------------------------------
         color: isSelected ? const Color(0xFFF5F7FC) : Colors.transparent,
       ),
       child: ActionSheetItemRow(
@@ -652,6 +582,7 @@ class _PlaylistSelectionSheetState extends State<_PlaylistSelectionSheet> {
           wasInitiallySelected: wasInitiallySelected,
           onChanged: (_) {
             // Checkbox 是唯一操作入口。
+
             if (item.isFavorite) {
               unawaited(_toggleFavorite());
             } else {
@@ -787,13 +718,11 @@ class _PlaylistSelectionItem {
   final String? subtitle;
 
   /// --------------------------------------------------------------
-  /// 注意：
+  /// 只代表“打开弹窗时是否选中”。
   ///
-  /// 这个字段现在只代表“打开弹窗时是否选中”。
+  /// 只用于第一次排序和初始滚动位置。
   ///
-  /// 它只参与第一次排序。
-  ///
-  /// 当前状态不能使用它判断，
+  /// 当前 Checkbox 状态不能使用它判断。
   /// 当前状态统一从 _selectedKeys 获取。
   /// --------------------------------------------------------------
   final bool isSelected;
@@ -815,10 +744,15 @@ class _PlaylistSelectionItem {
     required PlaylistModel playlist,
     required bool isSelected,
   }) {
+    final countText = '${playlist.songCount} 首歌曲';
+    final description = playlist.description?.trim();
+    final hasDescription = description != null && description.isNotEmpty;
+
     return _PlaylistSelectionItem(
       id: playlist.id,
       title: playlist.name,
-      subtitle: '${playlist.songCount} 首歌曲',
+      // 如果有歌单描述，拼接在“X 首歌曲”后面
+      subtitle: hasDescription ? '$countText · $description' : countText,
       isSelected: isSelected,
       isFavorite: false,
       playlist: playlist,

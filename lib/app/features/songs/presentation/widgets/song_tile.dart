@@ -6,6 +6,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../data/models/song_model.dart';
 import 'song_tile_style.dart';
 
+///每项歌曲列表
 class SongTile extends StatelessWidget {
   final SongModel song;
   final int? index;

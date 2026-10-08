@@ -14,6 +14,7 @@ import '../widgets/song_action_sheet.dart';
 import '../widgets/song_tile.dart';
 import '../widgets/song_tile_style.dart';
 
+///歌曲列表页
 class SongListScreen extends ConsumerStatefulWidget {
   /// 顶部 Card 标题（如："全部歌曲" 或 "流行精选辑 Vol.1"）
   final String title;
