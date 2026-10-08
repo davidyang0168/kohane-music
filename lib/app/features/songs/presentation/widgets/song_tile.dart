@@ -14,6 +14,7 @@ class SongTile extends StatelessWidget {
   final VoidCallback? onTap;
   final VoidCallback? onMoreTap;
   final IconData? moreIcon;
+  final bool isShowMoreIcon;
   final SongTileTheme theme;
   final SongTileColors? colors;
 
@@ -26,6 +27,7 @@ class SongTile extends StatelessWidget {
     this.onTap,
     this.onMoreTap,
     this.moreIcon,
+    this.isShowMoreIcon = true,
     this.theme = SongTileTheme.black,
     this.colors,
   });
@@ -34,6 +36,7 @@ class SongTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final resolvedColors = colors ?? SongTileColors.fromTheme(theme, song);
     final hasPlaybackState = isPlaying || isPaused;
+    final paddingRight = isShowMoreIcon ? 16.w : 0.w;
 
     return Material(
       color: Colors.transparent,
@@ -47,10 +50,10 @@ class SongTile extends StatelessWidget {
                 ? resolvedColors.activeBackground
                 : Colors.transparent,
           ),
-          // padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 16.w),
+
           padding: EdgeInsets.only(
             left: 6.w,
-            right: 15.w,
+            right: paddingRight,
             top: 16.w,
             bottom: 16.w,
           ),
@@ -147,24 +150,25 @@ class SongTile extends StatelessWidget {
                 ),
               ),
 
-              SizedBox(width: 8.w),
+              if (isShowMoreIcon) SizedBox(width: 8.w),
 
               // 4. 更多按钮
-              Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(20.r),
-                  onTap: onMoreTap,
-                  child: Padding(
-                    padding: EdgeInsets.all(6.w),
-                    child: Icon(
-                      moreIcon ?? Icons.more_vert_rounded,
-                      color: resolvedColors.moreIcon,
-                      size: 20.sp,
+              if (isShowMoreIcon)
+                Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(20.r),
+                    onTap: onMoreTap,
+                    child: Padding(
+                      padding: EdgeInsets.all(6.w),
+                      child: Icon(
+                        moreIcon ?? Icons.more_vert_rounded,
+                        color: resolvedColors.moreIcon,
+                        size: 20.sp,
+                      ),
                     ),
                   ),
                 ),
-              ),
             ],
           ),
         ),

@@ -43,13 +43,9 @@ class SongListScreen extends ConsumerStatefulWidget {
   final VoidCallback? onSortPressed;
 
   /// 歌单页面移除歌曲的回调。
-  ///
-  /// 其他页面不传，因此不会显示长按移除操作。
   final Future<void> Function(SongModel song)? onRemoveSong;
 
   /// 歌单页面添加歌曲。
-  ///
-  /// 其他页面不传，因此不会显示添加按钮。
   final VoidCallback? onAddSongPressed;
 
   const SongListScreen({
@@ -74,21 +70,10 @@ class SongListScreen extends ConsumerStatefulWidget {
 class _SongListScreenState extends ConsumerState<SongListScreen> {
   late final ScrollController _scrollController;
 
-  /// 没有封面时使用的随机渐变。
-  ///
-  /// key = playlist/source 对应的唯一 ID
-  /// value = 渐变颜色索引
-  ///
-  /// 这样可以保证：
-  /// 1. 同一个页面重新 build 时颜色不会变化。
-  /// 2. 不同来源尽量使用不同的渐变。
   final Map<String, int> _fallbackGradientIndexes = {};
-
   final Set<int> _usedFallbackGradientIndexes = {};
-
   final Random _random = Random();
 
-  /// 无封面时的备用渐变。
   static const List<List<Color>> _fallbackGradients = [
     [Color(0xFFA29BFE), Color(0xFF6C5CE7)],
     [Color(0xFFFF9A9E), Color(0xFFFAD0C4)],
@@ -107,14 +92,12 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
   @override
   void initState() {
     super.initState();
-
     _scrollController = ScrollController();
   }
 
   @override
   void dispose() {
     _scrollController.dispose();
-
     super.dispose();
   }
 
@@ -147,7 +130,7 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
           cacheExtent: 300,
           slivers: [
             // =========================================================
-            // 1. 沉浸式 SliverAppBar Header
+            // 1. 沉浸式 SliverAppBar Header (使用 .w 控制高度，透明渐变卡片)
             // =========================================================
             _buildSliverAppBar(),
 
@@ -156,7 +139,7 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
             // =========================================================
             SliverToBoxAdapter(
               child: Padding(
-                padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 8.h),
+                padding: EdgeInsets.fromLTRB(16.w, 12.w, 16.w, 8.w),
                 child: _buildOperationHeader(),
               ),
             ),
@@ -167,7 +150,7 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
             if (widget.songList.isEmpty)
               SliverToBoxAdapter(
                 child: Container(
-                  padding: EdgeInsets.symmetric(vertical: 60.h),
+                  padding: EdgeInsets.symmetric(vertical: 60.w),
                   alignment: Alignment.center,
                   child: Text(
                     '暂无歌曲',
@@ -215,7 +198,7 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
                               ),
                               if (!isLast)
                                 Divider(
-                                  height: 1.h,
+                                  height: 1.w,
                                   thickness: 0.5,
                                   indent: 12.w,
                                   endIndent: 12.w,
@@ -233,113 +216,74 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
             // =========================================================
             // 4. 底部播放器留白
             // =========================================================
-            SliverToBoxAdapter(child: SizedBox(height: 100.h)),
+            SliverToBoxAdapter(child: SizedBox(height: 100.w)),
           ],
         ),
       ),
     );
   }
 
-  /// 获取列表中第一首有封面的歌曲。
-  ///
-  /// 不是简单取 [songList.first]，
-  /// 因为第一首歌曲可能没有封面，而后面的歌曲有封面。
   SongModel? get _firstSongWithCover {
     for (final song in widget.songList) {
       final path = song.coverThumbnailPath;
-
       if (path != null && path.isNotEmpty) {
         return song;
       }
     }
-
     return null;
   }
 
-  /// 顶部 Header 使用的歌曲。
-  ///
-  /// 如果存在有封面的歌曲，就使用第一首有封面的歌曲。
-  SongModel? get _headerSong {
-    return _firstSongWithCover;
-  }
+  SongModel? get _headerSong => _firstSongWithCover;
 
-  /// 当前顶部卡片使用的渐变颜色。
   List<Color> get _headerGradientColors {
     final song = _headerSong;
-
-    // 有封面歌曲：
-    // 直接使用 SongPalette。
     if (song != null) {
       final palette = song.palette;
-
       return [
-        palette.mesh1,
         palette.primary,
-        palette.mesh4,
-        palette.mesh3,
+        palette.mesh1,
         palette.secondary,
-        palette.mesh5,
-        palette.background,
-        palette.mesh2,
+        palette.mesh3,
+        palette.mesh4,
       ];
     }
-
-    // 没有任何歌曲封面：
-    // 使用随机不重复颜色。
     return _fallbackGradientForCurrentSource;
   }
 
-  /// 获取当前页面无封面时的随机渐变。
   List<Color> get _fallbackGradientForCurrentSource {
     final key = widget.sourceId ?? '${widget.sourceType.name}_${widget.title}';
-
     final index = _fallbackGradientIndexes[key];
 
     if (index != null) {
       return _fallbackGradients[index];
     }
 
-    // 理论上 _prepareFallbackGradients()
-    // 已经提前分配。
-    // 这里再做一次保护。
     final newIndex = _takeUnusedFallbackGradientIndex();
-
     _fallbackGradientIndexes[key] = newIndex;
     _usedFallbackGradientIndexes.add(newIndex);
 
     return _fallbackGradients[newIndex];
   }
 
-  /// 给当前没有封面的来源提前分配随机渐变。
   void _prepareFallbackGradients() {
     final key = widget.sourceId ?? '${widget.sourceType.name}_${widget.title}';
-
-    // 如果已经有颜色，不重新随机。
-    if (_fallbackGradientIndexes.containsKey(key)) {
-      return;
-    }
+    if (_fallbackGradientIndexes.containsKey(key)) return;
 
     final index = _takeUnusedFallbackGradientIndex();
-
     _fallbackGradientIndexes[key] = index;
     _usedFallbackGradientIndexes.add(index);
   }
 
-  /// 从没有使用过的渐变中随机选择一个。
   int _takeUnusedFallbackGradientIndex() {
     final availableIndexes = <int>[];
-
     for (int i = 0; i < _fallbackGradients.length; i++) {
       if (!_usedFallbackGradientIndexes.contains(i)) {
         availableIndexes.add(i);
       }
     }
 
-    // 如果真的超过备用渐变数量，
-    // 清空已使用记录重新随机。
     if (availableIndexes.isEmpty) {
       _usedFallbackGradientIndexes.clear();
-
       for (int i = 0; i < _fallbackGradients.length; i++) {
         availableIndexes.add(i);
       }
@@ -348,105 +292,207 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
     return availableIndexes[_random.nextInt(availableIndexes.length)];
   }
 
-  /// 构建顶部沉浸式卡片。
+  /// 🌟 重构美化后的顶部 Card SliverAppBar（高150.w、渐变、透光边框、美化返回键）
   Widget _buildSliverAppBar() {
     final headerSong = _headerSong;
     final gradientColors = _headerGradientColors;
+    final primaryColor = gradientColors.first;
+    final secondaryColor = gradientColors.length > 2
+        ? gradientColors[2]
+        : gradientColors.last;
 
     return SliverAppBar(
-      expandedHeight: 180.h,
+      expandedHeight: 150.w,
       pinned: false,
       elevation: 0,
       backgroundColor: const Color(0xFFF7F9FC),
       automaticallyImplyLeading: false,
-      leading: widget.showBackButton
-          ? IconButton(
-              icon: Icon(
-                Icons.arrow_back_ios_new_rounded,
-                color: Colors.white,
-                size: 20.sp,
-              ),
-              onPressed: () {
-                Navigator.maybePop(context);
-              },
-            )
-          : null,
       flexibleSpace: FlexibleSpaceBar(
         background: SafeArea(
           bottom: false,
           child: Padding(
-            padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 4.h),
+            padding: EdgeInsets.fromLTRB(16.w, 8.w, 16.w, 4.w),
             child: Container(
-              padding: EdgeInsets.all(20.w),
+              clipBehavior: Clip.antiAlias,
               decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(22.r),
+                // 渐变底色 + 整体透明度调和
                 gradient: LinearGradient(
-                  colors: gradientColors
-                      .map((color) => color.withValues(alpha: 0.3))
-                      .toList(),
+                  colors: [
+                    primaryColor.withOpacity(0.78),
+                    secondaryColor.withOpacity(0.68),
+                  ],
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
-                  stops: _buildGradientStops(gradientColors.length),
                 ),
-                borderRadius: BorderRadius.circular(20.r),
+                // 边缘浅色高光边框 (Glassmorphism Light Border)
+                border: Border.all(
+                  color: Colors.white.withOpacity(0.35),
+                  width: 1.2,
+                ),
+                // 弥散悬浮阴影
                 boxShadow: [
                   BoxShadow(
-                    color: gradientColors.first.withOpacity(0.3),
-                    blurRadius: 12.r,
-                    offset: Offset(0, 4.h),
+                    color: primaryColor.withOpacity(0.18),
+                    blurRadius: 18.r,
+                    spreadRadius: -2.r,
+                    offset: Offset(0, 8.w),
                   ),
                 ],
               ),
-              child: Row(
+              child: Stack(
                 children: [
-                  _buildHeaderArtwork(headerSong),
-                  SizedBox(width: 16.w),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.center,
+                  // 1. 背景微光装饰球 (增加层次深度)
+                  Positioned(
+                    right: -20.w,
+                    top: -20.w,
+                    child: Container(
+                      width: 120.w,
+                      height: 120.w,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: Colors.white.withOpacity(0.12),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: -30.w,
+                    bottom: -30.w,
+                    child: Container(
+                      width: 100.w,
+                      height: 100.w,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: Colors.black.withOpacity(0.06),
+                      ),
+                    ),
+                  ),
+
+                  // 2. 主内容区域
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(14.w, 12.w, 14.w, 12.w),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
-                        Text(
-                          widget.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 18.sp,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        SizedBox(height: 6.h),
-                        Text(
-                          widget.description,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: Colors.white70,
-                            fontSize: 12.sp,
-                          ),
-                        ),
-                        SizedBox(height: 10.h),
-                        Container(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: 10.w,
-                            vertical: 4.h,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withOpacity(0.2),
-                            borderRadius: BorderRadius.circular(12.r),
-                          ),
-                          child: Text(
-                            '${widget.songList.length} 首歌曲',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 11.sp,
-                              fontWeight: FontWeight.w500,
-                            ),
+                        _buildHeaderArtwork(headerSong),
+                        SizedBox(width: 14.w),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              // 给返回按钮留出视觉对齐空隙（若显示返回按键）
+                              if (widget.showBackButton) SizedBox(height: 12.w),
+
+                              // 歌单标题
+                              Text(
+                                widget.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 18.sp,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.3,
+                                  shadows: [
+                                    Shadow(
+                                      color: Colors.black.withOpacity(0.2),
+                                      offset: const Offset(0, 1.5),
+                                      blurRadius: 3,
+                                    ),
+                                  ],
+                                ),
+                              ),
+
+                              // 副标题/描述
+                              if (widget.description.isNotEmpty) ...[
+                                SizedBox(height: 3.w),
+                                Text(
+                                  widget.description,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: Colors.white.withOpacity(0.85),
+                                    fontSize: 11.sp,
+                                    height: 1.2,
+                                    fontWeight: FontWeight.w400,
+                                  ),
+                                ),
+                              ],
+
+                              SizedBox(height: 8.w),
+
+                              // 歌曲数量 Glassmorphism 胶囊 Badge
+                              Container(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: 8.w,
+                                  vertical: 3.w,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withOpacity(0.20),
+                                  borderRadius: BorderRadius.circular(20.r),
+                                  border: Border.all(
+                                    color: Colors.white.withOpacity(0.35),
+                                    width: 0.8,
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.music_note_rounded,
+                                      size: 11.sp,
+                                      color: Colors.white,
+                                    ),
+                                    SizedBox(width: 3.w),
+                                    Text(
+                                      '${widget.songList.length} 首歌曲',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 10.sp,
+                                        fontWeight: FontWeight.w600,
+                                        letterSpacing: 0.2,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
                     ),
                   ),
+
+                  // 3. 美化后的返回按钮 (左上角精细圆角/微透胶囊布局)
+                  if (widget.showBackButton)
+                    Positioned(
+                      top: 8.w,
+                      left: 8.w,
+                      child: Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(16.r),
+                          onTap: () => Navigator.maybePop(context),
+                          child: Container(
+                            padding: EdgeInsets.all(6.w),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withOpacity(0.18),
+                              borderRadius: BorderRadius.circular(14.r),
+                              border: Border.all(
+                                color: Colors.white.withOpacity(0.25),
+                                width: 0.8,
+                              ),
+                            ),
+                            child: Icon(
+                              Icons.arrow_back_ios_new_rounded,
+                              color: Colors.white,
+                              size: 14.sp,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -456,21 +502,21 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
     );
   }
 
-  /// 顶部卡片左侧封面。
+  /// 封面部件（高/宽统一采用 .w 尺寸控制）
   Widget _buildHeaderArtwork(SongModel? song) {
     final coverPath = song?.coverThumbnailPath;
 
     return Container(
-      width: 80.w,
-      height: 80.w,
+      width: 78.w,
+      height: 78.w,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(16.r),
-        color: Colors.white.withOpacity(0.2),
+        border: Border.all(color: Colors.white.withOpacity(0.4), width: 1.0),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.12),
-            blurRadius: 8.r,
-            offset: Offset(0, 3.h),
+            color: Colors.black.withOpacity(0.18),
+            blurRadius: 10.r,
+            offset: Offset(0, 4.w),
           ),
         ],
       ),
@@ -488,23 +534,24 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
   }
 
   Widget _buildFallbackHeaderIcon() {
-    return Center(
-      child: Icon(widget.headerIcon, size: 40.sp, color: Colors.white),
+    return Container(
+      color: Colors.white.withOpacity(0.15),
+      child: Center(
+        child: Container(
+          padding: EdgeInsets.all(10.w),
+          decoration: BoxDecoration(
+            color: Colors.white.withOpacity(0.22),
+            shape: BoxShape.circle,
+          ),
+          child: Icon(widget.headerIcon, size: 28.sp, color: Colors.white),
+        ),
+      ),
     );
-  }
-
-  /// 根据颜色数量生成均匀的 Gradient stops。
-  List<double> _buildGradientStops(int count) {
-    if (count <= 1) {
-      return [0.0];
-    }
-
-    return List<double>.generate(count, (index) => index / (count - 1));
   }
 
   Widget _buildOperationHeader() {
     return Container(
-      padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 12.h),
+      padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 10.w),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(18.r),
@@ -561,30 +608,20 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
     );
   }
 
-  /// 点击歌曲。
-  ///
-  /// 原有播放逻辑保持不变。
   void _songTileOnTap({required int index}) async {
     final controller = ref.read(playerControllerProvider.notifier);
-
     final playerState = ref.read(playerControllerProvider);
-
     final clickedSong = widget.songList[index];
 
-    // 点击当前正在播放/暂停的歌曲：
-    // 只切换播放状态，不重新开始播放。
     if (playerState?.currentSongId == clickedSong.id) {
       if (playerState!.isPlaying) {
         await controller.pause();
       } else {
         await controller.resume();
       }
-
       return;
     }
 
-    // 使用传入的 sourceType、sourceId、sourceName
-    // 动态构建 PlaybackSource。
     await controller.play(
       PlayRequest(
         source: PlaybackSource(
@@ -599,7 +636,6 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
   }
 }
 
-/// SongTile 与播放器状态之间的适配层。
 class _SongTileAdapter extends ConsumerWidget {
   final int index;
   final SongModel song;
@@ -626,7 +662,6 @@ class _SongTileAdapter extends ConsumerWidget {
     );
 
     final isPlaying = isCurrentSong && isPlayingState;
-
     final isPaused = isCurrentSong && !isPlayingState;
 
     return GestureDetector(
@@ -638,11 +673,6 @@ class _SongTileAdapter extends ConsumerWidget {
         isPaused: isPaused,
         theme: SongTileTheme.colorful,
         onTap: onTap,
-
-        // ===========================================================
-        // 新增：
-        // 点击右侧三个点打开歌曲操作菜单。
-        // ===========================================================
         onMoreTap: () {
           SongActionSheet.show(
             context: context,
