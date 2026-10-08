@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
 import '../../core/widget/kohane_action_sheet_item.dart';
 import '../player/models/playback_source.dart';
@@ -53,7 +54,7 @@ class PlaylistDetailPage extends ConsumerWidget {
             body: Center(child: CircularProgressIndicator()),
           ),
           error: (error, stack) => Scaffold(
-            backgroundColor: Color(0xFFF7F9FC),
+            backgroundColor: const Color(0xFFF7F9FC),
             body: Center(
               child: Text(
                 '歌曲加载失败：$error',
@@ -293,23 +294,68 @@ class _AddSongsSheetContent extends StatefulWidget {
 }
 
 class _AddSongsSheetContentState extends State<_AddSongsSheetContent> {
+  /// 当前实时选中状态。
+  ///
+  /// 点击 Checkbox 后只修改这个 Set，
+  /// 不负责列表排序。
   late final Set<String> _selectedIds;
 
-  final ScrollController _scrollController = ScrollController();
+  /// ------------------------------------------------------------
+  /// 关键：
+  ///
+  /// 列表顺序单独保存。
+  ///
+  /// 打开弹窗时：
+  ///   已选歌曲 → 未选歌曲
+  ///
+  /// 后续点击 Checkbox：
+  ///   只修改 _selectedIds
+  ///   不修改 _sortedSongs
+  ///
+  /// 因此歌曲位置始终不变。
+  /// ------------------------------------------------------------
+  late final List<SongModel> _sortedSongs;
+
+  /// ItemScrollController：
+  ///
+  /// 不需要知道 SongTile 的高度，
+  /// 可以直接按照 item index 滚动。
+  final ItemScrollController _itemScrollController = ItemScrollController();
+
+  /// 防止打开弹窗时重复执行自动定位。
+  bool _initialAutoScrollDone = false;
 
   bool _saving = false;
-
-  /// 是否已经执行过首次自动滚动。
-  bool _initialAutoScrollDone = false;
 
   @override
   void initState() {
     super.initState();
 
-    // 初始状态就是当前歌单已经存在的歌曲。
+    // ============================================================
+    // 初始选择状态
+    // ============================================================
+
     _selectedIds = <String>{...widget.existingIds};
 
-    // 等 ListView 完成第一次布局以后再自动滚动。
+    // ============================================================
+    // 打开弹窗时只排序一次
+    //
+    // 已选歌曲：
+    //   放在前面
+    //
+    // 未选歌曲：
+    //   放在后面
+    //
+    // 注意：
+    // 后面点击 Checkbox 后，这个列表不会重新生成。
+    // ============================================================
+
+    _sortedSongs = <SongModel>[
+      ...widget.allSongs.where((song) => _selectedIds.contains(song.id)),
+      ...widget.allSongs.where((song) => !_selectedIds.contains(song.id)),
+    ];
+
+    // 等列表完成第一帧布局后进行自动定位。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _scrollToFirstUnselected();
     });
@@ -317,12 +363,11 @@ class _AddSongsSheetContentState extends State<_AddSongsSheetContent> {
 
   @override
   void dispose() {
-    _scrollController.dispose();
     super.dispose();
   }
 
   // ============================================================
-  // 自动滚动到第一个未选中的歌曲
+  // 自动滚动到打开时第一个未选中的歌曲
   // ============================================================
 
   void _scrollToFirstUnselected() {
@@ -330,100 +375,52 @@ class _AddSongsSheetContentState extends State<_AddSongsSheetContent> {
       return;
     }
 
-    // 只在打开 Sheet 时执行一次。
     if (_initialAutoScrollDone) {
+      return;
+    }
+
+    // ------------------------------------------------------------
+    // 这里使用的是打开弹窗时已经确定好的 _sortedSongs。
+    //
+    // 不根据当前 _selectedIds 重新排序。
+    // ------------------------------------------------------------
+
+    final firstUnselectedIndex = _sortedSongs.indexWhere(
+      (song) => !_selectedIds.contains(song.id),
+    );
+
+    // 全部歌曲都已经选中。
+    if (firstUnselectedIndex == -1) {
+      _initialAutoScrollDone = true;
+      return;
+    }
+
+    // ------------------------------------------------------------
+    // 如果 Controller 还没有绑定到列表，
+    // 说明 ScrollablePositionedList 还没有完成挂载。
+    // ------------------------------------------------------------
+
+    if (!_itemScrollController.isAttached) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _scrollToFirstUnselected();
+      });
+
       return;
     }
 
     _initialAutoScrollDone = true;
 
-    if (!_scrollController.hasClients) {
-      return;
-    }
-
     // ------------------------------------------------------------
-    // 先按照当前页面的排序规则生成列表。
+    // 直接按照 index 滚动。
     //
-    // 已选：
-    // A
-    // B
-    // C
-    //
-    // 未选：
-    // D
-    // E
-    // F
-    //
-    // 我们需要定位 D。
+    // 不关心 SongTile 的实际高度。
     // ------------------------------------------------------------
-    final sortedSongs = <SongModel>[
-      ...widget.allSongs.where((song) => _selectedIds.contains(song.id)),
-      ...widget.allSongs.where((song) => !_selectedIds.contains(song.id)),
-    ];
 
-    if (sortedSongs.isEmpty) {
-      return;
-    }
-
-    // 找到第一个未选中的歌曲。
-    final firstUnselectedIndex = sortedSongs.indexWhere(
-      (song) => !_selectedIds.contains(song.id),
-    );
-
-    // 全部已经选中。
-    if (firstUnselectedIndex == -1) {
-      return;
-    }
-
-    // ------------------------------------------------------------
-    // SongTile 的高度计算
-    //
-    // SongTile 内部：
-    //
-    //   cover:       40.w
-    //   top padding: 16.w
-    //   bottom:      16.w
-    //
-    // 所以主要高度：
-    //
-    //   40.w + 16.w + 16.w = 72.w
-    //
-    // 外层还有：
-    //
-    //   Padding vertical: 2.h * 2 = 4.h
-    //
-    // 因此一个列表 item 大约：
-    //
-    //   72.w + 4.h
-    //
-    // ListView.separated 每两个 item 之间：
-    //
-    //   Divider height = 1
-    //
-    // 因此每个 item 的滚动步长：
-    //
-    //   72.w + 4.h + 1
-    // ------------------------------------------------------------
-    final itemHeight = 72.w + 4.h;
-    final separatorHeight = 1.0;
-
-    // ListView 顶部 padding。
-    final topPadding = 8.h;
-
-    // 计算目标歌曲在 ScrollView 中的位置。
-    final targetOffset =
-        topPadding + firstUnselectedIndex * (itemHeight + separatorHeight);
-
-    // 不允许超过最大滚动范围。
-    final maxScrollExtent = _scrollController.position.maxScrollExtent;
-
-    final safeOffset = targetOffset.clamp(0.0, maxScrollExtent);
-
-    // 使用动画滚动，让打开弹窗时的定位更加自然。
-    _scrollController.animateTo(
-      safeOffset,
+    _itemScrollController.scrollTo(
+      index: firstUnselectedIndex,
       duration: const Duration(milliseconds: 350),
       curve: Curves.easeOutCubic,
+      alignment: 0.05,
     );
   }
 
@@ -452,6 +449,14 @@ class _AddSongsSheetContentState extends State<_AddSongsSheetContent> {
       if (!mounted) {
         return;
       }
+
+      // ----------------------------------------------------------
+      // 这里只修改选择状态。
+      //
+      // _sortedSongs 完全不变。
+      //
+      // 所以歌曲位置完全不动。
+      // ----------------------------------------------------------
 
       setState(() {
         if (isSelected) {
@@ -489,6 +494,14 @@ class _AddSongsSheetContentState extends State<_AddSongsSheetContent> {
     required bool isSelected,
     required bool isExisting,
   }) {
+    // ------------------------------------------------------------
+    // 原本就在歌单：
+    //   灰色
+    //
+    // 本次新添加：
+    //   蓝色
+    // ------------------------------------------------------------
+
     final selectedColor = isExisting
         ? const Color(0xFFB2BEC3)
         : const Color(0xFF4285F4);
@@ -539,77 +552,79 @@ class _AddSongsSheetContentState extends State<_AddSongsSheetContent> {
           Expanded(
             child: widget.allSongs.isEmpty
                 ? const Center(child: Text('音乐库暂无歌曲'))
-                : Builder(
-                    builder: (context) {
-                      // ============================================================
-                      // 排序规则：
-                      //
-                      // 1. 已选中的歌曲放最上面
-                      // 2. 未选中的歌曲放下面
-                      // 3. 两组内部保持原来的音乐库顺序
-                      // ============================================================
-                      final sortedSongs = <SongModel>[
-                        ...widget.allSongs.where(
-                          (song) => _selectedIds.contains(song.id),
+                : ScrollablePositionedList.separated(
+                    itemScrollController: _itemScrollController,
+
+                    padding: EdgeInsets.symmetric(
+                      horizontal: 8.w,
+                      vertical: 8.h,
+                    ),
+
+                    // ------------------------------------------------
+                    // 使用固定好的 _sortedSongs。
+                    //
+                    // 不在 build 中重新排序。
+                    // ------------------------------------------------
+                    itemCount: _sortedSongs.length,
+
+                    separatorBuilder: (_, __) => Divider(
+                      height: 1,
+                      indent: 72.w,
+                      endIndent: 12.w,
+                      color: Colors.black.withOpacity(0.06),
+                    ),
+
+                    itemBuilder: (context, index) {
+                      final song = _sortedSongs[index];
+
+                      // 打开弹窗时是否已经存在于歌单。
+                      final isExisting = widget.existingIds.contains(song.id);
+
+                      // 当前实时选择状态。
+                      final isSelected = _selectedIds.contains(song.id);
+
+                      return Container(
+                        // ------------------------------------------------
+                        // 选中的歌曲整行使用很浅的单色背景。
+                        //
+                        // 不影响列表顺序。
+                        // ------------------------------------------------
+                        decoration: BoxDecoration(
+                          color: isSelected
+                              ? const Color.fromARGB(255, 235, 238, 252)
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(12.r),
                         ),
-                        ...widget.allSongs.where(
-                          (song) => !_selectedIds.contains(song.id),
-                        ),
-                      ];
-
-                      return ListView.separated(
-                        controller: _scrollController,
-                        padding: EdgeInsets.symmetric(
-                          horizontal: 8.w,
-                          vertical: 8.h,
-                        ),
-                        itemCount: sortedSongs.length,
-                        separatorBuilder: (_, __) => Divider(
-                          height: 1,
-                          indent: 72.w,
-                          endIndent: 12.w,
-                          color: Colors.black.withOpacity(0.06),
-                        ),
-                        itemBuilder: (context, index) {
-                          final song = sortedSongs[index];
-
-                          final isExisting = widget.existingIds.contains(
-                            song.id,
-                          );
-
-                          final isSelected = _selectedIds.contains(song.id);
-
-                          return Padding(
-                            padding: EdgeInsets.symmetric(vertical: 2.h),
-                            child: Row(
-                              children: [
-                                // ------------------------------------------------
-                                // 歌曲信息
-                                //
-                                // 不绑定 onTap。
-                                // 点击歌曲本身不会改变选择状态。
-                                // ------------------------------------------------
-                                Expanded(
-                                  child: SongTile(
-                                    song: song,
-                                    theme: SongTileTheme.colorful,
-                                    isShowMoreIcon: false,
-                                    onTap: null,
-                                  ),
-                                ),
-
-                                // ------------------------------------------------
-                                // 只有 Checkbox 可以操作
-                                // ------------------------------------------------
-                                _buildCheckbox(
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(vertical: 2.h),
+                          child: Row(
+                            children: [
+                              // --------------------------------------------
+                              // 歌曲信息
+                              //
+                              // 不绑定 onTap。
+                              // 点击歌曲本身不会改变选择状态。
+                              // --------------------------------------------
+                              Expanded(
+                                child: SongTile(
                                   song: song,
-                                  isSelected: isSelected,
-                                  isExisting: isExisting,
+                                  theme: SongTileTheme.colorful,
+                                  isShowMoreIcon: false,
+                                  onTap: null,
                                 ),
-                              ],
-                            ),
-                          );
-                        },
+                              ),
+
+                              // --------------------------------------------
+                              // Checkbox 是唯一操作入口。
+                              // --------------------------------------------
+                              _buildCheckbox(
+                                song: song,
+                                isSelected: isSelected,
+                                isExisting: isExisting,
+                              ),
+                            ],
+                          ),
+                        ),
                       );
                     },
                   ),

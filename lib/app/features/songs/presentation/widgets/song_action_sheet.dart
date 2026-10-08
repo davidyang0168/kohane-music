@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
 import '../../../../core/widget/kohane_action_sheet_item.dart';
 import '../../../../core/widget/kohane_toast.dart';
@@ -72,12 +73,7 @@ class SongActionSheet {
           Icons.chevron_right_rounded,
           color: Color(0xFF9AA0A6),
         ),
-
-        // 关键：
-        // 点击「添加到歌单」时不要关闭当前歌曲操作弹窗。
-        // 第二层弹窗关闭后，可以自然返回第一层。
         closeOnTap: false,
-
         onTap: () {
           unawaited(_showPlaylistSelectionSheet(context: context, song: song));
         },
@@ -99,7 +95,7 @@ class SongActionSheet {
           title: '移除',
           isDestructive: true,
           onTap: () {
-            // UI-only：暂不处理音乐库移除。
+            // UI-only：暂不处理歌单移除。
           },
         ),
         ActionSheetItem(
@@ -123,16 +119,11 @@ class SongActionSheet {
     );
   }
 
-  // ============================================================
-  // 收藏
-  // ============================================================
-
   static Future<void> _toggleFavorite({
     required BuildContext context,
     required SongModel song,
   }) async {
     final repository = FavoriteRepository();
-
     final isFavorite = await repository.isFavorite(song.id);
 
     if (isFavorite) {
@@ -159,10 +150,6 @@ class SongActionSheet {
     );
   }
 
-  // ============================================================
-  // 添加到歌单
-  // ============================================================
-
   static Future<void> _showPlaylistSelectionSheet({
     required BuildContext context,
     required SongModel song,
@@ -176,10 +163,6 @@ class SongActionSheet {
       },
     );
   }
-
-  // ============================================================
-  // 歌曲封面
-  // ============================================================
 
   static Widget _buildSongCover(SongModel song) {
     final coverPath = song.coverThumbnailPath ?? song.coverOriginalPath;
@@ -237,9 +220,9 @@ class SongActionSheet {
   }
 }
 
-// ================================================================
-// 歌单选择 Sheet
-// ================================================================
+// ============================================================================
+// 添加到歌单
+// ============================================================================
 
 class _PlaylistSelectionSheet extends StatefulWidget {
   const _PlaylistSelectionSheet({required this.song});
@@ -256,23 +239,44 @@ class _PlaylistSelectionSheetState extends State<_PlaylistSelectionSheet> {
 
   final PlaylistRepository _playlistRepository = PlaylistRepository.instance;
 
+  /// 用于自动定位到第一个未选择项。
+  ///
+  /// 不依赖固定行高。
+  final ItemScrollController _itemScrollController = ItemScrollController();
+
   bool _loading = true;
 
+  /// 保留原有状态。
   bool _favoriteSelected = false;
 
   List<PlaylistModel> _playlists = const [];
 
-  /// 保存每个歌单最初的状态。
+  /// 弹窗打开时，每个项目是否已经存在。
   ///
-  /// true：
-  /// 进入这个页面时歌曲已经存在。
-  ///
-  /// false：
-  /// 进入这个页面时歌曲不存在。
+  /// 用于判断：
+  /// - 原本已存在 → 灰色
+  /// - 本次新增 → 蓝色
   final Map<String, bool> _initiallySelected = {};
 
-  /// 当前选中状态。
+  /// 当前实时选择状态。
+  ///
+  /// 注意：
+  /// 这个 Set 只负责状态，不负责排序。
   final Set<String> _selectedKeys = {};
+
+  /// ------------------------------------------------------------
+  /// 关键：
+  ///
+  /// 列表顺序在数据加载完成时确定一次。
+  ///
+  /// 后续点击 Checkbox：
+  /// 只修改 _selectedKeys，
+  /// 不再重新生成排序。
+  /// ------------------------------------------------------------
+  List<_PlaylistSelectionItem> _sortedItems = const [];
+
+  /// 避免重复自动滚动。
+  bool _initialAutoScrollDone = false;
 
   @override
   void initState() {
@@ -280,10 +284,6 @@ class _PlaylistSelectionSheetState extends State<_PlaylistSelectionSheet> {
 
     unawaited(_loadData());
   }
-
-  // ============================================================
-  // 加载真实歌单数据
-  // ============================================================
 
   Future<void> _loadData() async {
     final favoriteFuture = _favoriteRepository.isFavorite(widget.song.id);
@@ -300,9 +300,9 @@ class _PlaylistSelectionSheetState extends State<_PlaylistSelectionSheet> {
     final selectedKeys = <String>{};
     final initiallySelected = <String, bool>{};
 
-    // ----------------------------------------------------------
+    // ============================================================
     // 我的收藏
-    // ----------------------------------------------------------
+    // ============================================================
 
     initiallySelected['favorite'] = favoriteSelected;
 
@@ -310,14 +310,14 @@ class _PlaylistSelectionSheetState extends State<_PlaylistSelectionSheet> {
       selectedKeys.add('favorite');
     }
 
-    // ----------------------------------------------------------
-    // 自定义歌单
-    // ----------------------------------------------------------
+    // ============================================================
+    // 歌单
+    // ============================================================
 
     for (final playlist in playlists) {
-      final contains = await _playlistRepository
-          .getPlaylistSongIds(playlist.id)
-          .then((songIds) => songIds.contains(widget.song.id));
+      final songIds = await _playlistRepository.getPlaylistSongIds(playlist.id);
+
+      final contains = songIds.contains(widget.song.id);
 
       initiallySelected[playlist.id] = contains;
 
@@ -330,8 +330,38 @@ class _PlaylistSelectionSheetState extends State<_PlaylistSelectionSheet> {
       return;
     }
 
+    // ============================================================
+    // 第一次打开时排序
+    //
+    // 已选择：
+    //   放前面
+    //
+    // 未选择：
+    //   放后面
+    //
+    // 这个顺序只在这里生成一次。
+    // ============================================================
+
+    final allItems = <_PlaylistSelectionItem>[
+      _PlaylistSelectionItem.favorite(
+        isSelected: selectedKeys.contains('favorite'),
+      ),
+      ...playlists.map(
+        (playlist) => _PlaylistSelectionItem.playlist(
+          playlist: playlist,
+          isSelected: selectedKeys.contains(playlist.id),
+        ),
+      ),
+    ];
+
+    final sortedItems = <_PlaylistSelectionItem>[
+      ...allItems.where((item) => item.isSelected),
+      ...allItems.where((item) => !item.isSelected),
+    ];
+
     setState(() {
       _favoriteSelected = favoriteSelected;
+
       _playlists = playlists;
 
       _initiallySelected
@@ -342,12 +372,71 @@ class _PlaylistSelectionSheetState extends State<_PlaylistSelectionSheet> {
         ..clear()
         ..addAll(selectedKeys);
 
+      _sortedItems = sortedItems;
+
       _loading = false;
+    });
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scrollToFirstUnselected();
     });
   }
 
   // ============================================================
-  // 我的收藏
+  // 自动定位
+  // ============================================================
+
+  void _scrollToFirstUnselected() {
+    if (!mounted) {
+      return;
+    }
+
+    if (_initialAutoScrollDone) {
+      return;
+    }
+
+    if (_loading) {
+      return;
+    }
+
+    // ------------------------------------------------------------
+    // 注意：
+    //
+    // 这里使用的是“打开弹窗时确定好的列表顺序”。
+    //
+    // 不根据当前 _selectedKeys 重新排序。
+    // ------------------------------------------------------------
+
+    final firstUnselectedIndex = _sortedItems.indexWhere(
+      (item) => !item.isSelected,
+    );
+
+    if (firstUnselectedIndex == -1) {
+      _initialAutoScrollDone = true;
+      return;
+    }
+
+    if (!_itemScrollController.isAttached) {
+      Future.delayed(
+        const Duration(milliseconds: 100),
+        _scrollToFirstUnselected,
+      );
+
+      return;
+    }
+
+    _initialAutoScrollDone = true;
+
+    _itemScrollController.scrollTo(
+      index: firstUnselectedIndex,
+      duration: const Duration(milliseconds: 350),
+      curve: Curves.easeOutCubic,
+      alignment: 0.05,
+    );
+  }
+
+  // ============================================================
+  // 收藏
   // ============================================================
 
   Future<void> _toggleFavorite() async {
@@ -381,7 +470,7 @@ class _PlaylistSelectionSheetState extends State<_PlaylistSelectionSheet> {
   }
 
   // ============================================================
-  // 自定义歌单
+  // 歌单
   // ============================================================
 
   Future<void> _togglePlaylist(PlaylistModel playlist) async {
@@ -397,6 +486,14 @@ class _PlaylistSelectionSheetState extends State<_PlaylistSelectionSheet> {
         return;
       }
 
+      // ----------------------------------------------------------
+      // 只改变选择状态。
+      //
+      // _sortedItems 完全不变。
+      //
+      // 所以当前歌单的位置不会发生任何变化。
+      // ----------------------------------------------------------
+
       setState(() {
         _selectedKeys.remove(playlist.id);
       });
@@ -410,6 +507,12 @@ class _PlaylistSelectionSheetState extends State<_PlaylistSelectionSheet> {
         return;
       }
 
+      // ----------------------------------------------------------
+      // 只改变选择状态。
+      //
+      // 不重新排序。
+      // ----------------------------------------------------------
+
       setState(() {
         _selectedKeys.add(playlist.id);
       });
@@ -417,7 +520,7 @@ class _PlaylistSelectionSheetState extends State<_PlaylistSelectionSheet> {
   }
 
   // ============================================================
-  // 收藏 Provider 刷新
+  // Provider 刷新
   // ============================================================
 
   void _invalidateFavoriteProviders() {
@@ -433,105 +536,146 @@ class _PlaylistSelectionSheetState extends State<_PlaylistSelectionSheet> {
   }
 
   // ============================================================
-  // 构建
+  // UI
   // ============================================================
 
   @override
   Widget build(BuildContext context) {
-    final items = _buildItems();
+    if (_loading) {
+      return CustomActionSheet(
+        headerLeading: SongActionSheet._buildSongCover(widget.song),
+        title: '添加到歌单',
+        subtitle: SongActionSheet._songTitle(widget.song),
+        content: Container(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: SizedBox(
+            height: MediaQuery.of(context).size.height * 0.30,
+            child: const Center(child: CircularProgressIndicator()),
+          ),
+        ),
+      );
+    }
+
+    final maxHeight = MediaQuery.of(context).size.height * 0.72;
 
     return CustomActionSheet(
       headerLeading: SongActionSheet._buildSongCover(widget.song),
       title: '添加到歌单',
       subtitle: SongActionSheet._songTitle(widget.song),
-      items: items,
-    );
-  }
+      content: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: maxHeight),
+        child: Container(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: ScrollablePositionedList.separated(
+            itemScrollController: _itemScrollController,
 
-  // ============================================================
-  // 菜单项
-  // ============================================================
+            /// 内容不足最大高度时，按照实际内容收缩。
+            shrinkWrap: true,
 
-  List<ActionSheetItem> _buildItems() {
-    if (_loading) {
-      return const [
-        ActionSheetItem(
-          id: 'loading',
-          icon: Icons.hourglass_empty_rounded,
-          title: '正在加载歌单...',
-        ),
-      ];
-    }
+            padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 8.h),
 
-    final items = <ActionSheetItem>[];
+            /// --------------------------------------------------
+            /// 关键：
+            ///
+            /// 永远使用第一次加载完成后的 _sortedItems。
+            ///
+            /// 点击 Checkbox 后：
+            /// _selectedKeys 改变
+            /// ↓
+            /// build()
+            /// ↓
+            /// _sortedItems 不变
+            /// ↓
+            /// 所以列表位置不变。
+            /// --------------------------------------------------
+            itemCount: _sortedItems.length,
 
-    // ----------------------------------------------------------
-    // 我的收藏
-    // ----------------------------------------------------------
+            separatorBuilder: (_, __) {
+              return Divider(
+                height: 1,
+                indent: 56.w,
+                endIndent: 12.w,
+                color: Colors.black.withOpacity(0.06),
+              );
+            },
 
-    final favoriteSelected = _selectedKeys.contains('favorite');
+            itemBuilder: (context, index) {
+              final item = _sortedItems[index];
 
-    items.add(
-      ActionSheetItem(
-        id: 'favorite',
-        icon: favoriteSelected
-            ? Icons.favorite_rounded
-            : Icons.favorite_border_rounded,
-        title: '我的收藏',
-        trailing: _buildCheckbox(
-          isSelected: favoriteSelected,
-          wasInitiallySelected: _initiallySelected['favorite'] ?? false,
-          onChanged: (_) {
-            unawaited(_toggleFavorite());
-          },
-        ),
-
-        // 这里故意不设置 onTap。
-        //
-        // 所以：
-        // 点击「我的收藏」文字
-        // 点击左侧图标
-        // 点击整行其它区域
-        //
-        // 都不会改变状态。
-        onTap: null,
-      ),
-    );
-
-    // ----------------------------------------------------------
-    // 自定义歌单
-    // ----------------------------------------------------------
-
-    for (final playlist in _playlists) {
-      final isSelected = _selectedKeys.contains(playlist.id);
-
-      final wasInitiallySelected = _initiallySelected[playlist.id] ?? false;
-
-      items.add(
-        ActionSheetItem(
-          id: playlist.id,
-          icon: Icons.queue_music_rounded,
-          title: playlist.name,
-          subtitle: '${playlist.songCount} 首歌曲',
-          trailing: _buildCheckbox(
-            isSelected: isSelected,
-            wasInitiallySelected: wasInitiallySelected,
-            onChanged: (_) {
-              unawaited(_togglePlaylist(playlist));
+              return _buildPlaylistItem(item);
             },
           ),
-
-          // 只有 Checkbox 可以操作。
-          onTap: null,
         ),
-      );
-    }
-
-    return items;
+      ),
+    );
   }
 
   // ============================================================
-  // 复选框
+  // 歌单项目
+  // ============================================================
+
+  Widget _buildPlaylistItem(_PlaylistSelectionItem item) {
+    final isSelected = _selectedKeys.contains(item.id);
+
+    /// 打开弹窗时已经存在的项目。
+    final wasInitiallySelected = _initiallySelected[item.id] ?? false;
+
+    return Container(
+      decoration: BoxDecoration(
+        // 选中项使用很浅的单色背景。
+        color: isSelected ? const Color(0xFFF5F7FC) : Colors.transparent,
+      ),
+      child: ActionSheetItemRow(
+        icon: item.isFavorite
+            ? Icons.favorite_rounded
+            : Icons.queue_music_rounded,
+        title: item.title,
+        subtitle: item.subtitle,
+
+        /// 我的收藏：
+        ///   始终红色
+        ///
+        /// 普通歌单：
+        ///   选中 → 蓝色
+        ///   未选中 → 灰色
+        iconColor: item.isFavorite
+            ? const Color(0xFFE53935)
+            : isSelected
+            ? const Color(0xFF4285F4)
+            : const Color(0xFF70757A),
+
+        /// 选中项文字稍微变浅。
+        textColor: isSelected ? const Color(0xFF8A8F94) : Colors.black87,
+
+        trailing: _buildCheckbox(
+          isSelected: isSelected,
+          wasInitiallySelected: wasInitiallySelected,
+          onChanged: (_) {
+            // Checkbox 是唯一操作入口。
+            if (item.isFavorite) {
+              unawaited(_toggleFavorite());
+            } else {
+              final playlist = item.playlist;
+
+              if (playlist != null) {
+                unawaited(_togglePlaylist(playlist));
+              }
+            }
+          },
+        ),
+      ),
+    );
+  }
+
+  // ============================================================
+  // Checkbox
   // ============================================================
 
   Widget _buildCheckbox({
@@ -539,6 +683,11 @@ class _PlaylistSelectionSheetState extends State<_PlaylistSelectionSheet> {
     required bool wasInitiallySelected,
     required ValueChanged<bool?> onChanged,
   }) {
+    /// 打开弹窗时已经存在：
+    /// 灰色
+    ///
+    /// 本次新添加：
+    /// 蓝色
     final selectedColor = wasInitiallySelected
         ? const Color(0xFF9AA0A6)
         : const Color(0xFF4285F4);
@@ -556,6 +705,130 @@ class _PlaylistSelectionSheetState extends State<_PlaylistSelectionSheet> {
       checkColor: Colors.white,
       side: const BorderSide(color: Color(0xFFB0B4BA), width: 1.5),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
+    );
+  }
+}
+
+// ============================================================================
+// ActionSheetItemRow
+// ============================================================================
+
+class ActionSheetItemRow extends StatelessWidget {
+  const ActionSheetItemRow({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.trailing,
+    this.subtitle,
+    this.iconColor,
+    this.textColor,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+  final Widget trailing;
+  final Color? iconColor;
+  final Color? textColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        child: Row(
+          children: [
+            Icon(icon, color: iconColor ?? Colors.black87, size: 22),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: textColor ?? Colors.black87,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  if (subtitle != null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.grey, fontSize: 12),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            trailing,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ============================================================================
+// 歌单选择项目
+// ============================================================================
+
+class _PlaylistSelectionItem {
+  const _PlaylistSelectionItem({
+    required this.id,
+    required this.title,
+    required this.subtitle,
+    required this.isSelected,
+    required this.isFavorite,
+    this.playlist,
+  });
+
+  final String id;
+  final String title;
+  final String? subtitle;
+
+  /// --------------------------------------------------------------
+  /// 注意：
+  ///
+  /// 这个字段现在只代表“打开弹窗时是否选中”。
+  ///
+  /// 它只参与第一次排序。
+  ///
+  /// 当前状态不能使用它判断，
+  /// 当前状态统一从 _selectedKeys 获取。
+  /// --------------------------------------------------------------
+  final bool isSelected;
+
+  final bool isFavorite;
+  final PlaylistModel? playlist;
+
+  factory _PlaylistSelectionItem.favorite({required bool isSelected}) {
+    return _PlaylistSelectionItem(
+      id: 'favorite',
+      title: '我的收藏',
+      subtitle: null,
+      isSelected: isSelected,
+      isFavorite: true,
+    );
+  }
+
+  factory _PlaylistSelectionItem.playlist({
+    required PlaylistModel playlist,
+    required bool isSelected,
+  }) {
+    return _PlaylistSelectionItem(
+      id: playlist.id,
+      title: playlist.name,
+      subtitle: '${playlist.songCount} 首歌曲',
+      isSelected: isSelected,
+      isFavorite: false,
+      playlist: playlist,
     );
   }
 }
