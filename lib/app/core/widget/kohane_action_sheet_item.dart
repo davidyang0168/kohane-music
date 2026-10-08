@@ -14,9 +14,6 @@ class ActionSheetItem {
   /// 点击菜单项后是否关闭当前 ActionSheet。
   ///
   /// 默认 true，保持原来的行为。
-  ///
-  /// 某些需要在当前 ActionSheet 上继续打开下一层页面的业务，
-  /// 可以设置为 false。
   final bool closeOnTap;
 
   final VoidCallback? onTap;
@@ -39,7 +36,19 @@ class CustomActionSheet extends StatelessWidget {
   final Widget? headerLeading;
   final String title;
   final String? subtitle;
+
+  /// 普通 ActionSheet 菜单项。
   final List<ActionSheetItem> items;
+
+  /// 自定义内容。
+  ///
+  /// 用于需要在 CustomActionSheet UI 中放入复杂内容的场景，
+  /// 例如歌曲列表、搜索结果、设置项等。
+  ///
+  /// 如果 content 不为空，则显示 content，
+  /// 不显示 items 列表。
+  final Widget? content;
+
   final bool showCloseButton;
   final VoidCallback? onCloseTap;
   final Color backgroundColor;
@@ -50,7 +59,8 @@ class CustomActionSheet extends StatelessWidget {
     this.headerLeading,
     required this.title,
     this.subtitle,
-    required this.items,
+    this.items = const [],
+    this.content,
     this.showCloseButton = true,
     this.onCloseTap,
     this.backgroundColor = const Color(0xFFF0F0F0),
@@ -62,7 +72,8 @@ class CustomActionSheet extends StatelessWidget {
     Widget? headerLeading,
     required String title,
     String? subtitle,
-    required List<ActionSheetItem> items,
+    List<ActionSheetItem> items = const [],
+    Widget? content,
     bool showCloseButton = true,
   }) {
     return showModalBottomSheet<T>(
@@ -74,6 +85,7 @@ class CustomActionSheet extends StatelessWidget {
         title: title,
         subtitle: subtitle,
         items: items,
+        content: content,
         showCloseButton: showCloseButton,
       ),
     );
@@ -99,92 +111,97 @@ class CustomActionSheet extends StatelessWidget {
         children: [
           _buildHeaderCard(context),
           const SizedBox(height: 12),
-          Container(
-            decoration: BoxDecoration(
-              color: cardBackgroundColor,
-              borderRadius: BorderRadius.circular(20),
+
+          if (content != null)
+            content!
+          else
+            _buildItemsCard(context, destructiveColor),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildItemsCard(BuildContext context, Color destructiveColor) {
+    return Container(
+      decoration: BoxDecoration(
+        color: cardBackgroundColor,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: ListView.separated(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        itemCount: items.length,
+        separatorBuilder: (context, index) => Divider(
+          height: 1,
+          indent: 56,
+          endIndent: 16,
+          color: Colors.grey.withOpacity(0.12),
+        ),
+        itemBuilder: (context, index) {
+          final item = items[index];
+
+          final effectiveIconColor =
+              item.iconColor ??
+              (item.isDestructive ? destructiveColor : Colors.black87);
+
+          final effectiveTextColor =
+              item.textColor ??
+              (item.isDestructive ? destructiveColor : Colors.black87);
+
+          return InkWell(
+            onTap: item.onTap == null
+                ? null
+                : () {
+                    if (item.closeOnTap) {
+                      Navigator.pop(context);
+                    }
+
+                    item.onTap!.call();
+                  },
+            borderRadius: BorderRadius.vertical(
+              top: index == 0 ? const Radius.circular(20) : Radius.zero,
+              bottom: index == items.length - 1
+                  ? const Radius.circular(20)
+                  : Radius.zero,
             ),
-            child: ListView.separated(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              itemCount: items.length,
-              separatorBuilder: (context, index) => Divider(
-                height: 1,
-                indent: 56,
-                endIndent: 16,
-                color: Colors.grey.withOpacity(0.12),
-              ),
-              itemBuilder: (context, index) {
-                final item = items[index];
-
-                final effectiveIconColor =
-                    item.iconColor ??
-                    (item.isDestructive ? destructiveColor : Colors.black87);
-
-                final effectiveTextColor =
-                    item.textColor ??
-                    (item.isDestructive ? destructiveColor : Colors.black87);
-
-                return InkWell(
-                  onTap: item.onTap == null
-                      ? null
-                      : () {
-                          if (item.closeOnTap) {
-                            Navigator.pop(context);
-                          }
-
-                          item.onTap!.call();
-                        },
-                  borderRadius: BorderRadius.vertical(
-                    top: index == 0 ? const Radius.circular(20) : Radius.zero,
-                    bottom: index == items.length - 1
-                        ? const Radius.circular(20)
-                        : Radius.zero,
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 14,
-                    ),
-                    child: Row(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              child: Row(
+                children: [
+                  Icon(item.icon, color: effectiveIconColor, size: 22),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(item.icon, color: effectiveIconColor, size: 22),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                item.title,
-                                style: TextStyle(
-                                  color: effectiveTextColor,
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                              if (item.subtitle != null) ...[
-                                const SizedBox(height: 2),
-                                Text(
-                                  item.subtitle!,
-                                  style: const TextStyle(
-                                    color: Colors.grey,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                              ],
-                            ],
+                        Text(
+                          item.title,
+                          style: TextStyle(
+                            color: effectiveTextColor,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w500,
                           ),
                         ),
-                        if (item.trailing != null) item.trailing!,
+                        if (item.subtitle != null) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            item.subtitle!,
+                            style: const TextStyle(
+                              color: Colors.grey,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
-                );
-              },
+                  if (item.trailing != null) item.trailing!,
+                ],
+              ),
             ),
-          ),
-        ],
+          );
+        },
       ),
     );
   }
