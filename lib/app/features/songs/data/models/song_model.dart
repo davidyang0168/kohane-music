@@ -1,3 +1,4 @@
+
 import 'package:flutter/material.dart';
 
 import '../../../../core/music_file_scanner.dart';
@@ -13,6 +14,8 @@ class SongModel {
     required this.extension,
     required this.size,
     required this.duration,
+    required this.addedAt,
+    required this.sortOrder,
     this.title,
     this.artist,
     this.album,
@@ -26,11 +29,10 @@ class SongModel {
     this.encoder,
     this.coverOriginalPath,
     this.coverThumbnailPath,
+    this.fileCreatedAt,
     this.modifiedTime,
 
     /// 歌曲调色板。
-    ///
-    /// 如果没有传入，则使用默认调色板。
     this.palette = const SongPalette(
       version: 1,
       primary: Color(ColorValue.primary),
@@ -45,7 +47,6 @@ class SongModel {
   });
 
   final String id;
-
   final String path;
   final String fileName;
   final String extension;
@@ -63,27 +64,44 @@ class SongModel {
   final String? disc;
   final String? year;
   final String? encoder;
-  final int? modifiedTime;
 
   /// 原始封面文件路径。
   final String? coverOriginalPath;
 
   /// 低质量封面文件路径。
-  ///
-  /// 用于：
-  /// - 播放器背景
-  /// - 调色
-  /// - MeshGradient
   final String? coverThumbnailPath;
+
+  /// 文件创建时间。
+  ///
+  /// 当前扫描器无法可靠获取 Android 文件创建时间，
+  /// 因此允许为 null。
+  final int? fileCreatedAt;
+
+  /// App 第一次将歌曲加入音乐库的时间。
+  final int addedAt;
+
+  /// 歌曲在音乐库中的排序位置。
+  ///
+  /// 数值越小越靠前。
+  final int sortOrder;
+
+  /// 歌曲文件最后修改时间。
+  final int? modifiedTime;
 
   /// 歌曲颜色主题。
   final SongPalette palette;
 
   /// 从扫描文件 + 音频元数据创建 SongModel。
+  ///
+  /// 新歌曲的 addedAt / sortOrder 由 MusicRepository
+  /// 在扫描入库阶段决定。
   factory SongModel.fromMusicFile({
     required String id,
     required MusicFile file,
     required AudioMetadata metadata,
+    required int addedAt,
+    int sortOrder = 0,
+    int? fileCreatedAt,
     String? coverOriginalPath,
     String? coverThumbnailPath,
     SongPalette? palette,
@@ -108,6 +126,9 @@ class SongModel {
       encoder: metadata.encoder,
       coverOriginalPath: coverOriginalPath,
       coverThumbnailPath: coverThumbnailPath,
+      fileCreatedAt: fileCreatedAt,
+      addedAt: addedAt,
+      sortOrder: sortOrder,
       modifiedTime: metadata.modifiedTime,
       palette: palette ?? SongPalette.fallback(),
     );
@@ -135,9 +156,10 @@ class SongModel {
       'encoder': encoder,
       'cover_original_path': coverOriginalPath,
       'cover_thumbnail_path': coverThumbnailPath,
+      'file_created_at': fileCreatedAt,
+      'added_at': addedAt,
       'modified_time': modifiedTime,
-
-      // 调色板字段。
+      'sort_order': sortOrder,
       ...palette.toMap(),
     };
   }
@@ -164,13 +186,15 @@ class SongModel {
       encoder: map['encoder'] as String?,
       coverOriginalPath: map['cover_original_path'] as String?,
       coverThumbnailPath: map['cover_thumbnail_path'] as String?,
+      fileCreatedAt: map['file_created_at'] as int?,
+      addedAt: (map['added_at'] as int?) ?? 0,
       modifiedTime: map['modified_time'] as int?,
-
-      // 从 SQLite 恢复颜色。
+      sortOrder: (map['sort_order'] as int?) ?? 0,
       palette: SongPalette.fromMap(map),
     );
   }
 }
+
 
 /// SongModel 默认颜色常量。
 ///

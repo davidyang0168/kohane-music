@@ -1,3 +1,4 @@
+
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -33,9 +34,7 @@ class MusicRepository {
        _paletteService = paletteService ?? const PaletteService();
 
   final MusicDatabase _database;
-
   final AudioMetadataReader _metadataReader;
-
   final CoverStorage _coverStorage;
 
   /// 专门负责封面取色。
@@ -46,116 +45,132 @@ class MusicRepository {
   /// 同一个路径永远生成同一个 ID。
   String createSongId(String path) {
     final normalizedPath = path.trim();
-
     return sha256.convert(utf8.encode(normalizedPath)).toString();
   }
 
   /// 根据扫描结果重新建立整个音乐库。
   ///
-  /// 流程：
+  /// 重新扫描时：
   ///
-  /// MusicFile
-  ///   ↓
-  /// 读取元数据
-  ///   ↓
-  /// 保存封面
-  ///   ↓
-  /// 缩略图取色
-  ///   ↓
-  /// SongPalette
-  ///   ↓
-  /// SongModel
-  ///   ↓
-  /// SQLite
+  /// 已存在的歌曲：
+  /// - 保留 addedAt
+  /// - 保留 sortOrder
+  /// - 保留 fileCreatedAt
+  ///
+  /// 新歌曲：
+  /// - addedAt = 当前时间
+  /// - sortOrder = 0
+  /// - fileCreatedAt = null
+  ///
+  /// 注意：
+  /// 当前 Dart FileStat 没有可靠的跨平台文件创建时间，
+  /// 因此不能把 changed 当作 fileCreatedAt。
   Future<void> rebuildMusicLibrary(List<MusicFile> musicFiles) async {
+    // ============================================================
+    // 1. 先读取旧音乐库
+    // ============================================================
+
+    final oldSongs = await _database.getAllSongs();
+
+    final oldSongsById = <String, SongModel>{
+      for (final song in oldSongs) song.id: song,
+    };
+
+    // ============================================================
+    // 2. 根据扫描结果生成新的 SongModel
+    // ============================================================
+
     final songs = <SongModel>[];
 
     for (final file in musicFiles) {
       try {
-        final song = await _buildSong(file);
+        final songId = createSongId(file.path);
+
+        final oldSong = oldSongsById[songId];
+
+        final song = await _buildSong(
+          file,
+          addedAt: oldSong?.addedAt,
+          sortOrder: oldSong?.sortOrder,
+          fileCreatedAt: oldSong?.fileCreatedAt,
+        );
 
         songs.add(song);
       } catch (e) {
-        // 单个文件损坏时，不影响其他歌曲。
-        //
-        // 正式项目这里可以换成 logger。
         print('读取音乐失败: ${file.path}\n$e');
       }
     }
 
+    // ============================================================
+    // 3. 事务内替换整个音乐库
+    // ============================================================
+
     final db = await _database.database;
 
-    // 使用事务。
-    //
-    // 如果写入过程中发生异常：
-    // 整个 songs 表恢复到事务开始前的状态。
     await db.transaction((txn) async {
       await _database.deleteAllSongs(txn);
-
       await _database.insertSongs(txn, songs);
     });
   }
 
   /// MusicFile -> SongModel。
-  Future<SongModel> _buildSong(MusicFile file) async {
-    // ------------------------------------------------------------
-    // 1. 读取音频元数据
-    // ------------------------------------------------------------
-
+  ///
+  /// [addedAt]
+  /// 已存在歌曲传入旧值，新歌曲传 null。
+  ///
+  /// [sortOrder]
+  /// 已存在歌曲传入旧值，新歌曲使用 0。
+  ///
+  /// [fileCreatedAt]
+  /// 已存在歌曲保留旧值。
+  Future<SongModel> _buildSong(
+    MusicFile file, {
+    int? addedAt,
+    int? sortOrder,
+    int? fileCreatedAt,
+  }) async {
     final metadata = await _metadataReader.read(file);
-
-    // ------------------------------------------------------------
-    // 2. 创建歌曲 ID
-    // ------------------------------------------------------------
-
     final songId = createSongId(file.path);
 
-    // ------------------------------------------------------------
-    // 3. 默认调色板
-    // ------------------------------------------------------------
-
     var palette = SongPalette.fallback();
-
     String? originalCoverPath;
-
     String? thumbnailCoverPath;
-
-    // ------------------------------------------------------------
-    // 4. 保存封面 + 生成调色板
-    // ------------------------------------------------------------
 
     final cover = metadata.cover;
 
     if (cover != null && cover.isNotEmpty) {
-      final result = await _saveCover(songId: songId, cover: cover);
+      final result = await _saveCover(
+        songId: songId,
+        cover: cover,
+      );
 
       originalCoverPath = result.originalPath;
-
       thumbnailCoverPath = result.thumbnailPath;
 
-      // ----------------------------------------------------------
-      // 5. 使用 thumbnail 进行取色
-      //
-      // 不再使用原始大尺寸封面。
-      //
-      // _saveCover 已经生成：
-      //
-      // 512px JPEG
-      // ----------------------------------------------------------
-
       if (result.thumbnailBytes != null) {
-        palette = await _paletteService.generate(result.thumbnailBytes!);
+        palette = await _paletteService.generate(
+          result.thumbnailBytes!,
+        );
       }
     }
-
-    // ------------------------------------------------------------
-    // 6. 创建 SongModel
-    // ------------------------------------------------------------
 
     return SongModel.fromMusicFile(
       id: songId,
       file: file,
       metadata: metadata,
+
+      // 已存在歌曲保留原来的 added_at。
+      // 新歌曲使用当前时间。
+      addedAt: addedAt ?? DateTime.now().millisecondsSinceEpoch,
+
+      // 已存在歌曲保留原来的 sort_order。
+      // 新歌曲默认为 0。
+      sortOrder: sortOrder ?? 0,
+
+      // 当前扫描器无法可靠获取文件创建时间。
+      // 已存在歌曲保留旧值，新歌曲为 null。
+      fileCreatedAt: fileCreatedAt,
+
       coverOriginalPath: originalCoverPath,
       coverThumbnailPath: thumbnailCoverPath,
       palette: palette,
@@ -164,25 +179,14 @@ class MusicRepository {
 
   /// 保存封面。
   ///
-  /// 原图：
-  /// 保持原始图片格式。
-  ///
-  /// thumbnail：
-  /// 512px JPEG。
-  ///
-  /// 同时把 thumbnail bytes 返回给调用者，
-  /// 避免保存完成后再次从磁盘读取图片。
+  /// 原图保持原始图片格式。
+  /// thumbnail 最大边 512px，JPEG quality 60。
   Future<CoverStorageResult> _saveCover({
     required String songId,
     required Uint8List cover,
   }) async {
-    // 解码原始封面。
     final image = img.decodeImage(cover);
 
-    // 图片无法解析时：
-    //
-    // 原图仍然保存。
-    // thumbnail 直接使用原图。
     if (image == null) {
       return _coverStorage.save(
         songId: songId,
@@ -191,12 +195,6 @@ class MusicRepository {
       );
     }
 
-    // ------------------------------------------------------------
-    // 缩放成最长边 512px。
-    //
-    // copyResize 会保持比例。
-    // ------------------------------------------------------------
-
     final thumbnailImage = img.copyResize(
       image,
       width: image.width >= image.height ? 512 : null,
@@ -204,20 +202,11 @@ class MusicRepository {
       interpolation: img.Interpolation.average,
     );
 
-    // ------------------------------------------------------------
-    // 编码成 JPEG。
-    //
-    // quality 60：
-    // 足够用于：
-    // - 播放器背景
-    // - 调色
-    // - MeshGradient
-    //
-    // 同时比原始封面小很多。
-    // ------------------------------------------------------------
-
     final thumbnail = Uint8List.fromList(
-      img.encodeJpg(thumbnailImage, quality: 60),
+      img.encodeJpg(
+        thumbnailImage,
+        quality: 60,
+      ),
     );
 
     return _coverStorage.save(
@@ -227,14 +216,12 @@ class MusicRepository {
     );
   }
 
-  /// 从 SQLite 获取音乐列表。
+  /// 获取全部歌曲。
   Future<List<SongModel>> getSongs() {
     return _database.getAllSongs();
   }
 
-  /// 根据歌曲 ID 获取歌曲。
-  ///
-  /// 这是播放器根据 currentSongId 获取完整 SongModel 的入口。
+  /// 根据 ID 获取歌曲。
   Future<SongModel?> getSongById(String id) {
     return _database.getSongById(id);
   }

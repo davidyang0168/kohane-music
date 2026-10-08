@@ -1,3 +1,4 @@
+
 import 'package:sqflite/sqflite.dart';
 
 import '../../../../core/database/app_database.dart';
@@ -41,7 +42,14 @@ class MusicDatabase {
   ///
   /// 使用 batch 可以减少大量歌曲插入时的 SQLite
   /// 调用次数。
-  Future<void> insertSongs(DatabaseExecutor db, List<SongModel> songs) async {
+  Future<void> insertSongs(
+    DatabaseExecutor db,
+    List<SongModel> songs,
+  ) async {
+    if (songs.isEmpty) {
+      return;
+    }
+
     final batch = db.batch();
 
     for (final song in songs) {
@@ -59,7 +67,10 @@ class MusicDatabase {
   Future<List<SongModel>> getAllSongs() async {
     final db = await database;
 
-    final rows = await db.query('songs', orderBy: 'modified_time DESC');
+    final rows = await db.query(
+      'songs',
+      orderBy: 'modified_time DESC',
+    );
 
     return rows.map(SongModel.fromMap).toList();
   }

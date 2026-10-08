@@ -1,6 +1,6 @@
 # 当前用户指令
 
-如果没有不确定的直接可以开始了。
+
 
 ---
 
@@ -16,179 +16,160 @@
 ## 项目信息
 
 
-项目路径:
-/Users/kohane/Projects/kohane
+# 项目路径:
+# /Users/kohane/Projects/kohane
 
 更新时间:
-2026-10-07 23:21:37.510951
+2026-10-08 22:46:45.475945
 
 文件数量:
-2
+3
 
 ## 项目目录结构
 
 ```
 lib/
 │   app/
-│   │   core/
 │   │   features/
-│   │   │   database/
+│   │   │   setting/
 │   │   │   songs/
 │   │   │   │   data/
 │   │   │   │   │   models/
-│   │   │   │   │   │   └── song_palette.dart
-│   │   │   │   └── app_database.dart
+│   │   │   │   │   repositories/
+│   │   │   │   │   │   └── music_repository.dart
+│   │   │   │   │   │   └── song_model.dart
+│   │   │   │   └── scan_file.dart
 ```
 
 ## 文件内容
 
 
-### 文件：lib/app/features/songs/data/models/song_palette.dart
+### 文件：lib/app/features/setting/scan_file.dart
 
 ```dart
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// 一首歌曲对应的颜色主题。
-///
-/// SQLite 中保存的是 Color 的 ARGB32 整数值。
-///
-/// 设计上分成两组：
-///
-/// 1. UI 颜色
-///    - primary
-///    - secondary
-///    - background
-///
-/// 2. MeshGradient 颜色
-///    - mesh1 ~ mesh5
-///
-/// PaletteGenerator 只是生成阶段使用，
-/// App 最终只保存这里定义的语义化颜色。
-class SongPalette {
-  const SongPalette({
-    required this.version,
-    required this.primary,
-    required this.secondary,
-    required this.background,
-    required this.mesh1,
-    required this.mesh2,
-    required this.mesh3,
-    required this.mesh4,
-    required this.mesh5,
-  });
+import '../../core/music_file_scanner.dart';
+import '../permission/full_disk_scan.dart';
+import '../songs/data/repositories/music_repository.dart';
+import '../songs/presentation/providers/song_list_provider.dart';
 
-  /// 调色板算法版本。
-  ///
-  /// 将来修改取色算法时可以递增。
-  final int version;
+class ScanFile {
+  static Future<void> handle(BuildContext context, WidgetRef ref) async {
+    // 显示扫描进度窗口
+    _showProgressDialog(context);
 
-  /// UI 主色。
-  final Color primary;
+    try {
+      // 1. 申请全盘扫描所需权限
+      final hasPermission = await FullDiskScanPermission().handle(context);
 
-  /// UI 辅助色。
-  final Color secondary;
+      if (!hasPermission) {
+        if (context.mounted) {
+          Navigator.of(context, rootNavigator: true).pop();
+        }
+        return;
+      }
 
-  /// 页面背景色。
-  final Color background;
+      // 2. 扫描音乐文件
+      _updateProgress(context, message: '正在扫描本地音乐文件...');
 
-  /// MeshGradient 第 1 个颜色。
-  final Color mesh1;
+      final songLists = await _handleScanMusicFile();
 
-  /// MeshGradient 第 2 个颜色。
-  final Color mesh2;
+      // 3. 保存到 SQLite + 缓存封面
+      _updateProgress(context, message: '正在生成数据库和缓存，请勿关闭...');
 
-  /// MeshGradient 第 3 个颜色。
-  final Color mesh3;
+      await MusicRepository().rebuildMusicLibrary(songLists);
 
-  /// MeshGradient 第 4 个颜色。
-  final Color mesh4;
+      // 4. 通知UI更新信息
+      _updateProgress(context, message: '页面信息更新中...');
 
-  /// MeshGradient 第 5 个颜色。
-  final Color mesh5;
+      ref.invalidate(songsProvider);
 
-  /// 默认调色板。
-  ///
-  /// 用于：
-  /// - 没有封面的歌曲
-  /// - 封面损坏
-  /// - 图片无法解析
-  /// - 取色失败
-  static SongPalette fallback() {
-    const background = Color(0xFF151515);
-    const primary = Color(0xFF9E9E9E);
-    const secondary = Color(0xFF616161);
+      // 扫描完成
+      if (context.mounted) {
+        Navigator.of(context, rootNavigator: true).pop();
 
-    return const SongPalette(
-      version: 1,
-      primary: primary,
-      secondary: secondary,
-      background: background,
-      mesh1: Color(0xFF151515),
-      mesh2: Color(0xFF292929),
-      mesh3: Color(0xFF3A3A3A),
-      mesh4: Color(0xFF202020),
-      mesh5: Color(0xFF101010),
-    );
-  }
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('扫描完成，共找到 ${songLists.length} 首音乐')),
+        );
+      }
+    } catch (e) {
+      // 发生异常
+      if (context.mounted) {
+        Navigator.of(context, rootNavigator: true).pop();
 
-  /// 转换成 SQLite Map。
-  Map<String, Object?> toMap() {
-    return {
-      'palette_version': version,
-      'palette_primary': primary.toARGB32(),
-      'palette_secondary': secondary.toARGB32(),
-      'palette_background': background.toARGB32(),
-      'palette_mesh_1': mesh1.toARGB32(),
-      'palette_mesh_2': mesh2.toARGB32(),
-      'palette_mesh_3': mesh3.toARGB32(),
-      'palette_mesh_4': mesh4.toARGB32(),
-      'palette_mesh_5': mesh5.toARGB32(),
-    };
-  }
-
-  /// 从 SQLite Map 创建 SongPalette。
-  ///
-  /// 如果旧数据库还没有这些字段，使用 fallback。
-  factory SongPalette.fromMap(Map<String, Object?> map) {
-    final version = map['palette_version'];
-
-    final primary = map['palette_primary'];
-    final secondary = map['palette_secondary'];
-    final background = map['palette_background'];
-    final mesh1 = map['palette_mesh_1'];
-    final mesh2 = map['palette_mesh_2'];
-    final mesh3 = map['palette_mesh_3'];
-    final mesh4 = map['palette_mesh_4'];
-    final mesh5 = map['palette_mesh_5'];
-
-    if (version is! int ||
-        primary is! int ||
-        secondary is! int ||
-        background is! int ||
-        mesh1 is! int ||
-        mesh2 is! int ||
-        mesh3 is! int ||
-        mesh4 is! int ||
-        mesh5 is! int) {
-      return SongPalette.fallback();
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('扫描失败：$e')));
+      }
     }
+  }
 
-    return SongPalette(
-      version: version,
-      primary: Color(primary),
-      secondary: Color(secondary),
-      background: Color(background),
-      mesh1: Color(mesh1),
-      mesh2: Color(mesh2),
-      mesh3: Color(mesh3),
-      mesh4: Color(mesh4),
-      mesh5: Color(mesh5),
+  /// 扫描音乐文件。
+  static Future<List<MusicFile>> _handleScanMusicFile() async {
+    final scanner = MusicFileScanner();
+
+    final result = await scanner.scan();
+
+    return result.files;
+  }
+
+  /// 显示扫描进度窗口。
+  static void _showProgressDialog(BuildContext context) {
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) {
+        return const _ScanProgressDialog();
+      },
     );
   }
 
-  /// 所有 MeshGradient 颜色。
-  List<Color> get meshColors {
-    return [mesh1, mesh2, mesh3, mesh4, mesh5];
+  /// 更新进度文字。
+  static void _updateProgress(BuildContext context, {required String message}) {
+    _ScanProgressController.message.value = message;
+  }
+}
+
+/// 扫描进度控制器。
+class _ScanProgressController {
+  static final message = ValueNotifier<String>('准备扫描...');
+}
+
+/// 扫描进度 Dialog（优化了圆角和主题色）
+class _ScanProgressDialog extends StatelessWidget {
+  const _ScanProgressDialog();
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      title: const Text(
+        '扫描本地音乐',
+        style: TextStyle(fontWeight: FontWeight.bold),
+      ),
+      content: ValueListenableBuilder<String>(
+        valueListenable: _ScanProgressController.message,
+        builder: (context, message, child) {
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const LinearProgressIndicator(
+                color: Color(0xFF6C5CE7),
+                backgroundColor: Color(0xFFF1F2F6),
+              ),
+              const SizedBox(height: 20),
+              Text(
+                message,
+                style: const TextStyle(fontSize: 14, color: Color(0xFF2D3436)),
+              ),
+            ],
+          );
+        },
+      ),
+    );
   }
 }
 
@@ -196,362 +177,446 @@ class SongPalette {
 
 
 
-### 文件：lib/app/core/database/app_database.dart
+### 文件：lib/app/features/songs/data/repositories/music_repository.dart
 
 ```dart
-import 'package:path/path.dart';
-import 'package:sqflite/sqflite.dart';
+import 'dart:convert';
+import 'dart:typed_data';
 
-class AppDatabase {
-  AppDatabase._();
+import 'package:crypto/crypto.dart';
+import 'package:image/image.dart' as img;
 
-  static final AppDatabase instance = AppDatabase._();
+import '../../../../core/music_file_scanner.dart';
+import '../datasources/music_database.dart';
+import '../models/song_model.dart';
+import '../models/song_palette.dart';
+import '../services/audio_metadata_reader.dart';
+import '../services/cover_storage.dart';
+import '../services/palette_service.dart';
 
-  static const String _databaseName = 'music_app.db';
+/// 音乐仓库。
+///
+/// 负责：
+/// 1. MusicFile -> SongModel
+/// 2. 元数据读取
+/// 3. 封面保存
+/// 4. 封面取色
+/// 5. SQLite 音乐库重建
+/// 6. 查询歌曲
+class MusicRepository {
+  MusicRepository({
+    MusicDatabase? database,
+    AudioMetadataReader? metadataReader,
+    CoverStorage? coverStorage,
+    PaletteService? paletteService,
+  }) : _database = database ?? MusicDatabase.instance,
+       _metadataReader = metadataReader ?? const AudioMetadataReader(),
+       _coverStorage = coverStorage ?? CoverStorage(),
+       _paletteService = paletteService ?? const PaletteService();
 
-  /// 当前数据库版本。
+  final MusicDatabase _database;
+
+  final AudioMetadataReader _metadataReader;
+
+  final CoverStorage _coverStorage;
+
+  /// 专门负责封面取色。
+  final PaletteService _paletteService;
+
+  /// 根据文件路径生成稳定的歌曲 ID。
   ///
-  /// 以后修改数据库结构时：
+  /// 同一个路径永远生成同一个 ID。
+  String createSongId(String path) {
+    final normalizedPath = path.trim();
+
+    return sha256.convert(utf8.encode(normalizedPath)).toString();
+  }
+
+  /// 根据扫描结果重新建立整个音乐库。
   ///
-  /// 1. version + 1
-  /// 2. 在 onUpgrade 中增加迁移代码
-  static const int _databaseVersion = 1;
+  /// 流程：
+  ///
+  /// MusicFile
+  ///   ↓
+  /// 读取元数据
+  ///   ↓
+  /// 保存封面
+  ///   ↓
+  /// 缩略图取色
+  ///   ↓
+  /// SongPalette
+  ///   ↓
+  /// SongModel
+  ///   ↓
+  /// SQLite
+  Future<void> rebuildMusicLibrary(List<MusicFile> musicFiles) async {
+    final songs = <SongModel>[];
 
-  Database? _db;
+    for (final file in musicFiles) {
+      try {
+        final song = await _buildSong(file);
 
-  /// 获取数据库实例。
-  Future<Database> get database async {
-    if (_db != null) {
-      return _db!;
+        songs.add(song);
+      } catch (e) {
+        // 单个文件损坏时，不影响其他歌曲。
+        //
+        // 正式项目这里可以换成 logger。
+        print('读取音乐失败: ${file.path}\n$e');
+      }
     }
 
-    final databasesPath = await getDatabasesPath();
+    final db = await _database.database;
 
-    final path = join(databasesPath, _databaseName);
+    // 使用事务。
+    //
+    // 如果写入过程中发生异常：
+    // 整个 songs 表恢复到事务开始前的状态。
+    await db.transaction((txn) async {
+      await _database.deleteAllSongs(txn);
 
-    _db = await openDatabase(
-      path,
+      await _database.insertSongs(txn, songs);
+    });
+  }
 
-      // 数据库版本。
-      version: _databaseVersion,
+  /// MusicFile -> SongModel。
+  Future<SongModel> _buildSong(MusicFile file) async {
+    // ------------------------------------------------------------
+    // 1. 读取音频元数据
+    // ------------------------------------------------------------
 
-      // 第一次创建数据库。
-      onCreate: _onCreate,
+    final metadata = await _metadataReader.read(file);
 
-      // 已存在数据库升级。
-      onUpgrade: _onUpgrade,
+    // ------------------------------------------------------------
+    // 2. 创建歌曲 ID
+    // ------------------------------------------------------------
+
+    final songId = createSongId(file.path);
+
+    // ------------------------------------------------------------
+    // 3. 默认调色板
+    // ------------------------------------------------------------
+
+    var palette = SongPalette.fallback();
+
+    String? originalCoverPath;
+
+    String? thumbnailCoverPath;
+
+    // ------------------------------------------------------------
+    // 4. 保存封面 + 生成调色板
+    // ------------------------------------------------------------
+
+    final cover = metadata.cover;
+
+    if (cover != null && cover.isNotEmpty) {
+      final result = await _saveCover(songId: songId, cover: cover);
+
+      originalCoverPath = result.originalPath;
+
+      thumbnailCoverPath = result.thumbnailPath;
+
+      // ----------------------------------------------------------
+      // 5. 使用 thumbnail 进行取色
+      //
+      // 不再使用原始大尺寸封面。
+      //
+      // _saveCover 已经生成：
+      //
+      // 512px JPEG
+      // ----------------------------------------------------------
+
+      if (result.thumbnailBytes != null) {
+        palette = await _paletteService.generate(result.thumbnailBytes!);
+      }
+    }
+
+    // ------------------------------------------------------------
+    // 6. 创建 SongModel
+    // ------------------------------------------------------------
+
+    return SongModel.fromMusicFile(
+      id: songId,
+      file: file,
+      metadata: metadata,
+      coverOriginalPath: originalCoverPath,
+      coverThumbnailPath: thumbnailCoverPath,
+      palette: palette,
+    );
+  }
+
+  /// 保存封面。
+  ///
+  /// 原图：
+  /// 保持原始图片格式。
+  ///
+  /// thumbnail：
+  /// 512px JPEG。
+  ///
+  /// 同时把 thumbnail bytes 返回给调用者，
+  /// 避免保存完成后再次从磁盘读取图片。
+  Future<CoverStorageResult> _saveCover({
+    required String songId,
+    required Uint8List cover,
+  }) async {
+    // 解码原始封面。
+    final image = img.decodeImage(cover);
+
+    // 图片无法解析时：
+    //
+    // 原图仍然保存。
+    // thumbnail 直接使用原图。
+    if (image == null) {
+      return _coverStorage.save(
+        songId: songId,
+        original: cover,
+        thumbnail: cover,
+      );
+    }
+
+    // ------------------------------------------------------------
+    // 缩放成最长边 512px。
+    //
+    // copyResize 会保持比例。
+    // ------------------------------------------------------------
+
+    final thumbnailImage = img.copyResize(
+      image,
+      width: image.width >= image.height ? 512 : null,
+      height: image.height > image.width ? 512 : null,
+      interpolation: img.Interpolation.average,
     );
 
-    return _db!;
+    // ------------------------------------------------------------
+    // 编码成 JPEG。
+    //
+    // quality 60：
+    // 足够用于：
+    // - 播放器背景
+    // - 调色
+    // - MeshGradient
+    //
+    // 同时比原始封面小很多。
+    // ------------------------------------------------------------
+
+    final thumbnail = Uint8List.fromList(
+      img.encodeJpg(thumbnailImage, quality: 60),
+    );
+
+    return _coverStorage.save(
+      songId: songId,
+      original: cover,
+      thumbnail: thumbnail,
+    );
   }
 
-  /// 创建数据库。
+  /// 从 SQLite 获取音乐列表。
+  Future<List<SongModel>> getSongs() {
+    return _database.getAllSongs();
+  }
+
+  /// 根据歌曲 ID 获取歌曲。
   ///
-  /// 所有表的 CREATE TABLE 都统一放在这里。
-  Future<void> _onCreate(Database db, int version) async {
-    // ============================================================
-    // 音乐库
-    // ============================================================
+  /// 这是播放器根据 currentSongId 获取完整 SongModel 的入口。
+  Future<SongModel?> getSongById(String id) {
+    return _database.getSongById(id);
+  }
+}
 
-    await db.execute('''
-      CREATE TABLE songs (
-        id TEXT PRIMARY KEY,
+```
 
-        path TEXT NOT NULL,
-        file_name TEXT NOT NULL,
-        extension TEXT NOT NULL,
-        size TEXT NOT NULL,
-        duration TEXT NOT NULL,
 
-        title TEXT,
-        artist TEXT,
-        album TEXT,
-        album_artist TEXT,
-        lyrics TEXT,
-        comment TEXT,
-        genre TEXT,
 
-        track TEXT,
-        disc TEXT,
-        year TEXT,
-        encoder TEXT,
+### 文件：lib/app/features/songs/data/models/song_model.dart
 
-        cover_original_path TEXT,
-        cover_thumbnail_path TEXT,
-        modified_time INTEGER,
+```dart
+import 'package:flutter/material.dart';
 
-        -- ========================================================
-        -- 歌曲调色板
-        -- ========================================================
+import '../../../../core/music_file_scanner.dart';
+import 'audio_metadata.dart';
+import 'song_palette.dart';
 
-        -- 调色板算法版本。
-        --
-        -- 将来修改取色算法时，可以通过这个字段判断
-        -- 当前歌曲是否需要重新生成调色板。
-        palette_version INTEGER NOT NULL DEFAULT 1,
+/// SQLite 中对应一首歌曲的数据模型。
+class SongModel {
+  const SongModel({
+    required this.id,
+    required this.path,
+    required this.fileName,
+    required this.extension,
+    required this.size,
+    required this.duration,
+    this.title,
+    this.artist,
+    this.album,
+    this.albumArtist,
+    this.lyrics,
+    this.comment,
+    this.genre,
+    this.track,
+    this.disc,
+    this.year,
+    this.encoder,
+    this.coverOriginalPath,
+    this.coverThumbnailPath,
+    this.modifiedTime,
 
-        -- UI 主色。
-        palette_primary INTEGER NOT NULL DEFAULT 0xFF9E9E9E,
+    /// 歌曲调色板。
+    ///
+    /// 如果没有传入，则使用默认调色板。
+    this.palette = const SongPalette(
+      version: 1,
+      primary: Color(ColorValue.primary),
+      secondary: Color(ColorValue.secondary),
+      background: Color(ColorValue.background),
+      mesh1: Color(ColorValue.mesh1),
+      mesh2: Color(ColorValue.mesh2),
+      mesh3: Color(ColorValue.mesh3),
+      mesh4: Color(ColorValue.mesh4),
+      mesh5: Color(ColorValue.mesh5),
+    ),
+  });
 
-        -- UI 辅助色。
-        palette_secondary INTEGER NOT NULL DEFAULT 0xFF616161,
+  final String id;
 
-        -- 页面背景色。
-        palette_background INTEGER NOT NULL DEFAULT 0xFF151515,
+  final String path;
+  final String fileName;
+  final String extension;
+  final String size;
+  final String duration;
 
-        -- MeshGradient 颜色。
-        palette_mesh_1 INTEGER NOT NULL DEFAULT 0xFF151515,
-        palette_mesh_2 INTEGER NOT NULL DEFAULT 0xFF292929,
-        palette_mesh_3 INTEGER NOT NULL DEFAULT 0xFF3A3A3A,
-        palette_mesh_4 INTEGER NOT NULL DEFAULT 0xFF202020,
-        palette_mesh_5 INTEGER NOT NULL DEFAULT 0xFF101010
-      )
-    ''');
+  final String? title;
+  final String? artist;
+  final String? album;
+  final String? albumArtist;
+  final String? lyrics;
+  final String? comment;
+  final String? genre;
+  final String? track;
+  final String? disc;
+  final String? year;
+  final String? encoder;
+  final int? modifiedTime;
 
-    // ============================================================
-    // 自定义歌单
-    // ============================================================
+  /// 原始封面文件路径。
+  final String? coverOriginalPath;
 
-    await db.execute('''
-      CREATE TABLE playlists (
-        id TEXT PRIMARY KEY,
+  /// 低质量封面文件路径。
+  ///
+  /// 用于：
+  /// - 播放器背景
+  /// - 调色
+  /// - MeshGradient
+  final String? coverThumbnailPath;
 
-        -- 歌单名称。
-        name TEXT NOT NULL,
+  /// 歌曲颜色主题。
+  final SongPalette palette;
 
-        -- 创建时间。
-        created_at INTEGER NOT NULL,
-
-        -- 最后修改时间。
-        --
-        -- 创建歌单、重命名、添加歌曲、移除歌曲、
-        -- 调整歌曲顺序都会更新这个时间。
-        updated_at INTEGER NOT NULL
-      )
-    ''');
-
-    // ============================================================
-    // 歌单歌曲关系
-    // ============================================================
-
-    await db.execute('''
-      CREATE TABLE playlist_songs (
-        playlist_id TEXT NOT NULL,
-        song_id TEXT NOT NULL,
-
-        -- 歌曲在歌单中的顺序。
-        sort_order INTEGER NOT NULL,
-
-        -- 加入歌单的时间。
-        added_at INTEGER NOT NULL,
-
-        -- 同一首歌曲不能重复出现在同一个歌单。
-        PRIMARY KEY (playlist_id, song_id)
-      )
-    ''');
-
-    await db.execute('''
-      CREATE INDEX idx_playlist_songs_playlist
-      ON playlist_songs(playlist_id)
-    ''');
-
-    await db.execute('''
-      CREATE INDEX idx_playlist_songs_song
-      ON playlist_songs(song_id)
-    ''');
-
-    // ============================================================
-    // 播放器状态
-    // ============================================================
-
-    await db.execute('''
-      CREATE TABLE playback_state (
-        id INTEGER PRIMARY KEY,
-
-        current_song_id TEXT,
-        current_index INTEGER NOT NULL,
-
-        position_ms INTEGER NOT NULL DEFAULT 0,
-
-        is_playing INTEGER NOT NULL DEFAULT 0,
-
-        source_type TEXT NOT NULL,
-        source_id INTEGER,
-        source_name TEXT,
-
-        updated_at INTEGER NOT NULL
-      )
-    ''');
-
-    // ============================================================
-    // 播放队列
-    // ============================================================
-
-    await db.execute('''
-      CREATE TABLE playback_queue (
-        queue_index INTEGER PRIMARY KEY,
-        song_id TEXT NOT NULL
-      )
-    ''');
-
-    // ============================================================
-    // 每小时播放统计
-    // ============================================================
-
-    await db.execute('''
-      CREATE TABLE play_hourly_stats (
-        song_id TEXT NOT NULL,
-
-        -- 当前小时的开始时间。
-        --
-        -- 例如：
-        -- 2026-10-07 15:00:00
-        --
-        -- 使用 Unix 时间戳保存，而不是保存字符串，
-        -- 方便以后进行排序、范围查询和统计。
-        hour_timestamp INTEGER NOT NULL,
-
-        -- 当前歌曲在这个小时内的播放次数。
-        hourly_count INTEGER NOT NULL DEFAULT 0,
-
-        -- 最近一次达到播放阈值的时间。
-        last_played_at INTEGER NOT NULL,
-
-        PRIMARY KEY (song_id, hour_timestamp)
-      )
-    ''');
-
-    // 按小时查询统计时使用。
-    await db.execute('''
-      CREATE INDEX idx_hourly_stats_time
-      ON play_hourly_stats(hour_timestamp)
-    ''');
-
-    // ============================================================
-    // App 设置
-    // ============================================================
-
-    await db.execute('''
-      CREATE TABLE app_settings (
-        key TEXT PRIMARY KEY,
-        value TEXT NOT NULL,
-        short_description TEXT,
-        full_description TEXT
-      )
-    ''');
-
-    // ============================================================
-    // 播放历史
-    // ============================================================
-
-    // 保存每一次“有效播放”的时间线。
-    //
-    // play_hourly_stats 是聚合统计表，
-    // 这里保存原始播放事件，用于：
-    // - 最近播放
-    // - 常听精选
-    // - 以后扩展播放历史页面
-    await db.execute('''
-      CREATE TABLE play_history (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        song_id TEXT NOT NULL,
-        played_at INTEGER NOT NULL
-      )
-    ''');
-
-    await db.execute('''
-      CREATE INDEX idx_play_history_time
-      ON play_history(played_at)
-    ''');
-
-    await db.execute('''
-      CREATE INDEX idx_play_history_song
-      ON play_history(song_id)
-    ''');
-
-    // 默认播放统计阈值。
-    //
-    // 0.5 = 50%
-    //
-    // 后续可以通过 PlayStatisticsService 动态修改。
-    await db.insert('app_settings', {
-      'key': 'play_count_threshold',
-      'value': '0.5',
-      'short_description': '有效播放判定阈值',
-      'full_description': '单曲播放进度达到该比例（如0.5表示50%）时，将被计入有效播放历史与统计中。取值范围0-1，支持小数',
-    });
-
-    // ============================================================
-    // 首页系统歌单默认配置
-    // ============================================================
-
-    // 三张轮播卡片各自独立保存规则。
-    await db.insert('app_settings', {
-      'key': 'home_roaming_rule_shuffle',
-      'value': 'recentAdded',
-      'short_description': '随机模式推荐规则',
-      'full_description': '首页随机播放模式下推荐卡片的生成规则，默认优先推荐最近添加的歌曲。',
-    });
-    await db.insert('app_settings', {
-      'key': 'home_roaming_rule_loop',
-      'value': 'recentAdded',
-      'short_description': '列表循环推荐规则',
-      'full_description': '首页列表循环模式下推荐卡片的生成规则，默认优先推荐最近添加的歌曲。',
-    });
-    await db.insert('app_settings', {
-      'key': 'home_roaming_rule_sequence',
-      'value': 'recentAdded',
-      'short_description': '顺序播放推荐规则',
-      'full_description': '首页顺序播放模式下推荐卡片的生成规则，默认优先推荐最近添加的歌曲。',
-    });
-
-    // 每种规则独立保存数量，默认 20。
-await db.insert('app_settings', {
-      'key': 'home_count_recentPlayed',
-      'value': '20',
-      'short_description': '最近播放展示数量',
-      'full_description': '首页系统歌单中“最近播放”规则允许生成的最大歌曲数量。',
-    });
-await db.insert('app_settings', {
-      'key': 'home_count_recentAdded',
-      'value': '20',
-      'short_description': '最近添加展示数量',
-      'full_description': '首页系统歌单中“最近添加”规则允许生成的最大歌曲数量。',
-    });
-await db.insert('app_settings', {
-      'key': 'home_count_mostPlayed',
-      'value': '20',
-      'short_description': '最常播放展示数量',
-      'full_description': '首页系统歌单中“最常播放”规则允许生成的最大歌曲数量。',
-    });
-await db.insert('app_settings', {
-      'key': 'home_count_leastPlayed',
-      'value': '20',
-      'short_description': '最少播放展示数量',
-      'full_description': '首页系统歌单中“最少播放”规则允许生成的最大歌曲数量。',
-    });
-    // ============================================================
-    // 首页 - 今日雷达
-    // ============================================================
-    await db.insert('app_settings', {
-      'key': 'home_todayRadar_count',
-      'value': '20',
-      'short_description': '今日雷达歌曲数量',
-      'full_description': '首页“今日雷达”系统推荐歌曲的候选数量。实际页面最多展示3首，但播放按钮会加载这里配置的完整歌曲数量。',
-    });
+  /// 从扫描文件 + 音频元数据创建 SongModel。
+  factory SongModel.fromMusicFile({
+    required String id,
+    required MusicFile file,
+    required AudioMetadata metadata,
+    String? coverOriginalPath,
+    String? coverThumbnailPath,
+    SongPalette? palette,
+  }) {
+    return SongModel(
+      id: id,
+      path: file.path,
+      fileName: file.fileName,
+      extension: file.extension,
+      size: file.size.toString(),
+      duration: file.duration.toString(),
+      title: metadata.title,
+      artist: metadata.artist,
+      album: metadata.album,
+      albumArtist: metadata.albumArtist,
+      lyrics: metadata.lyrics,
+      comment: metadata.comment,
+      genre: metadata.genre,
+      track: metadata.track,
+      disc: metadata.disc,
+      year: metadata.year,
+      encoder: metadata.encoder,
+      coverOriginalPath: coverOriginalPath,
+      coverThumbnailPath: coverThumbnailPath,
+      modifiedTime: metadata.modifiedTime,
+      palette: palette ?? SongPalette.fallback(),
+    );
   }
 
-  /// 数据库升级。
-  Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
-    // 当前为初始版本 1，暂无升级逻辑。
+  /// 转换成 SQLite Map。
+  Map<String, Object?> toMap() {
+    return {
+      'id': id,
+      'path': path,
+      'file_name': fileName,
+      'extension': extension,
+      'size': size,
+      'duration': duration,
+      'title': title,
+      'artist': artist,
+      'album': album,
+      'album_artist': albumArtist,
+      'lyrics': lyrics,
+      'comment': comment,
+      'genre': genre,
+      'track': track,
+      'disc': disc,
+      'year': year,
+      'encoder': encoder,
+      'cover_original_path': coverOriginalPath,
+      'cover_thumbnail_path': coverThumbnailPath,
+      'modified_time': modifiedTime,
+
+      // 调色板字段。
+      ...palette.toMap(),
+    };
   }
 
-  /// 关闭数据库。
-  Future<void> close() async {
-    await _db?.close();
+  /// 从 SQLite Map 创建 SongModel。
+  factory SongModel.fromMap(Map<String, Object?> map) {
+    return SongModel(
+      id: map['id'] as String,
+      path: map['path'] as String,
+      fileName: map['file_name'] as String,
+      extension: map['extension'] as String,
+      size: map['size'] as String,
+      duration: map['duration'] as String,
+      title: map['title'] as String?,
+      artist: map['artist'] as String?,
+      album: map['album'] as String?,
+      albumArtist: map['album_artist'] as String?,
+      lyrics: map['lyrics'] as String?,
+      comment: map['comment'] as String?,
+      genre: map['genre'] as String?,
+      track: map['track'] as String?,
+      disc: map['disc'] as String?,
+      year: map['year'] as String?,
+      encoder: map['encoder'] as String?,
+      coverOriginalPath: map['cover_original_path'] as String?,
+      coverThumbnailPath: map['cover_thumbnail_path'] as String?,
+      modifiedTime: map['modified_time'] as int?,
 
-    _db = null;
+      // 从 SQLite 恢复颜色。
+      palette: SongPalette.fromMap(map),
+    );
   }
+}
+
+/// SongModel 默认颜色常量。
+///
+/// 这里只是为了让 const SongModel 构造函数能够使用 const。
+/// 正常情况下没有封面时也建议使用 SongPalette.fallback()。
+class ColorValue {
+  static const int primary = 0xFF9E9E9E;
+  static const int secondary = 0xFF616161;
+  static const int background = 0xFF151515;
+
+  static const int mesh1 = 0xFF151515;
+  static const int mesh2 = 0xFF292929;
+  static const int mesh3 = 0xFF3A3A3A;
+  static const int mesh4 = 0xFF202020;
+  static const int mesh5 = 0xFF101010;
 }
 
 ```

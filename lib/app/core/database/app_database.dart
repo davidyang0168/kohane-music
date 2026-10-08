@@ -51,61 +51,79 @@ class AppDatabase {
     // ============================================================
     // 音乐库
     // ============================================================
+await db.execute('''
+  CREATE TABLE songs (
+    id TEXT PRIMARY KEY,
 
-    await db.execute('''
-      CREATE TABLE songs (
-        id TEXT PRIMARY KEY,
+    path TEXT NOT NULL,
+    file_name TEXT NOT NULL,
+    extension TEXT NOT NULL,
+    size TEXT NOT NULL,
+    duration TEXT NOT NULL,
 
-        path TEXT NOT NULL,
-        file_name TEXT NOT NULL,
-        extension TEXT NOT NULL,
-        size TEXT NOT NULL,
-        duration TEXT NOT NULL,
+    title TEXT,
+    artist TEXT,
+    album TEXT,
+    album_artist TEXT,
+    lyrics TEXT,
+    comment TEXT,
+    genre TEXT,
 
-        title TEXT,
-        artist TEXT,
-        album TEXT,
-        album_artist TEXT,
-        lyrics TEXT,
-        comment TEXT,
-        genre TEXT,
+    track TEXT,
+    disc TEXT,
+    year TEXT,
+    encoder TEXT,
 
-        track TEXT,
-        disc TEXT,
-        year TEXT,
-        encoder TEXT,
+    cover_original_path TEXT,
+    cover_thumbnail_path TEXT,
 
-        cover_original_path TEXT,
-        cover_thumbnail_path TEXT,
-        modified_time INTEGER,
+    -- ========================================================
+    -- 时间与排序
+    -- ========================================================
 
-        -- ========================================================
-        -- 歌曲调色板
-        -- ========================================================
+    -- 文件创建时间，尽可能反映文件进入设备的时间。
+    file_created_at INTEGER,
 
-        -- 调色板算法版本。
-        --
-        -- 将来修改取色算法时，可以通过这个字段判断
-        -- 当前歌曲是否需要重新生成调色板。
-        palette_version INTEGER NOT NULL DEFAULT 1,
+    -- App 首次将歌曲加入音乐库的时间。
+    added_at INTEGER NOT NULL,
 
-        -- UI 主色。
-        palette_primary INTEGER NOT NULL DEFAULT 0xFF9E9E9E,
+    -- 歌曲文件最后修改时间。
+    --
+    -- 用于判断歌曲文件是否发生变化。
+    modified_time INTEGER,
 
-        -- UI 辅助色。
-        palette_secondary INTEGER NOT NULL DEFAULT 0xFF616161,
+    -- 歌曲在音乐库中的排序位置。
+    --
+    -- 数值越小越靠前。
+    sort_order INTEGER NOT NULL DEFAULT 0,
 
-        -- 页面背景色。
-        palette_background INTEGER NOT NULL DEFAULT 0xFF151515,
+    -- ========================================================
+    -- 歌曲调色板
+    -- ========================================================
 
-        -- MeshGradient 颜色。
-        palette_mesh_1 INTEGER NOT NULL DEFAULT 0xFF151515,
-        palette_mesh_2 INTEGER NOT NULL DEFAULT 0xFF292929,
-        palette_mesh_3 INTEGER NOT NULL DEFAULT 0xFF3A3A3A,
-        palette_mesh_4 INTEGER NOT NULL DEFAULT 0xFF202020,
-        palette_mesh_5 INTEGER NOT NULL DEFAULT 0xFF101010
-      )
-    ''');
+    -- 调色板算法版本。
+    --
+    -- 将来修改取色算法时，可以通过这个字段判断
+    -- 当前歌曲是否需要重新生成调色板。
+    palette_version INTEGER NOT NULL DEFAULT 1,
+
+    -- UI 主色。
+    palette_primary INTEGER NOT NULL DEFAULT 0xFF9E9E9E,
+
+    -- UI 辅助色。
+    palette_secondary INTEGER NOT NULL DEFAULT 0xFF616161,
+
+    -- 页面背景色。
+    palette_background INTEGER NOT NULL DEFAULT 0xFF151515,
+
+    -- MeshGradient 颜色。
+    palette_mesh_1 INTEGER NOT NULL DEFAULT 0xFF151515,
+    palette_mesh_2 INTEGER NOT NULL DEFAULT 0xFF292929,
+    palette_mesh_3 INTEGER NOT NULL DEFAULT 0xFF3A3A3A,
+    palette_mesh_4 INTEGER NOT NULL DEFAULT 0xFF202020,
+    palette_mesh_5 INTEGER NOT NULL DEFAULT 0xFF101010
+  )
+''');
 
     // ============================================================
     // 自定义歌单

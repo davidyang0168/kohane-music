@@ -10,7 +10,6 @@ import '../songs/presentation/widgets/song_list_screen.dart';
 import '../songs/presentation/widgets/song_tile.dart';
 import '../songs/presentation/widgets/song_tile_style.dart';
 import 'data/models/playlist_model.dart';
-import 'data/repositories/playlist_repository.dart';
 import 'playlist_provider.dart';
 
 class PlaylistDetailPage extends ConsumerWidget {

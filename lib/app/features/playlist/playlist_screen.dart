@@ -7,9 +7,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/widget/kohane_action_sheet_item.dart';
 import '../../core/widget/kohane_dialog.dart';
-import '../songs/data/models/song_palette.dart';
 import 'data/models/playlist_model.dart';
-import 'data/repositories/playlist_repository.dart';
 import 'playlist_provider.dart';
 
 class PlaylistScreen extends ConsumerStatefulWidget {
