@@ -63,7 +63,7 @@ class PlaylistDetailPage extends ConsumerWidget {
           data: (songList) {
             return SongListScreen(
               title: playlist.name,
-              description: '最近更新',
+              description: playlist.description,
               sourceType: PlaybackSourceType.playlist,
               sourceId: playlist.id,
               sourceName: playlist.name,

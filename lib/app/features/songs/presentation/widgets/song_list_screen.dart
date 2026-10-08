@@ -1,3 +1,6 @@
+import 'dart:io';
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -32,7 +35,7 @@ class SongListScreen extends ConsumerStatefulWidget {
   /// 是否显示返回按钮（歌单页为 true，Tab 首页为 false）
   final bool showBackButton;
 
-  /// 封面图标（默认使用音乐库图标）
+  /// 封面图标（当没有歌曲封面时使用）
   final IconData headerIcon;
 
   /// 点击排序或其他操作的回调
@@ -47,6 +50,7 @@ class SongListScreen extends ConsumerStatefulWidget {
   ///
   /// 其他页面不传，因此不会显示添加按钮。
   final VoidCallback? onAddSongPressed;
+
   const SongListScreen({
     super.key,
     required this.title,
@@ -68,6 +72,38 @@ class SongListScreen extends ConsumerStatefulWidget {
 
 class _SongListScreenState extends ConsumerState<SongListScreen> {
   late final ScrollController _scrollController;
+
+  /// 没有封面时使用的随机渐变。
+  ///
+  /// key = playlist/source 对应的唯一 ID
+  /// value = 渐变颜色索引
+  ///
+  /// 这样可以保证：
+  /// 1. 同一个页面重新 build 时颜色不会变化。
+  /// 2. 不同来源尽量使用不同的渐变。
+  final Map<String, int> _fallbackGradientIndexes = {};
+
+  final Set<int> _usedFallbackGradientIndexes = {};
+
+  final Random _random = Random();
+
+  /// 无封面时的备用渐变。
+  ///
+  /// 数量准备得比较多，避免多个页面同时出现相同颜色。
+  static const List<List<Color>> _fallbackGradients = [
+    [Color(0xFFA29BFE), Color(0xFF6C5CE7)],
+    [Color(0xFFFF9A9E), Color(0xFFFAD0C4)],
+    [Color(0xFF74B9FF), Color(0xFF0984E3)],
+    [Color(0xFF55EFC4), Color(0xFF00B894)],
+    [Color(0xFFFFD86F), Color(0xFFFF9F43)],
+    [Color(0xFFFF7675), Color(0xFFD63031)],
+    [Color(0xFF81ECEC), Color(0xFF00CEC9)],
+    [Color(0xFFA8E063), Color(0xFF56AB2F)],
+    [Color(0xFFDDA0DD), Color(0xFF9B59B6)],
+    [Color(0xFF89F7FE), Color(0xFF66A6FF)],
+    [Color(0xFFF6D365), Color(0xFFFDA085)],
+    [Color(0xFF96E6A1), Color(0xFFD4FC79)],
+  ];
 
   @override
   void initState() {
@@ -94,6 +130,8 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
     final currentSong = currentPlayIndex != -1
         ? widget.songList[currentPlayIndex]
         : null;
+
+    _prepareFallbackGradients();
 
     return Scaffold(
       backgroundColor: const Color(0xFFF7F9FC),
@@ -190,7 +228,118 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
     );
   }
 
+  /// 获取列表中第一首有封面的歌曲。
+  ///
+  /// 不是简单取 [songList.first]，
+  /// 因为第一首歌曲可能没有封面，而后面的歌曲有封面。
+  SongModel? get _firstSongWithCover {
+    for (final song in widget.songList) {
+      final path = song.coverThumbnailPath;
+
+      if (path != null && path.isNotEmpty) {
+        return song;
+      }
+    }
+
+    return null;
+  }
+
+  /// 顶部 Header 使用的歌曲。
+  ///
+  /// 如果存在有封面的歌曲，就使用第一首有封面的歌曲。
+  SongModel? get _headerSong {
+    return _firstSongWithCover;
+  }
+
+  /// 当前顶部卡片使用的渐变颜色。
+  List<Color> get _headerGradientColors {
+    final song = _headerSong;
+
+    // 有封面歌曲：直接使用 SongPalette。
+    if (song != null) {
+      final palette = song.palette;
+
+      return [
+        palette.mesh1,
+        palette.primary,
+        palette.mesh4,
+        palette.mesh3,
+        palette.secondary,
+        palette.mesh5,
+        palette.background,
+        palette.mesh2,
+      ];
+    }
+
+    // 没有任何歌曲封面：使用随机不重复颜色。
+    return _fallbackGradientForCurrentSource;
+  }
+
+  /// 获取当前页面无封面时的随机渐变。
+  List<Color> get _fallbackGradientForCurrentSource {
+    final key = widget.sourceId ?? '${widget.sourceType.name}_${widget.title}';
+
+    final index = _fallbackGradientIndexes[key];
+
+    if (index != null) {
+      return _fallbackGradients[index];
+    }
+
+    // 理论上 _prepareFallbackGradients() 已经提前分配。
+    // 这里再做一次保护。
+    final newIndex = _takeUnusedFallbackGradientIndex();
+
+    _fallbackGradientIndexes[key] = newIndex;
+    _usedFallbackGradientIndexes.add(newIndex);
+
+    return _fallbackGradients[newIndex];
+  }
+
+  /// 给当前没有封面的来源提前分配随机渐变。
+  void _prepareFallbackGradients() {
+    final key = widget.sourceId ?? '${widget.sourceType.name}_${widget.title}';
+
+    // 如果已经有颜色，不重新随机。
+    if (_fallbackGradientIndexes.containsKey(key)) {
+      return;
+    }
+
+    final index = _takeUnusedFallbackGradientIndex();
+
+    _fallbackGradientIndexes[key] = index;
+    _usedFallbackGradientIndexes.add(index);
+  }
+
+  /// 从没有使用过的渐变中随机选择一个。
+  int _takeUnusedFallbackGradientIndex() {
+    final availableIndexes = <int>[];
+
+    for (int i = 0; i < _fallbackGradients.length; i++) {
+      if (!_usedFallbackGradientIndexes.contains(i)) {
+        availableIndexes.add(i);
+      }
+    }
+
+    // 正常情况下不会用完。
+    //
+    // 如果真的超过备用渐变数量，
+    // 清空已使用记录重新随机。
+    if (availableIndexes.isEmpty) {
+      _usedFallbackGradientIndexes.clear();
+
+      for (int i = 0; i < _fallbackGradients.length; i++) {
+        availableIndexes.add(i);
+      }
+    }
+
+    return availableIndexes[_random.nextInt(availableIndexes.length)];
+  }
+
+  /// 构建顶部沉浸式卡片。
   Widget _buildSliverAppBar() {
+    final headerSong = _headerSong;
+    final gradientColors = _headerGradientColors;
+
     return SliverAppBar(
       expandedHeight: 180.h,
       pinned: false,
@@ -213,17 +362,20 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
           child: Padding(
             padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 4.h),
             child: Container(
-              padding: EdgeInsets.all(16.w),
+              padding: EdgeInsets.all(20.w),
               decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFFA29BFE), Color(0xFF6C5CE7)],
+                gradient: LinearGradient(
+                  colors: gradientColors
+                      .map((color) => color.withValues(alpha: 0.3))
+                      .toList(),
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
+                  stops: _buildGradientStops(gradientColors.length),
                 ),
                 borderRadius: BorderRadius.circular(20.r),
                 boxShadow: [
                   BoxShadow(
-                    color: const Color(0xFF6C5CE7).withOpacity(0.3),
+                    color: gradientColors.first.withOpacity(0.3),
                     blurRadius: 12.r,
                     offset: Offset(0, 4.h),
                   ),
@@ -231,21 +383,7 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
               ),
               child: Row(
                 children: [
-                  Container(
-                    width: 80.w,
-                    height: 80.w,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(16.r),
-                      color: Colors.white.withOpacity(0.2),
-                    ),
-                    child: Center(
-                      child: Icon(
-                        widget.headerIcon,
-                        size: 40.sp,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
+                  _buildHeaderArtwork(headerSong),
                   SizedBox(width: 16.w),
                   Expanded(
                     child: Column(
@@ -303,6 +441,58 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
     );
   }
 
+  /// 顶部卡片左侧封面。
+  ///
+  /// 有歌曲封面：
+  ///   使用第一首有封面的歌曲的 thumbnail。
+  ///
+  /// 没有歌曲封面：
+  ///   使用原来的音乐图标。
+  Widget _buildHeaderArtwork(SongModel? song) {
+    final coverPath = song?.coverThumbnailPath;
+
+    return Container(
+      width: 80.w,
+      height: 80.w,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(16.r),
+        color: Colors.white.withOpacity(0.2),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.12),
+            blurRadius: 8.r,
+            offset: Offset(0, 3.h),
+          ),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: coverPath != null && coverPath.isNotEmpty
+          ? Image.file(
+              File(coverPath),
+              fit: BoxFit.cover,
+              errorBuilder: (context, error, stackTrace) {
+                return _buildFallbackHeaderIcon();
+              },
+            )
+          : _buildFallbackHeaderIcon(),
+    );
+  }
+
+  Widget _buildFallbackHeaderIcon() {
+    return Center(
+      child: Icon(widget.headerIcon, size: 40.sp, color: Colors.white),
+    );
+  }
+
+  /// 根据颜色数量生成均匀的 Gradient stops。
+  List<double> _buildGradientStops(int count) {
+    if (count <= 1) {
+      return [0.0];
+    }
+
+    return List<double>.generate(count, (index) => index / (count - 1));
+  }
+
   Widget _buildOperationHeader() {
     return Container(
       padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 12.h),
@@ -344,7 +534,6 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
               tooltip: '添加歌曲',
               onPressed: widget.onAddSongPressed,
             ),
-
           if (widget.onSortPressed != null)
             IconButton(
               constraints: const BoxConstraints(),
@@ -408,6 +597,7 @@ class _SongTileAdapter extends ConsumerWidget {
     final isCurrentSong = ref.watch(
       playerControllerProvider.select((s) => s?.currentSongId == song.id),
     );
+
     final isPlayingState = ref.watch(
       playerControllerProvider.select((s) => s?.isPlaying ?? false),
     );
