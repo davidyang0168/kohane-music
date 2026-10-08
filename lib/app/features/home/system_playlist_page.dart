@@ -9,6 +9,7 @@ import '../player/models/play_mode.dart';
 import '../player/models/playback_source.dart';
 import '../player/player_provider.dart';
 import '../songs/data/models/song_model.dart';
+import '../songs/presentation/widgets/song_list_screen.dart';
 import 'carousel_banner_card.dart';
 import 'data/home_repository.dart';
 
@@ -39,6 +40,65 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
     return _HomePageData(
       radar: results[0] as List<HomeRadarItem>,
       frequentlyListened: results[1] as List<HomeFavoriteItem>,
+    );
+  }
+
+  /// 打开系统歌单详情页。
+  ///
+  /// 详情页统一复用 SongListScreen。
+  ///
+  /// 这里不通过 GoRouter 注册新的路由，
+  /// 避免影响现有路由结构。
+  Future<void> _openSystemPlaylist({
+    required String title,
+    required String description,
+    required String rule,
+    required PlaybackSourceType sourceType,
+    required IconData headerIcon,
+  }) async {
+    final count = await _repository.getRuleCount(rule);
+
+    final List<SongModel> songs;
+
+    switch (rule) {
+      case 'recentPlayed':
+        songs = await _repository.getRecentPlayed(count);
+        break;
+
+      case 'recentAdded':
+        songs = await _repository.getRecentAdded(count);
+        break;
+
+      case 'mostPlayed':
+        songs = await _repository.getMostPlayed(count);
+        break;
+
+      case 'leastPlayed':
+        songs = await _repository.getLeastPlayed(count);
+        break;
+
+      default:
+        return;
+    }
+
+    if (!mounted) {
+      return;
+    }
+
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) {
+          return SongListScreen(
+            title: title,
+            description: description,
+            songList: songs,
+            sourceType: sourceType,
+            sourceName: title,
+            showBackButton: true,
+            headerIcon: headerIcon,
+          );
+        },
+      ),
     );
   }
 
@@ -149,7 +209,13 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
     );
   }
 
-  /// 2. 金刚区（包含“最少播放”）
+  /// 2. 金刚区。
+  ///
+  /// 包含：
+  /// - 最近播放
+  /// - 最近添加
+  /// - 最常播放
+  /// - 最少播放
   Widget _buildQuickAccessGrid(BuildContext context) {
     final items = [
       {
@@ -157,24 +223,32 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
         'subtitle': '播放记录',
         'colors': [const Color(0xFFFFE3EC), const Color(0xFFFFC6D9)],
         'icon': Icons.history,
+        'rule': 'recentPlayed',
+        'sourceType': PlaybackSourceType.systemRecentPlayed,
       },
       {
         'title': '最近添加',
         'subtitle': '最新入库',
         'colors': [const Color(0xFFE1F5FE), const Color(0xFFB3E5FC)],
         'icon': Icons.add_circle_outline,
+        'rule': 'recentAdded',
+        'sourceType': PlaybackSourceType.systemRecentAdded,
       },
       {
         'title': '最常播放',
         'subtitle': '播放排行',
         'colors': [const Color(0xFFE8F5E9), const Color(0xFFC8E6C9)],
         'icon': Icons.bar_chart,
+        'rule': 'mostPlayed',
+        'sourceType': PlaybackSourceType.systemMostPlayed,
       },
       {
         'title': '最少播放',
         'subtitle': '寻找冷门',
         'colors': [const Color(0xFFFFF3E0), const Color(0xFFFFE0B2)],
         'icon': Icons.hourglass_empty_rounded,
+        'rule': 'leastPlayed',
+        'sourceType': PlaybackSourceType.systemLeastPlayed,
       },
     ];
 
@@ -183,15 +257,27 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
       physics: const BouncingScrollPhysics(),
       child: Row(
         children: items.map((item) {
+          final title = item['title'] as String;
+          final rule = item['rule'] as String;
+          final sourceType = item['sourceType'] as PlaybackSourceType;
+
           return Container(
             width: 110,
             margin: const EdgeInsets.only(right: 10),
             child: _buildSmallCard(
-              title: item['title'] as String,
+              title: title,
               subtitle: item['subtitle'] as String,
               gradientColors: item['colors'] as List<Color>,
               icon: item['icon'] as IconData,
-              onTap: () {},
+              onTap: () {
+                _openSystemPlaylist(
+                  title: title,
+                  description: item['subtitle'] as String,
+                  rule: rule,
+                  sourceType: sourceType,
+                  headerIcon: item['icon'] as IconData,
+                );
+              },
             ),
           );
         }).toList(),
@@ -247,7 +333,7 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
     );
   }
 
-  /// 3. 我的收藏卡片
+  /// 3. 我的收藏卡片。
   Widget _buildFavoritesCard(
     BuildContext context,
     AsyncValue<int> favoriteCountAsync,
@@ -314,7 +400,7 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
     );
   }
 
-  /// 4. 今日雷达
+  /// 4. 今日雷达。
   Widget _buildRecommendationCard(
     BuildContext context,
     List<HomeRadarItem> items,
@@ -445,7 +531,7 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
     );
   }
 
-  /// 5. 横向三列常听精选
+  /// 5. 横向三列常听精选。
   Widget _buildNewReleasesGrid(
     BuildContext context,
     List<HomeFavoriteItem> items,
