@@ -10,6 +10,7 @@ import '../../../player/models/play_request.dart';
 import '../../../player/models/playback_source.dart';
 import '../../../player/player_provider.dart';
 import '../../data/models/song_model.dart';
+import '../widgets/song_action_sheet.dart';
 import '../widgets/song_tile.dart';
 import '../widgets/song_tile_style.dart';
 
@@ -32,7 +33,7 @@ class SongListScreen extends ConsumerStatefulWidget {
   /// 播放来源名称（如歌单名称、专辑名称）
   final String? sourceName;
 
-  /// 是否显示返回按钮（歌单页为 true，Tab 首页为 false）
+  /// 是否显示返回按钮
   final bool showBackButton;
 
   /// 封面图标（当没有歌曲封面时使用）
@@ -43,7 +44,7 @@ class SongListScreen extends ConsumerStatefulWidget {
 
   /// 歌单页面移除歌曲的回调。
   ///
-  /// 其他页面不传，因此不会显示移除操作。
+  /// 其他页面不传，因此不会显示长按移除操作。
   final Future<void> Function(SongModel song)? onRemoveSong;
 
   /// 歌单页面添加歌曲。
@@ -88,8 +89,6 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
   final Random _random = Random();
 
   /// 无封面时的备用渐变。
-  ///
-  /// 数量准备得比较多，避免多个页面同时出现相同颜色。
   static const List<List<Color>> _fallbackGradients = [
     [Color(0xFFA29BFE), Color(0xFF6C5CE7)],
     [Color(0xFFFF9A9E), Color(0xFFFAD0C4)],
@@ -108,12 +107,14 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
   @override
   void initState() {
     super.initState();
+
     _scrollController = ScrollController();
   }
 
   @override
   void dispose() {
     _scrollController.dispose();
+
     super.dispose();
   }
 
@@ -145,10 +146,14 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
           controller: _scrollController,
           cacheExtent: 300,
           slivers: [
-            // 1. 沉浸式 SliverAppBar 向上滚动动画 Header
+            // =========================================================
+            // 1. 沉浸式 SliverAppBar Header
+            // =========================================================
             _buildSliverAppBar(),
 
+            // =========================================================
             // 2. 操作工具栏
+            // =========================================================
             SliverToBoxAdapter(
               child: Padding(
                 padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 8.h),
@@ -156,7 +161,9 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
               ),
             ),
 
+            // =========================================================
             // 3. 歌曲列表
+            // =========================================================
             if (widget.songList.isEmpty)
               SliverToBoxAdapter(
                 child: Container(
@@ -200,7 +207,10 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
                               _SongTileAdapter(
                                 index: index,
                                 song: widget.songList[index],
-                                onTap: () => _songTileOnTap(index: index),
+                                sourceType: widget.sourceType,
+                                onTap: () {
+                                  _songTileOnTap(index: index);
+                                },
                                 onRemoveSong: widget.onRemoveSong,
                               ),
                               if (!isLast)
@@ -220,7 +230,9 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
                 ),
               ),
 
+            // =========================================================
             // 4. 底部播放器留白
+            // =========================================================
             SliverToBoxAdapter(child: SizedBox(height: 100.h)),
           ],
         ),
@@ -255,7 +267,8 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
   List<Color> get _headerGradientColors {
     final song = _headerSong;
 
-    // 有封面歌曲：直接使用 SongPalette。
+    // 有封面歌曲：
+    // 直接使用 SongPalette。
     if (song != null) {
       final palette = song.palette;
 
@@ -271,7 +284,8 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
       ];
     }
 
-    // 没有任何歌曲封面：使用随机不重复颜色。
+    // 没有任何歌曲封面：
+    // 使用随机不重复颜色。
     return _fallbackGradientForCurrentSource;
   }
 
@@ -285,7 +299,8 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
       return _fallbackGradients[index];
     }
 
-    // 理论上 _prepareFallbackGradients() 已经提前分配。
+    // 理论上 _prepareFallbackGradients()
+    // 已经提前分配。
     // 这里再做一次保护。
     final newIndex = _takeUnusedFallbackGradientIndex();
 
@@ -320,8 +335,6 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
       }
     }
 
-    // 正常情况下不会用完。
-    //
     // 如果真的超过备用渐变数量，
     // 清空已使用记录重新随机。
     if (availableIndexes.isEmpty) {
@@ -353,7 +366,9 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
                 color: Colors.white,
                 size: 20.sp,
               ),
-              onPressed: () => Navigator.maybePop(context),
+              onPressed: () {
+                Navigator.maybePop(context);
+              },
             )
           : null,
       flexibleSpace: FlexibleSpaceBar(
@@ -442,12 +457,6 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
   }
 
   /// 顶部卡片左侧封面。
-  ///
-  /// 有歌曲封面：
-  ///   使用第一首有封面的歌曲的 thumbnail。
-  ///
-  /// 没有歌曲封面：
-  ///   使用原来的音乐图标。
   Widget _buildHeaderArtwork(SongModel? song) {
     final coverPath = song?.coverThumbnailPath;
 
@@ -522,6 +531,7 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
             style: TextStyle(fontSize: 13.sp, color: const Color(0xFF636E72)),
           ),
           const Spacer(),
+
           if (widget.onAddSongPressed != null)
             IconButton(
               constraints: const BoxConstraints(),
@@ -534,6 +544,7 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
               tooltip: '添加歌曲',
               onPressed: widget.onAddSongPressed,
             ),
+
           if (widget.onSortPressed != null)
             IconButton(
               constraints: const BoxConstraints(),
@@ -550,21 +561,30 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
     );
   }
 
+  /// 点击歌曲。
+  ///
+  /// 原有播放逻辑保持不变。
   void _songTileOnTap({required int index}) async {
     final controller = ref.read(playerControllerProvider.notifier);
+
     final playerState = ref.read(playerControllerProvider);
+
     final clickedSong = widget.songList[index];
 
+    // 点击当前正在播放/暂停的歌曲：
+    // 只切换播放状态，不重新开始播放。
     if (playerState?.currentSongId == clickedSong.id) {
       if (playerState!.isPlaying) {
         await controller.pause();
       } else {
         await controller.resume();
       }
+
       return;
     }
 
-    // 使用传入的 sourceType, sourceId, sourceName 动态构建 PlaybackSource
+    // 使用传入的 sourceType、sourceId、sourceName
+    // 动态构建 PlaybackSource。
     await controller.play(
       PlayRequest(
         source: PlaybackSource(
@@ -579,15 +599,18 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
   }
 }
 
+/// SongTile 与播放器状态之间的适配层。
 class _SongTileAdapter extends ConsumerWidget {
   final int index;
   final SongModel song;
+  final PlaybackSourceType sourceType;
   final VoidCallback onTap;
   final Future<void> Function(SongModel song)? onRemoveSong;
 
   const _SongTileAdapter({
     required this.index,
     required this.song,
+    required this.sourceType,
     required this.onTap,
     this.onRemoveSong,
   });
@@ -603,6 +626,7 @@ class _SongTileAdapter extends ConsumerWidget {
     );
 
     final isPlaying = isCurrentSong && isPlayingState;
+
     final isPaused = isCurrentSong && !isPlayingState;
 
     return GestureDetector(
@@ -614,6 +638,18 @@ class _SongTileAdapter extends ConsumerWidget {
         isPaused: isPaused,
         theme: SongTileTheme.colorful,
         onTap: onTap,
+
+        // ===========================================================
+        // 新增：
+        // 点击右侧三个点打开歌曲操作菜单。
+        // ===========================================================
+        onMoreTap: () {
+          SongActionSheet.show(
+            context: context,
+            song: song,
+            sourceType: sourceType,
+          );
+        },
       ),
     );
   }

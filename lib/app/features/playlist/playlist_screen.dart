@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/widget/kohane_action_sheet_item.dart';
-import '../../core/widget/kohane_custom_input_dialog.dart';
+import '../../core/widget/kohane_dialog.dart';
 import '../songs/data/models/song_palette.dart';
 import 'data/models/playlist_model.dart';
 import 'data/repositories/playlist_repository.dart';
@@ -54,7 +54,9 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
               padding: const EdgeInsets.only(right: 12),
               child: TextButton.icon(
                 style: TextButton.styleFrom(
-                  backgroundColor: const Color(0xFF6C5CE7).withOpacity(0.1),
+                  backgroundColor: const Color(
+                    0xFF6C5CE7,
+                  ).withValues(alpha: 0.1),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(20),
                   ),
@@ -214,7 +216,7 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
         borderRadius: BorderRadius.circular(18),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.08),
+            color: Colors.black.withValues(alpha: 0.08),
             blurRadius: 10,
             offset: const Offset(0, 2),
           ),
@@ -297,14 +299,6 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
   }
 
   /// 歌单副标题。
-  ///
-  /// 原来：
-  ///
-  /// 10 首歌曲 · 最近更新
-  ///
-  /// 现在：
-  ///
-  /// 10 首歌曲 · 我的收藏音乐
   String _buildPlaylistSubtitle(PlaylistModel playlist) {
     final description = playlist.description.trim();
 
@@ -316,12 +310,6 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
   }
 
   /// 歌单封面。
-  ///
-  /// 有歌曲封面：
-  /// 使用第一首有封面的歌曲。
-  ///
-  /// 没有歌曲封面：
-  /// 使用颜色渐变 + 音乐图标。
   Widget _buildPlaylistCover(
     PlaylistModel playlist,
     _PlaylistGradient gradient,
@@ -438,30 +426,48 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
   // ============================================================
 
   void _showCreatePlaylistDialog(BuildContext context) {
-    CustomInputDialog.show(
+    final nameController = TextEditingController();
+    final descController = TextEditingController();
+
+    showDialog<void>(
       context: context,
-      topIcon: Icons.playlist_add_rounded,
-      title: '新建歌单',
-      subtitle: '给自建歌单起个名字和描述',
-      inputHint: '请输入歌单名称',
-      descriptionHint: '请输入歌单描述（可选）',
-      showDescriptionField: true,
-      showCoverPicker: false,
-      confirmText: '创建',
-      cancelText: '取消',
-      onConfirmWithDescription: (playlistName, description) async {
-        final name = playlistName.trim();
+      builder: (dialogContext) => AppDialogTemplate(
+        topIcon: Icons.playlist_add_rounded,
+        title: '新建歌单',
+        subtitle: '给自建歌单起个名字和描述',
+        confirmText: '创建',
+        cancelText: '取消',
+        onConfirm: () async {
+          final name = nameController.text.trim();
+          if (name.isEmpty) return;
 
-        if (name.isEmpty) {
-          return;
-        }
+          Navigator.pop(dialogContext);
 
-        final repository = ref.read(playlistRepositoryProvider);
+          final repository = ref.read(playlistRepositoryProvider);
+          await repository.createPlaylist(
+            name,
+            description: descController.text.trim(),
+          );
 
-        await repository.createPlaylist(name, description: description.trim());
-
-        ref.invalidate(playlistsProvider);
-      },
+          ref.invalidate(playlistsProvider);
+        },
+        body: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: nameController,
+              autofocus: true,
+              decoration: _buildInputDecoration(context, '请输入歌单名称'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: descController,
+              maxLines: 2,
+              decoration: _buildInputDecoration(context, '请输入歌单描述（可选）'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -470,36 +476,64 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
   // ============================================================
 
   void _showEditPlaylistDialog(PlaylistModel playlist) {
-    CustomInputDialog.show(
+    final nameController = TextEditingController(text: playlist.name);
+    final descController = TextEditingController(text: playlist.description);
+
+    showDialog<void>(
       context: context,
-      topIcon: Icons.edit_rounded,
-      title: '编辑歌单',
-      subtitle: '修改歌单名称和描述',
-      inputHint: '请输入歌单名称',
-      initialValue: playlist.name,
-      descriptionHint: '请输入歌单描述（可选）',
-      initialDescription: playlist.description,
-      showDescriptionField: true,
-      showCoverPicker: false,
-      confirmText: '保存',
-      cancelText: '取消',
-      onConfirmWithDescription: (playlistName, description) async {
-        final name = playlistName.trim();
+      builder: (dialogContext) => AppDialogTemplate(
+        topIcon: Icons.edit_rounded,
+        title: '编辑歌单',
+        subtitle: '修改歌单名称和描述',
+        confirmText: '保存',
+        cancelText: '取消',
+        onConfirm: () async {
+          final name = nameController.text.trim();
+          if (name.isEmpty) return;
 
-        if (name.isEmpty) {
-          return;
-        }
+          Navigator.pop(dialogContext);
 
-        final repository = ref.read(playlistRepositoryProvider);
+          final repository = ref.read(playlistRepositoryProvider);
+          await repository.updatePlaylist(
+            playlistId: playlist.id,
+            name: name,
+            description: descController.text.trim(),
+          );
 
-        await repository.updatePlaylist(
-          playlistId: playlist.id,
-          name: name,
-          description: description.trim(),
-        );
+          ref.invalidate(playlistsProvider);
+        },
+        body: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: nameController,
+              autofocus: true,
+              decoration: _buildInputDecoration(context, '请输入歌单名称'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: descController,
+              maxLines: 2,
+              decoration: _buildInputDecoration(context, '请输入歌单描述（可选）'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
-        ref.invalidate(playlistsProvider);
-      },
+  InputDecoration _buildInputDecoration(BuildContext context, String hintText) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return InputDecoration(
+      hintText: hintText,
+      hintStyle: const TextStyle(color: Colors.grey, fontSize: 14),
+      filled: true,
+      fillColor: isDark ? Colors.white10 : const Color(0xFFF2F3F7),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide.none,
+      ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
     );
   }
 
@@ -508,54 +542,66 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
   // ============================================================
 
   Future<void> _deletePlaylist(PlaylistModel playlist) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await AppConfirmDialog.show(
       context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: const Text('删除歌单'),
-          content: Text(
-            '确定要删除“${playlist.name}”吗？\n\n'
-            '只会删除歌单，不会删除歌曲文件。',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.pop(context, false);
-              },
-              child: const Text('取消'),
-            ),
-            TextButton(
-              onPressed: () {
-                Navigator.pop(context, true);
-              },
-              child: const Text('删除', style: TextStyle(color: Colors.red)),
-            ),
-          ],
-        );
-      },
+      topIcon: Icons.delete_outline_rounded,
+      title: '移除歌单',
+      subtitle: '确定要移除“${playlist.name}”吗？\n仅移除歌单关联，不会删除本地音乐文件。',
+      confirmText: '移除',
+      cancelText: '取消',
+      isDestructive: true,
     );
 
-    if (confirmed != true) {
-      return;
-    }
+    if (confirmed) {
+      final repository = ref.read(playlistRepositoryProvider);
+      await repository.deletePlaylist(playlist.id);
 
-    final repository = ref.read(playlistRepositoryProvider);
+      ref.invalidate(playlistsProvider);
 
-    await repository.deletePlaylist(playlist.id);
-
-    ref.invalidate(playlistsProvider);
-
-    if (mounted) {
-      setState(() {
-        _selectedPlaylistIds.remove(playlist.id);
-        _fallbackGradientIndexes.remove(playlist.id);
-      });
+      if (mounted) {
+        setState(() {
+          _selectedPlaylistIds.remove(playlist.id);
+          _fallbackGradientIndexes.remove(playlist.id);
+        });
+      }
     }
   }
 
   // ============================================================
   // 批量删除
   // ============================================================
+
+  Future<void> _deleteSelectedPlaylists() async {
+    if (_selectedPlaylistIds.isEmpty) return;
+
+    final confirmed = await AppConfirmDialog.show(
+      context: context,
+      topIcon: Icons.delete_outline_rounded,
+      title: '批量移除歌单',
+      subtitle:
+          '确定要移除选中的 ${_selectedPlaylistIds.length} 个歌单吗？\n仅移除歌单关联，不会删除本地音乐文件。',
+      confirmText: '移除',
+      cancelText: '取消',
+      isDestructive: true,
+    );
+
+    if (confirmed) {
+      final repository = ref.read(playlistRepositoryProvider);
+
+      for (final id in _selectedPlaylistIds.toList()) {
+        await repository.deletePlaylist(id);
+      }
+
+      ref.invalidate(playlistsProvider);
+
+      if (mounted) {
+        setState(() {
+          _selectedPlaylistIds.clear();
+          _isBatchMode = false;
+        });
+      }
+    }
+  }
 
   Widget _buildBatchBottomBar() {
     final playlists = ref.read(playlistsProvider).value ?? [];
@@ -610,11 +656,7 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
             onPressed: _selectedPlaylistIds.isEmpty
                 ? null
                 : _deleteSelectedPlaylists,
-            icon: const Icon(
-              Icons.delete_outline_rounded,
-              color: Colors.white,
-              size: 18,
-            ),
+            icon: const Icon(Icons.delete_outline_rounded, color: Colors.white),
             label: Text(
               '删除 (${_selectedPlaylistIds.length})',
               style: const TextStyle(color: Colors.white),
@@ -625,130 +667,17 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
     );
   }
 
-  Future<void> _deleteSelectedPlaylists() async {
-    if (_selectedPlaylistIds.isEmpty) {
-      return;
-    }
-
-    final count = _selectedPlaylistIds.length;
-
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: const Text('删除歌单'),
-          content: Text(
-            '确定要删除选中的 $count 个歌单吗？\n\n'
-            '只会删除歌单，不会删除本地歌曲。',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.pop(context, false);
-              },
-              child: const Text('取消'),
-            ),
-            TextButton(
-              onPressed: () {
-                Navigator.pop(context, true);
-              },
-              child: const Text('删除', style: TextStyle(color: Colors.red)),
-            ),
-          ],
-        );
-      },
-    );
-
-    if (confirmed != true) {
-      return;
-    }
-
-    final repository = ref.read(playlistRepositoryProvider);
-
-    await repository.deletePlaylists(_selectedPlaylistIds.toList());
-
-    ref.invalidate(playlistsProvider);
-
-    if (mounted) {
-      setState(() {
-        for (final id in _selectedPlaylistIds) {
-          _fallbackGradientIndexes.remove(id);
-        }
-
-        _selectedPlaylistIds.clear();
-        _isBatchMode = false;
-      });
-    }
-  }
-
   // ============================================================
-  // 歌单颜色
+  // 渐变计算与辅助逻辑
   // ============================================================
 
   _PlaylistGradient _gradientForPlaylist(PlaylistModel playlist) {
-    final palette = playlist.firstSongPalette;
-
-    // ==========================================================
-    // 有封面
-    // ==========================================================
-
-    if (palette != null) {
-      return _gradientFromPalette(palette);
-    }
-
-    // ==========================================================
-    // 没有封面
-    // ==========================================================
-
-    final index = _getFallbackGradientIndex(playlist.id);
-
-    return _fallbackGradients[index];
-  }
-
-  /// 使用歌曲自己的 MeshGradient 调色板。
-  ///
-  /// 这里使用 5 个颜色，让歌单卡片颜色和歌曲播放器
-  /// 使用同一套视觉语言。
-  _PlaylistGradient _gradientFromPalette(SongPalette palette) {
-    return _PlaylistGradient(
-      card: [
-        palette.primary.withValues(alpha: 0.4),
-        palette.secondary.withValues(alpha: 0.4),
-      ],
-      cover: [palette.primary, palette.secondary],
+    final index = _fallbackGradientIndexes.putIfAbsent(
+      playlist.id,
+      () => Random().nextInt(_fallbackGradients.length),
     );
-  }
 
-  /// 为没有封面的歌单分配一个不重复的渐变。
-  int _getFallbackGradientIndex(String playlistId) {
-    final existing = _fallbackGradientIndexes[playlistId];
-
-    if (existing != null) {
-      return existing;
-    }
-
-    final usedIndexes = _fallbackGradientIndexes.values.toSet();
-
-    final available = <int>[];
-
-    for (var i = 0; i < _fallbackGradients.length; i++) {
-      if (!usedIndexes.contains(i)) {
-        available.add(i);
-      }
-    }
-
-    int index;
-
-    if (available.isNotEmpty) {
-      index = available[Random().nextInt(available.length)];
-    } else {
-      // 颜色池全部使用后才允许重复。
-      index = Random().nextInt(_fallbackGradients.length);
-    }
-
-    _fallbackGradientIndexes[playlistId] = index;
-
-    return index;
+    return _fallbackGradients[index % _fallbackGradients.length];
   }
 }
 
@@ -759,32 +688,21 @@ class _PlaylistGradient {
   const _PlaylistGradient({required this.card, required this.cover});
 }
 
-/// 没有歌曲封面时的备用渐变池。
-///
-/// 正常情况下会尽量保证同时存在的歌单颜色不重复。
-const List<_PlaylistGradient> _fallbackGradients = [
-  _PlaylistGradient(
-    card: [Color(0xFFFFF0F5), Color(0xFFFFE4E1)],
-    cover: [Color(0xFFFF9A9E), Color(0xFFFECFEF)],
+final List<_PlaylistGradient> _fallbackGradients = [
+  const _PlaylistGradient(
+    card: [Color(0xFFFFF0F5), Color(0xFFFFF6F0)],
+    cover: [Color(0xFFFF758C), Color(0xFFFF7EB3)],
   ),
-  _PlaylistGradient(
-    card: [Color(0xFFF0F8FF), Color(0xFFEBF0F8)],
-    cover: [Color(0xFFA1C4FD), Color(0xFFC2E9FB)],
+  const _PlaylistGradient(
+    card: [Color(0xFFEBF8FF), Color(0xFFF0FFF4)],
+    cover: [Color(0xFF4834D4), Color(0xFF686DE0)],
   ),
-  _PlaylistGradient(
-    card: [Color(0xFFF8F0FE), Color(0xFFF3E8FF)],
-    cover: [Color(0xFFE0C3FC), Color(0xFF8EC5FC)],
+  const _PlaylistGradient(
+    card: [Color(0xFFF5F0FF), Color(0xFFFFF0F5)],
+    cover: [Color(0xFF6C5CE7), Color(0xFFA29BFE)],
   ),
-  _PlaylistGradient(
-    card: [Color(0xFFFFF8E7), Color(0xFFFFEFD2)],
-    cover: [Color(0xFFFFD166), Color(0xFFFFA69E)],
-  ),
-  _PlaylistGradient(
-    card: [Color(0xFFEFFAF5), Color(0xFFDFF5EC)],
-    cover: [Color(0xFF84FAB0), Color(0xFF8FD3F4)],
-  ),
-  _PlaylistGradient(
-    card: [Color(0xFFF3F0FF), Color(0xFFE8E0FF)],
-    cover: [Color(0xFFA18CD1), Color(0xFFFBC2EB)],
+  const _PlaylistGradient(
+    card: [Color(0xFFFFF8E7), Color(0xFFFFF0F0)],
+    cover: [Color(0xFFE056FD), Color(0xFF686DE0)],
   ),
 ];

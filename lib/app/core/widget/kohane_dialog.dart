@@ -1,0 +1,239 @@
+import 'package:flutter/material.dart';
+
+///纯粹的对话框视觉容器
+class AppDialogTemplate extends StatelessWidget {
+  final IconData topIcon;
+  final List<Color>? iconGradientColors;
+  final String title;
+  final String? subtitle;
+  final Widget? body;
+  final String confirmText;
+  final String cancelText;
+  final Color? confirmButtonColor;
+  final bool isDestructive;
+  final VoidCallback? onConfirm;
+  final VoidCallback? onCancel;
+
+  const AppDialogTemplate({
+    Key? key,
+    required this.topIcon,
+    this.iconGradientColors,
+    required this.title,
+    this.subtitle,
+    this.body,
+    this.confirmText = '确定',
+    this.cancelText = '取消',
+    this.confirmButtonColor,
+    this.isDestructive = false,
+    this.onConfirm,
+    this.onCancel,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    // 根据主题或危险状态智能决定默认颜色
+    final theme = Theme.of(context);
+    final primaryColor = theme.primaryColor;
+    final destructiveColor = theme.colorScheme.error;
+
+    final activeColor =
+        confirmButtonColor ?? (isDestructive ? destructiveColor : primaryColor);
+
+    final effectiveGradient =
+        iconGradientColors ?? [activeColor.withOpacity(0.85), activeColor];
+
+    return Dialog(
+      backgroundColor: theme.dialogBackgroundColor,
+      elevation: 0,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(24, 28, 24, 16),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // 1. 顶部图标卡片
+              Container(
+                width: 60,
+                height: 60,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: effectiveGradient,
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(18),
+                  boxShadow: [
+                    BoxShadow(
+                      color: activeColor.withOpacity(0.25),
+                      blurRadius: 12,
+                      offset: const Offset(0, 6),
+                    ),
+                  ],
+                ),
+                child: Icon(topIcon, color: Colors.white, size: 30),
+              ),
+
+              const SizedBox(height: 16),
+
+              // 2. 标题
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+
+              // 3. 副标题
+              if (subtitle != null && subtitle!.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(
+                  subtitle!,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color:
+                        theme.textTheme.bodyMedium?.color?.withOpacity(0.6) ??
+                        Colors.grey,
+                  ),
+                ),
+              ],
+
+              // 4. 自定义内容区
+              if (body != null) ...[const SizedBox(height: 18), body!],
+
+              const SizedBox(height: 24),
+
+              // 5. 主确认按钮
+              SizedBox(
+                width: double.infinity,
+                height: 46,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: activeColor,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(23),
+                    ),
+                  ),
+                  onPressed: onConfirm,
+                  child: Text(
+                    confirmText,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 4),
+
+              // 6. 次要取消按钮
+              TextButton(
+                onPressed: onCancel ?? () => Navigator.pop(context, false),
+                child: Text(
+                  cancelText,
+                  style: TextStyle(
+                    color:
+                        theme.textTheme.bodyMedium?.color?.withOpacity(0.5) ??
+                        Colors.grey,
+                    fontSize: 14,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+///通用操作/危险确认弹窗
+class AppConfirmDialog {
+  static Future<bool> show({
+    required BuildContext context,
+    required String title,
+    String? subtitle,
+    IconData topIcon = Icons.warning_amber_rounded,
+    String confirmText = '确认',
+    String cancelText = '取消',
+    bool isDestructive = false,
+    List<Color>? iconGradientColors,
+  }) async {
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (context) => AppDialogTemplate(
+        topIcon: topIcon,
+        title: title,
+        subtitle: subtitle,
+        confirmText: confirmText,
+        cancelText: cancelText,
+        isDestructive: isDestructive,
+        iconGradientColors: iconGradientColors,
+        onConfirm: () => Navigator.pop(context, true),
+      ),
+    );
+    return result ?? false;
+  }
+}
+
+///通用基础输入弹窗
+class AppInputDialog {
+  static Future<String?> show({
+    required BuildContext context,
+    required String title,
+    String? subtitle,
+    String? initialValue,
+    String hintText = '请输入内容',
+    IconData topIcon = Icons.edit_outlined,
+    String confirmText = '保存',
+    String cancelText = '取消',
+    int maxLines = 1,
+    int? maxLength,
+  }) {
+    final controller = TextEditingController(text: initialValue);
+
+    return showDialog<String>(
+      context: context,
+      builder: (context) => AppDialogTemplate(
+        topIcon: topIcon,
+        title: title,
+        subtitle: subtitle,
+        confirmText: confirmText,
+        cancelText: cancelText,
+        onConfirm: () {
+          final text = controller.text.trim();
+          Navigator.pop(context, text.isEmpty ? null : text);
+        },
+        body: TextField(
+          controller: controller,
+          maxLines: maxLines,
+          maxLength: maxLength,
+          autofocus: true,
+          decoration: InputDecoration(
+            hintText: hintText,
+            hintStyle: const TextStyle(color: Colors.grey, fontSize: 14),
+            filled: true,
+            fillColor: Theme.of(context).brightness == Brightness.dark
+                ? Colors.white10
+                : const Color(0xFFF2F3F7),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: BorderSide.none,
+            ),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 12,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

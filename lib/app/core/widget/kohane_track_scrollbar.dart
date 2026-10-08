@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+///滚动条
 class KohaneTrackScrollbar extends StatefulWidget {
   final ScrollController controller;
   final Widget child;
@@ -10,6 +11,7 @@ class KohaneTrackScrollbar extends StatefulWidget {
   final int? segmentInterval; // 默认 null，null 时根据 totalCount 动态计算
   final Color? themeColor; // 滑块与轨道的主颜色
   final Color? secondaryColor; // 当前播放指示器、分割线与数字标签的颜色
+  final int hideDelayMillis; // 滚动条自动消失需要的毫秒数，默认 500ms
 
   const KohaneTrackScrollbar({
     super.key,
@@ -20,6 +22,7 @@ class KohaneTrackScrollbar extends StatefulWidget {
     this.segmentInterval,
     this.themeColor,
     this.secondaryColor,
+    this.hideDelayMillis = 500,
   });
 
   @override
@@ -47,15 +50,15 @@ class _KohaneTrackScrollbarState extends State<KohaneTrackScrollbar> {
 
   void _onScroll() {
     if (_isDragging) return;
-    _showScrollbarTemporarily(const Duration(milliseconds: 1500));
+    _showScrollbarTemporarily();
   }
 
-  void _showScrollbarTemporarily(Duration duration) {
+  void _showScrollbarTemporarily() {
     if (!_isVisible) {
       setState(() => _isVisible = true);
     }
     _hideTimer?.cancel();
-    _hideTimer = Timer(duration, () {
+    _hideTimer = Timer(Duration(milliseconds: widget.hideDelayMillis), () {
       if (mounted && !_isDragging) {
         setState(() => _isVisible = false);
       }
@@ -164,29 +167,29 @@ class _KohaneTrackScrollbarState extends State<KohaneTrackScrollbar> {
           behavior: HitTestBehavior.opaque,
           onTapDown: (details) {
             _isDragging = true;
-            _showScrollbarTemporarily(const Duration(seconds: 5));
+            _showScrollbarTemporarily();
             _handleGlobalTouch(details.globalPosition);
           },
           onTapUp: (_) {
             _isDragging = false;
-            _showScrollbarTemporarily(const Duration(seconds: 5));
+            _showScrollbarTemporarily();
           },
           onTapCancel: () {
             _isDragging = false;
-            _showScrollbarTemporarily(const Duration(seconds: 5));
+            _showScrollbarTemporarily();
           },
           onVerticalDragStart: (details) {
             _isDragging = true;
-            _showScrollbarTemporarily(const Duration(seconds: 5));
+            _showScrollbarTemporarily();
             _handleGlobalTouch(details.globalPosition);
           },
           onVerticalDragUpdate: (details) {
-            _showScrollbarTemporarily(const Duration(seconds: 5));
+            _showScrollbarTemporarily();
             _handleGlobalTouch(details.globalPosition);
           },
           onVerticalDragEnd: (_) {
             _isDragging = false;
-            _showScrollbarTemporarily(const Duration(seconds: 5));
+            _showScrollbarTemporarily();
           },
           child: Container(
             width: 44.w, // 放宽热区与数字渲染区域
