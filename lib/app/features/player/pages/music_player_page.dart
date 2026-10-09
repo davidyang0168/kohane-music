@@ -639,6 +639,7 @@ class TopOverlayLayer extends ConsumerWidget {
                       context,
                       nextMode.label,
                       position: KohaneToastPosition.bottom,
+                      bottomOffset: 100,
                     );
                   },
                 ),

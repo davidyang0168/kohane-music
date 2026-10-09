@@ -31,6 +31,7 @@ class SongModel {
     this.coverThumbnailPath,
     this.fileCreatedAt,
     this.modifiedTime,
+     this.fileModified,
 
     /// 歌曲调色板。
     this.palette = const SongPalette(
@@ -85,8 +86,14 @@ class SongModel {
   /// 数值越小越靠前。
   final int sortOrder;
 
-  /// 歌曲文件最后修改时间。
+  /// 歌曲文件最后修改时间。(音乐元数据里提取)
   final int? modifiedTime;
+
+  /// 文件系统层面的最后修改时间。
+  ///
+  /// 与 [modifiedTime]（音频标签内的时间）不同，
+  /// 该值来自文件系统 stat，用于增量扫描判断文件是否变更。
+  final int? fileModified;
 
   /// 歌曲颜色主题。
   final SongPalette palette;
@@ -130,9 +137,11 @@ class SongModel {
       addedAt: addedAt,
       sortOrder: sortOrder,
       modifiedTime: metadata.modifiedTime,
+      fileModified: file.modified,
       palette: palette ?? SongPalette.fallback(),
     );
   }
+
 
   /// 转换成 SQLite Map。
   Map<String, Object?> toMap() {
@@ -159,6 +168,7 @@ class SongModel {
       'file_created_at': fileCreatedAt,
       'added_at': addedAt,
       'modified_time': modifiedTime,
+      'file_modified': fileModified,
       'sort_order': sortOrder,
       ...palette.toMap(),
     };
@@ -189,6 +199,7 @@ class SongModel {
       fileCreatedAt: map['file_created_at'] as int?,
       addedAt: (map['added_at'] as int?) ?? 0,
       modifiedTime: map['modified_time'] as int?,
+        fileModified: map['file_modified'] as int?,
       sortOrder: (map['sort_order'] as int?) ?? 0,
       palette: SongPalette.fromMap(map),
     );

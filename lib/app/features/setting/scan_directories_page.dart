@@ -1,0 +1,478 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/widget/kohane_dialog.dart';
+import 'scan_file.dart';
+import 'scan_settings.dart';
+
+/// 扫描范围设置页。
+///
+/// 点击设置页「扫描音乐」后进入。
+///
+/// 页面内容：
+/// 1. 已配置的扫描目录列表（默认目录灰色显示、不可删除）
+/// 2. 操作区块（添加目录 + 开始扫描）
+/// 3. 全盘扫描（默认灰色低调展示，点击后先弹出确认对话框）
+class ScanDirectoriesPage extends ConsumerStatefulWidget {
+  const ScanDirectoriesPage({super.key});
+
+  @override
+  ConsumerState<ScanDirectoriesPage> createState() =>
+      _ScanDirectoriesPageState();
+}
+
+class _ScanDirectoriesPageState extends ConsumerState<ScanDirectoriesPage> {
+  List<String> _directories = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadDirectories();
+  }
+
+  Future<void> _loadDirectories() async {
+    final directories = await ScanSettings.getDirectories();
+
+    if (mounted) {
+      setState(() => _directories = directories);
+    }
+  }
+
+  Future<void> _addDirectory() async {
+    final picked = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) =>
+            const _DirectoryBrowserPage(initialPath: '/storage/emulated/0'),
+      ),
+    );
+
+    if (picked == null || _directories.contains(picked)) {
+      return;
+    }
+
+    final updated = [..._directories, picked];
+
+    await ScanSettings.saveDirectories(updated);
+
+    if (mounted) {
+      setState(() => _directories = updated);
+    }
+  }
+
+  Future<void> _removeDirectory(int index) async {
+    final updated = [..._directories]..removeAt(index);
+
+    await ScanSettings.saveDirectories(updated);
+
+    if (mounted) {
+      setState(() => _directories = updated);
+    }
+  }
+
+  /// 全盘扫描确认弹窗。
+  ///
+  /// 使用通用确认对话框（kohane_dialog），确认后才执行。
+  Future<void> _showFullDiskScanDialog() async {
+    final confirmed = await AppConfirmDialog.show(
+      context: context,
+      title: '全盘扫描',
+      subtitle: '将扫描整个设备存储，可能需要较长时间。\n平时使用「开始扫描」即可，全盘扫描用于兜底找不到的音乐。',
+      topIcon: Icons.dns_rounded,
+      confirmText: '开始全盘扫描',
+      iconGradientColors: const [Color(0xFFB2BEC3), Color(0xFF636E72)],
+    );
+
+    if (!confirmed || !mounted) {
+      return;
+    }
+
+    await ScanFile.handleFullDisk(context, ref);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFF7F9FC),
+      appBar: AppBar(
+        backgroundColor: const Color(0xFFF7F9FC),
+        elevation: 0,
+        centerTitle: false,
+        title: const Text(
+          '扫描音乐',
+          style: TextStyle(
+            color: Color(0xFF2D3436),
+            fontSize: 20,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ),
+      body: ListView(
+        // 底部留出 120 像素，避免内容被底部导航栏遮挡
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 120),
+        children: [
+          // 说明卡片
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: const Color(0xFF6C5CE7).withOpacity(0.08),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: const Text(
+              '开始扫描时，只会在以下目录中查找音乐文件，可显著缩短扫描时间。\n'
+              '找不到的音乐可以在这里添加对应文件夹。',
+              style: TextStyle(
+                fontSize: 13,
+                color: Color(0xFF2D3436),
+                height: 1.5,
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // 目录列表（缩减垂直间距）
+          //
+          // 默认扫描目录（ScanSettings.defaultDirectories）：
+          // - 灰色字体显示
+          // - 不显示删除按钮，不可删除
+          ...List.generate(_directories.length, (index) {
+            final directory = _directories[index];
+
+            // 是否为默认扫描目录
+            final isDefault = ScanSettings.defaultDirectories.contains(
+              directory,
+            );
+
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Container(
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.02),
+                      blurRadius: 10,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: ListTile(
+                  dense: true,
+                  visualDensity: const VisualDensity(vertical: -1),
+                  leading: Icon(
+                    Icons.folder_rounded,
+                    color: isDefault
+                        ? const Color(0xFFB2BEC3)
+                        : const Color(0xFF6C5CE7),
+                    size: 22,
+                  ),
+                  title: Text(
+                    directory,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w500,
+                      // 默认目录用灰色字体，与普通目录区分
+                      color: isDefault ? Colors.grey : const Color(0xFF2D3436),
+                    ),
+                  ),
+                  // 默认目录不可删除，不显示删除按钮
+                  trailing: isDefault
+                      ? null
+                      : IconButton(
+                          icon: const Icon(
+                            Icons.delete_outline_rounded,
+                            color: Colors.grey,
+                            size: 20,
+                          ),
+                          onPressed: () => _removeDirectory(index),
+                        ),
+                ),
+              ),
+            );
+          }),
+
+          const SizedBox(height: 10),
+
+          // 操作区块（包含“添加目录”与“开始扫描”）
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(18),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.02),
+                  blurRadius: 10,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
+            child: Column(
+              children: [
+                // 1. 添加目录
+                InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: _addDirectory,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 8,
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF6C5CE7).withOpacity(0.12),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Icon(
+                            Icons.folder_special_rounded,
+                            color: Color(0xFF00CEC9),
+                            size: 20,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        const Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '添加目录',
+                                style: TextStyle(
+                                  fontSize: 14.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF2D3436),
+                                ),
+                              ),
+                              SizedBox(height: 2),
+                              Text(
+                                '将新的文件夹加入扫描范围',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: Colors.grey,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Icon(
+                          Icons.chevron_right_rounded,
+                          color: Color(0xFFDFE6E9),
+                          size: 22,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 8),
+                  child: Divider(height: 1, color: Color(0xFFF1F2F6)),
+                ),
+                // 2. 开始扫描（主操作）
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    onPressed: () => ScanFile.handle(context, ref),
+                    icon: const Icon(Icons.play_arrow_rounded),
+                    label: const Text(
+                      '开始扫描',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color.fromARGB(255, 17, 169, 169),
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: 16),
+
+          // 全盘扫描（默认灰色低调显示，表示不推荐点）
+          SizedBox(
+            width: double.infinity,
+            child: TextButton.icon(
+              onPressed: _showFullDiskScanDialog,
+              icon: const Icon(Icons.dns_rounded, size: 18),
+              label: const Text(
+                '全盘扫描',
+                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500),
+              ),
+              style: TextButton.styleFrom(
+                backgroundColor: const Color(0xFFECEFF1),
+                foregroundColor: const Color(0xFF636E72),
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 内置目录浏览器。
+///
+/// 不依赖第三方文件选择器，直接用 dart:io 浏览目录。
+class _DirectoryBrowserPage extends StatefulWidget {
+  const _DirectoryBrowserPage({required this.initialPath});
+
+  final String initialPath;
+
+  @override
+  State<_DirectoryBrowserPage> createState() => _DirectoryBrowserPageState();
+}
+
+class _DirectoryBrowserPageState extends State<_DirectoryBrowserPage> {
+  late String _currentPath;
+
+  List<Directory> _subDirectories = const [];
+
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _currentPath = widget.initialPath;
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+
+    final directories = <Directory>[];
+
+    try {
+      await for (final entity in Directory(
+        _currentPath,
+      ).list(followLinks: false)) {
+        if (entity is! Directory) {
+          continue;
+        }
+
+        final name = entity.path.split('/').last;
+
+        // 跳过隐藏目录
+        if (name.startsWith('.')) {
+          continue;
+        }
+
+        directories.add(entity);
+      }
+
+      directories.sort((a, b) => a.path.compareTo(b.path));
+    } catch (_) {
+      // 无权限或目录不存在时保持空列表
+    }
+
+    if (mounted) {
+      setState(() {
+        _subDirectories = directories;
+        _loading = false;
+      });
+    }
+  }
+
+  void _enter(Directory directory) {
+    setState(() => _currentPath = directory.path);
+    _load();
+  }
+
+  void _goUp() {
+    final index = _currentPath.lastIndexOf('/');
+
+    if (index <= 0) {
+      return;
+    }
+
+    setState(() => _currentPath = _currentPath.substring(0, index));
+    _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final canGoUp = _currentPath.lastIndexOf('/') > 0;
+
+    return Scaffold(
+      backgroundColor: const Color(0xFFF7F9FC),
+      appBar: AppBar(
+        backgroundColor: const Color(0xFFF7F9FC),
+        elevation: 0,
+        title: Text(
+          _currentPath,
+          style: const TextStyle(fontSize: 14, color: Color(0xFF2D3436)),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(_currentPath),
+            child: const Text(
+              '选择此文件夹',
+              style: TextStyle(
+                color: Color(0xFF6C5CE7),
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          if (canGoUp)
+            ListTile(
+              leading: const Icon(Icons.arrow_upward_rounded),
+              title: const Text('上一级目录'),
+              onTap: _goUp,
+            ),
+          Expanded(
+            child: _loading
+                ? const Center(
+                    child: CircularProgressIndicator(color: Color(0xFF6C5CE7)),
+                  )
+                : ListView.builder(
+                    itemCount: _subDirectories.length,
+                    itemBuilder: (context, index) {
+                      final directory = _subDirectories[index];
+                      final name = directory.path.split('/').last;
+
+                      return ListTile(
+                        leading: const Icon(
+                          Icons.folder_rounded,
+                          color: Color(0xFF00CEC9),
+                        ),
+                        title: Text(
+                          name,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            color: Color(0xFF2D3436),
+                          ),
+                        ),
+                        trailing: const Icon(
+                          Icons.chevron_right_rounded,
+                          color: Color(0xFFDFE6E9),
+                        ),
+                        onTap: () => _enter(directory),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}

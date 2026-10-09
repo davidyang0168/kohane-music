@@ -6,6 +6,7 @@ import 'dart:io';
 class MusicScannerConfig {
   const MusicScannerConfig({
     this.rootPath = '/storage/emulated/0',
+    this.rootPaths = const [],
     this.minDuration = const Duration(seconds: 30),
     this.maxFileSize = 500 * 1024 * 1024,
     this.maxConcurrentParsers = 2,
@@ -15,7 +16,20 @@ class MusicScannerConfig {
        assert(maxFileSize > 0);
 
   /// 扫描根目录。
+  ///
+  /// 仅在 [rootPaths] 为空时生效。
   final String rootPath;
+
+  /// 多个扫描根目录。
+  ///
+  /// 非空时优先于 [rootPath]，依次扫描每个目录并合并结果。
+  /// 多目录模式下，个别目录不存在或不可访问时会自动跳过，
+  /// 不影响其他目录。
+  final List<String> rootPaths;
+
+  /// 实际参与扫描的根目录列表。
+  List<String> get effectiveRootPaths =>
+      rootPaths.isNotEmpty ? List.unmodifiable(rootPaths) : [rootPath];
 
   /// 音乐最小时长。
   ///
@@ -61,6 +75,7 @@ class MusicScannerConfig {
 }
 
 /// 扫描到的音乐文件。
+/// 扫描到的音乐文件。
 class MusicFile {
   const MusicFile({
     required this.path,
@@ -68,6 +83,7 @@ class MusicFile {
     required this.extension,
     required this.size,
     required this.duration,
+    required this.modified,
   });
 
   /// 文件完整路径。
@@ -87,6 +103,11 @@ class MusicFile {
   /// 音频时长，单位：毫秒。
   final int duration;
 
+  /// 文件最后修改时间，单位：毫秒。
+  ///
+  /// 用于增量扫描时判断文件是否变更。
+  final int modified;
+
   Duration get durationValue => Duration(milliseconds: duration);
 
   @override
@@ -96,7 +117,8 @@ class MusicFile {
         'fileName: $fileName, '
         'extension: $extension, '
         'size: $size, '
-        'duration: $duration'
+        'duration: $duration, '
+        'modified: $modified'
         ')';
   }
 }
@@ -203,76 +225,95 @@ class MusicFileScanner {
     var skippedFiles = 0;
 
     try {
-      final root = Directory(config.rootPath);
+      final roots = config.effectiveRootPaths;
+      final isMultiRoot = roots.length > 1;
 
-      try {
-        if (!await root.exists()) {
-          throw FileSystemException('扫描目录不存在', config.rootPath);
-        }
-      } catch (e) {
-        if (e is FileSystemException) rethrow;
-        throw FileSystemException('无法访问根目录或缺乏权限', config.rootPath);
-      }
-
-      await for (final entity in _listFiles(root)) {
+      for (final rootPath in roots) {
         if (_cancelled) {
           break;
         }
 
-        if (entity is! File) {
-          continue;
+        final root = Directory(rootPath);
+
+        try {
+          if (!await root.exists()) {
+            if (isMultiRoot) {
+              // 多目录模式下，单个目录不存在直接跳过，不影响其他目录
+              continue;
+            }
+
+            throw FileSystemException('扫描目录不存在', rootPath);
+          }
+        } catch (e) {
+          if (e is FileSystemException) rethrow;
+
+          if (isMultiRoot) {
+            continue;
+          }
+
+          throw FileSystemException('无法访问根目录或缺乏权限', rootPath);
         }
 
-        if (!_isMusicFile(entity.path)) {
-          continue;
-        }
-
-        scannedFiles++;
-
-        _emitProgress(
-          scannedFiles: scannedFiles,
-          parsedFiles: parsedFiles,
-          matchedFiles: result.length,
-          skippedFiles: skippedFiles,
-          currentPath: entity.path,
-        );
-
-        // 限制并发数量
-        final future = _pool.run(() async {
+        await for (final entity in _listFiles(root)) {
           if (_cancelled) {
-            return null;
+            break;
           }
 
-          final music = await _parseFile(entity);
-
-          if (music == null) {
-            skippedFiles++;
-            return null;
+          if (entity is! File) {
+            continue;
           }
 
-          if (music.duration <= config.minDuration.inMilliseconds) {
-            skippedFiles++;
-            return null;
+          if (!_isMusicFile(entity.path)) {
+            continue;
           }
 
-          return music;
-        });
-
-        future.then((music) {
-          parsedFiles++;
-
-          if (music != null) {
-            result.add(music);
-          }
+          scannedFiles++;
 
           _emitProgress(
             scannedFiles: scannedFiles,
             parsedFiles: parsedFiles,
             matchedFiles: result.length,
             skippedFiles: skippedFiles,
-            currentPath: null,
+            currentPath: entity.path,
           );
-        });
+
+          // 限制并发数量
+          final future = _pool.run(() async {
+            if (_cancelled) {
+              return null;
+            }
+
+            final music = await _parseFile(entity);
+
+            if (music == null) {
+              skippedFiles++;
+              return null;
+            }
+
+            if (music.duration <= config.minDuration.inMilliseconds) {
+              skippedFiles++;
+              return null;
+            }
+
+            return music;
+          });
+
+          future.then((music) {
+            parsedFiles++;
+
+            if (music != null) {
+              result.add(music);
+            }
+
+            _emitProgress(
+              scannedFiles: scannedFiles,
+              parsedFiles: parsedFiles,
+              matchedFiles: result.length,
+              skippedFiles: skippedFiles,
+              currentPath: null,
+            );
+          });
+        }
       }
 
       // 等待并发队列完成
@@ -289,6 +330,7 @@ class MusicFileScanner {
       _running = false;
     }
   }
+
 
   /// 递归遍历文件。
   ///
@@ -432,6 +474,7 @@ class MusicFileScanner {
         extension: extension,
         size: stat.size,
         duration: duration,
+        modified: stat.modified.millisecondsSinceEpoch,
       );
     } catch (_) {
       // 单个文件无权限访问、损坏或格式异常，跳过该文件

@@ -15,7 +15,10 @@ class AppDatabase {
   ///
   /// v2：
   /// - 新增 favorite_songs 收藏表
-  static const int _databaseVersion = 2;
+  ///
+  /// v3：
+  /// - songs 表新增 file_modified 列（文件修改时间，用于增量扫描）
+  static const int _databaseVersion = 3;
 
   Database? _db;
 
@@ -77,6 +80,8 @@ class AppDatabase {
         added_at INTEGER NOT NULL,
 
         modified_time INTEGER,
+
+        file_modified INTEGER,
 
         sort_order INTEGER NOT NULL DEFAULT 0,
 
@@ -330,6 +335,17 @@ class AppDatabase {
       'short_description': '今日雷达歌曲数量',
       'full_description': '首页“今日雷达”系统推荐歌曲的候选数量。实际页面最多展示3首，但播放按钮会加载这里配置的完整歌曲数量。',
     });
+
+    // ============================================================
+    // 默认扫描目录
+    // ============================================================
+
+    await db.insert('app_settings', {
+      'key': 'scan_directories',
+      'value': '["/storage/emulated/0/Music","/storage/emulated/0/Download"]',
+      'short_description': '默认扫描目录',
+      'full_description': '开始扫描时查找音乐文件的目录列表，JSON 数组格式。默认目录不可删除，可添加自定义目录。',
+    });
   }
 
   /// 数据库升级。
@@ -345,6 +361,14 @@ class AppDatabase {
           sort_order INTEGER NOT NULL DEFAULT 0
         )
       ''');
+    }
+
+    // ============================================================
+    // v2 -> v3
+    // ============================================================
+    if (oldVersion < 3) {
+      // songs 表新增 file_modified 列，用于增量扫描判断文件是否变更
+      await db.execute('ALTER TABLE songs ADD COLUMN file_modified INTEGER');
     }
   }
 

@@ -298,6 +298,163 @@ class MusicRepository {
     await file.delete();
   }
 
+    /// 根据扫描结果增量同步音乐库。
+  ///
+  /// 与 [rebuildMusicLibrary] 的区别：
+  ///
+  /// 文件未变更（路径 + 大小 + fileModified 一致）的歌曲：
+  /// - 跳过元数据读取、封面保存、取色等耗时操作
+  /// - 直接保留数据库中的旧记录
+  ///
+  /// 新增或变更的歌曲：
+  /// - 走完整的元数据读取流程
+  /// - 保留旧记录的 addedAt / sortOrder / fileCreatedAt
+  ///
+  /// 消失的歌曲：
+  /// - 删除歌曲记录，并清理收藏、历史、队列等关联数据
+  Future<MusicLibrarySyncResult> syncMusicLibrary(
+    List<MusicFile> musicFiles,
+  ) async {
+    // ============================================================
+    // 1. 先读取旧音乐库
+    // ============================================================
+
+    final oldSongs = await _database.getAllSongs();
+
+    final oldSongsById = <String, SongModel>{
+      for (final song in oldSongs) song.id: song,
+    };
+
+    // ============================================================
+    // 2. 对比签名，分离出「未变更 / 新增 / 变更」三类
+    // ============================================================
+
+    final toInsert = <SongModel>[];
+    final toUpdate = <SongModel>[];
+    final currentIds = <String>{};
+    var unchanged = 0;
+
+    for (final file in musicFiles) {
+      final songId = createSongId(file.path);
+
+      currentIds.add(songId);
+
+      final oldSong = oldSongsById[songId];
+
+      // 签名一致：文件大小和修改时间都没变，直接复用旧记录。
+      // 这是增量扫描的核心提速点——不读元数据、不存封面、不取色。
+      if (oldSong != null &&
+          oldSong.size == file.size.toString() &&
+          oldSong.fileModified == file.modified) {
+        unchanged++;
+        continue;
+      }
+
+      try {
+        final song = await _buildSong(
+          file,
+          addedAt: oldSong?.addedAt,
+          sortOrder: oldSong?.sortOrder,
+          fileCreatedAt: oldSong?.fileCreatedAt,
+        );
+
+        if (oldSong == null) {
+          toInsert.add(song);
+        } else {
+          toUpdate.add(song);
+        }
+      } catch (e) {
+        print('读取音乐失败: ${file.path}\n$e');
+      }
+    }
+
+    final removedSongs = oldSongs
+        .where((song) => !currentIds.contains(song.id))
+        .toList();
+
+    // ============================================================
+    // 3. 事务内应用变更
+    // ============================================================
+
+    final db = await _database.database;
+
+    await db.transaction((txn) async {
+      // 3.1 移除消失的歌曲，并清理关联数据
+      for (final song in removedSongs) {
+        final songId = song.id;
+
+        await txn.delete(
+          'playlist_songs',
+          where: 'song_id = ?',
+          whereArgs: [songId],
+        );
+        await txn.delete(
+          'favorite_songs',
+          where: 'song_id = ?',
+          whereArgs: [songId],
+        );
+        await txn.delete(
+          'play_history',
+          where: 'song_id = ?',
+          whereArgs: [songId],
+        );
+        await txn.delete(
+          'play_hourly_stats',
+          where: 'song_id = ?',
+          whereArgs: [songId],
+        );
+        await txn.delete(
+          'playback_queue',
+          where: 'song_id = ?',
+          whereArgs: [songId],
+        );
+        await txn.update(
+          'playback_state',
+          {'current_song_id': null, 'is_playing': 0},
+          where: 'current_song_id = ?',
+          whereArgs: [songId],
+        );
+
+        await _database.deleteSong(txn, songId);
+      }
+
+      // 3.2 插入新增歌曲
+      if (toInsert.isNotEmpty) {
+        await _database.insertSongs(txn, toInsert);
+      }
+
+      // 3.3 更新变更歌曲
+      for (final song in toUpdate) {
+        await txn.update(
+          'songs',
+          song.toMap(),
+          where: 'id = ?',
+          whereArgs: [song.id],
+        );
+      }
+    });
+
+    // ============================================================
+    // 4. 删除已移除歌曲的封面文件（事务外执行文件 IO）
+    // ============================================================
+
+    for (final song in removedSongs) {
+      await _deleteIfExists(song.coverOriginalPath);
+
+      if (song.coverThumbnailPath != song.coverOriginalPath) {
+        await _deleteIfExists(song.coverThumbnailPath);
+      }
+    }
+
+    return MusicLibrarySyncResult(
+      total: currentIds.length,
+      inserted: toInsert.length,
+      updated: toUpdate.length,
+      removed: removedSongs.length,
+      unchanged: unchanged,
+    );
+  }
+
 
   /// 获取全部歌曲。
   Future<List<SongModel>> getSongs() {
@@ -308,4 +465,31 @@ class MusicRepository {
   Future<SongModel?> getSongById(String id) {
     return _database.getSongById(id);
   }
+}
+
+
+/// 增量同步音乐库的结果统计。
+class MusicLibrarySyncResult {
+  const MusicLibrarySyncResult({
+    required this.total,
+    required this.inserted,
+    required this.updated,
+    required this.removed,
+    required this.unchanged,
+  });
+
+  /// 同步后音乐库的总歌曲数。
+  final int total;
+
+  /// 本次新增的歌曲数。
+  final int inserted;
+
+  /// 本次重新解析（文件有变更）的歌曲数。
+  final int updated;
+
+  /// 本次从音乐库移除的歌曲数。
+  final int removed;
+
+  /// 文件未变更、直接复用旧记录的歌曲数。
+  final int unchanged;
 }

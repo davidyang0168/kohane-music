@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:kohane/app/features/setting/scan_directories_page.dart';
 import 'package:kohane/app/features/setting/scan_file.dart';
 
 class SettingPage extends ConsumerWidget {
@@ -64,18 +65,16 @@ class SettingPage extends ConsumerWidget {
                     iconBgColor: const Color(0xFF6C5CE7),
                     title: '扫描音乐',
                     subtitle: '全盘扫描本地音频文件',
-                    onTap: () => ScanFile.handle(context, ref),
-                  ),
-                  _buildDivider(),
-                  _buildListTile(
-                    icon: Icons.folder_special_rounded,
-                    iconBgColor: const Color(0xFF00CEC9),
-                    title: '音乐目录',
-                    subtitle: '管理音乐扫描文件夹路径',
                     onTap: () {
-                      // 音乐目录设置
+                      // 打开扫描范围页面，在该页面内开始扫描
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const ScanDirectoriesPage(),
+                        ),
+                      );
                     },
                   ),
+                  _buildDivider(),
                   _buildDivider(),
                   _buildListTile(
                     icon: Icons.cleaning_services_rounded,
