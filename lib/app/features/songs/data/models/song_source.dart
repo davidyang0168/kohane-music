@@ -52,16 +52,16 @@ enum SongSourceType {
   // 类型快捷判断 Getter
   // =========================================================
 
-  bool get isLibrary => this == SongSourceType.library;
-  bool get isPlaylist => this == SongSourceType.playlist;
-  bool get isAlbum => this == SongSourceType.album;
-  bool get isArtist => this == SongSourceType.artist;
-  bool get isSearch => this == SongSourceType.search;
-  bool get isFavorites => this == SongSourceType.favorites;
-  bool get isHistory => this == SongSourceType.history;
+  bool get isFromLibrary => this == SongSourceType.library;
+  bool get isFromPlaylist => this == SongSourceType.playlist;
+  bool get isFromAlbum => this == SongSourceType.album;
+  bool get isFromArtist => this == SongSourceType.artist;
+  bool get isFromSearch => this == SongSourceType.search;
+  bool get isFromFavorites => this == SongSourceType.favorites;
+  bool get isFromHistory => this == SongSourceType.history;
 
-  /// 是否为系统推荐/首页卡片类型
-  bool get isSystem =>
+  /// 是否来自于系统推荐/首页卡片类型
+  bool get isFromSystem =>
       this == SongSourceType.systemRoaming ||
       this == SongSourceType.systemLoop ||
       this == SongSourceType.systemSequence ||
@@ -96,14 +96,14 @@ class SongSource {
   // 类型快捷判断 Getter（直接透传 `type` 的状态）
   // =========================================================
 
-  bool get isLibrary => type.isLibrary;
-  bool get isPlaylist => type.isPlaylist;
-  bool get isAlbum => type.isAlbum;
-  bool get isArtist => type.isArtist;
-  bool get isSearch => type.isSearch;
-  bool get isFavorites => type.isFavorites;
-  bool get isHistory => type.isHistory;
-  bool get isSystem => type.isSystem;
+  bool get isFromLibrary => type.isFromLibrary;
+  bool get isFromPlaylist => type.isFromPlaylist;
+  bool get isFromAlbum => type.isFromAlbum;
+  bool get isFromArtist => type.isFromArtist;
+  bool get isFromSearch => type.isFromSearch;
+  bool get isFromFavorites => type.isFromFavorites;
+  bool get isFromHistory => type.isFromHistory;
+  bool get isFromSystem => type.isFromSystem;
 
   /// 根据 [SongSourceType] 获取默认的来源名称。
   static String? _getDefaultName(SongSourceType type) {
@@ -141,11 +141,7 @@ class SongSource {
   }
 
   /// 校验规则逻辑。
-  static bool _validateSource(
-    SongSourceType type,
-    String? id,
-    String? name,
-  ) {
+  static bool _validateSource(SongSourceType type, String? id, String? name) {
     switch (type) {
       // 需要 id 和 name 的类型。
       case SongSourceType.playlist:

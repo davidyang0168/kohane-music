@@ -12,6 +12,7 @@ import '../../../favorite/data/repositories/favorite_repository.dart';
 import '../../../favorite/presentation/providers/favorite_provider.dart';
 import '../../../playlist/data/models/playlist_model.dart';
 import '../../../playlist/data/repositories/playlist_repository.dart';
+import '../../../playlist/playlist_provider.dart';
 import '../../data/models/song_model.dart';
 import '../../data/models/song_source.dart';
 
@@ -22,18 +23,8 @@ class SongActionSheet {
   static Future<void> show({
     required BuildContext context,
     required SongModel song,
-    required SongSourceType sourceType,
+    required SongSource source,
   }) async {
-    final isPlaylist = sourceType == SongSourceType.playlist;
-    final isLibrary = sourceType == SongSourceType.library;
-    final isFavoritePage = sourceType == SongSourceType.favorites;
-    final isSystemPlaylist =
-        sourceType == SongSourceType.systemRecentPlayed ||
-        sourceType == SongSourceType.systemRecentAdded ||
-        sourceType == SongSourceType.systemMostPlayed ||
-        sourceType == SongSourceType.systemLeastPlayed ||
-        sourceType == SongSourceType.systemRadar;
-
     final favoriteRepository = FavoriteRepository();
     final isFavorite = await favoriteRepository.isFavorite(song.id);
 
@@ -81,16 +72,19 @@ class SongActionSheet {
           unawaited(_showPlaylistSelectionSheet(context: context, song: song));
         },
       ),
-      ActionSheetItem(
-        id: 'remove_from_playlist',
-        icon: Icons.remove_circle_outline_rounded,
-        title: '移除',
-        isDestructive: true,
-        onTap: () {
-          // UI-only：暂不处理歌单移除。
-        },
-      ),
-      if (isLibrary) ...[
+      if (source.isFromPlaylist)
+        ActionSheetItem(
+          id: 'remove_from_playlist',
+          icon: Icons.remove_circle_outline_rounded,
+          title: '移除',
+          isDestructive: true,
+          onTap: () {
+            unawaited(
+              _removeFromPlaylist(context: context, song: song, source: source),
+            );
+          },
+        ),
+      if (source.isFromLibrary) ...[
         ActionSheetItem(
           id: 'delete_file',
           icon: Icons.delete_outline_rounded,
@@ -139,6 +133,41 @@ class SongActionSheet {
       context,
       isFavorite ? '已取消收藏' : '已添加到我的收藏',
       added: !isFavorite,
+      position: KohaneToastPosition.bottom,
+    );
+  }
+
+  ///移除歌单中的歌曲
+  static Future<void> _removeFromPlaylist({
+    required BuildContext context,
+    required SongModel song,
+    required SongSource source,
+  }) async {
+    final playlistId = source.id;
+
+    if (playlistId == null || playlistId.isEmpty) {
+      return;
+    }
+
+    await PlaylistRepository.instance.removeSongFromPlaylist(
+      playlistId: playlistId,
+      songId: song.id,
+    );
+
+    if (!context.mounted) {
+      return;
+    }
+
+    final container = ProviderScope.containerOf(context);
+
+    container.invalidate(playlistsProvider);
+    container.invalidate(playlistProvider(playlistId));
+    container.invalidate(playlistSongsProvider(playlistId));
+    container.invalidate(playlistSongIdsProvider(playlistId));
+
+    KohaneToast.success(
+      context,
+      '已从歌单移除',
       position: KohaneToastPosition.bottom,
     );
   }

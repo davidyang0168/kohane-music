@@ -183,7 +183,7 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
                               _SongTileAdapter(
                                 index: index,
                                 song: widget.songList[index],
-                                sourceType: widget.source.type,
+                                source:  widget.source,
                                 onTap: () {
                                   _songTileOnTap(index: index);
                                 },
@@ -630,14 +630,14 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
 class _SongTileAdapter extends ConsumerWidget {
   final int index;
   final SongModel song;
-  final SongSourceType sourceType;
+  final SongSource source;
   final VoidCallback onTap;
   final Future<void> Function(SongModel song)? onRemoveSong;
 
   const _SongTileAdapter({
     required this.index,
     required this.song,
-    required this.sourceType,
+    required this.source,
     required this.onTap,
     this.onRemoveSong,
   });
@@ -668,7 +668,7 @@ class _SongTileAdapter extends ConsumerWidget {
           SongActionSheet.show(
             context: context,
             song: song,
-            sourceType: sourceType,
+            source: source,
           );
         },
       ),
