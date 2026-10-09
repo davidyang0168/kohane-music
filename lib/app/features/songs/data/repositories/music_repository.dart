@@ -1,5 +1,6 @@
 
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -215,6 +216,88 @@ class MusicRepository {
       thumbnail: thumbnail,
     );
   }
+
+/// 从音乐库移除。
+  ///
+  /// 删除歌曲记录、两张封面，以及引用这首歌的关联数据。
+  /// 不删除音频文件。
+  Future<void> removeFromLibrary(SongModel song) async {
+    final db = await _database.database;
+    final songId = song.id;
+
+    await db.transaction((txn) async {
+      await txn.delete(
+        'playlist_songs',
+        where: 'song_id = ?',
+        whereArgs: [songId],
+      );
+      await txn.delete(
+        'favorite_songs',
+        where: 'song_id = ?',
+        whereArgs: [songId],
+      );
+      await txn.delete(
+        'play_history',
+        where: 'song_id = ?',
+        whereArgs: [songId],
+      );
+      await txn.delete(
+        'play_hourly_stats',
+        where: 'song_id = ?',
+        whereArgs: [songId],
+      );
+      await txn.delete(
+        'playback_queue',
+        where: 'song_id = ?',
+        whereArgs: [songId],
+      );
+      await txn.update(
+        'playback_state',
+        {'current_song_id': null, 'is_playing': 0},
+        where: 'current_song_id = ?',
+        whereArgs: [songId],
+      );
+
+      await _database.deleteSong(txn, songId);
+    });
+
+    await _deleteIfExists(song.coverOriginalPath);
+
+    if (song.coverThumbnailPath != song.coverOriginalPath) {
+      await _deleteIfExists(song.coverThumbnailPath);
+    }
+  }
+
+  /// 删除歌曲文件。
+  ///
+  /// 先执行 [removeFromLibrary]，再删除音频文件。
+  ///
+  /// 返回 false：音乐库记录已经删除，但音频文件删除失败。
+  Future<bool> deleteSongFile(SongModel song) async {
+    await removeFromLibrary(song);
+
+    try {
+      await _deleteIfExists(song.path);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _deleteIfExists(String? path) async {
+    if (path == null || path.trim().isEmpty) {
+      return;
+    }
+
+    final file = File(path);
+
+    if (!await file.exists()) {
+      return;
+    }
+
+    await file.delete();
+  }
+
 
   /// 获取全部歌曲。
   Future<List<SongModel>> getSongs() {

@@ -13,7 +13,7 @@ import 'carousel_banner_card.dart';
 import 'data/home_repository.dart';
 
 class SystemPlaylistPage extends ConsumerStatefulWidget {
-  const SystemPlaylistPage({Key? key}) : super(key: key);
+  const SystemPlaylistPage({super.key});
 
   @override
   ConsumerState<SystemPlaylistPage> createState() => _SystemPlaylistPageState();

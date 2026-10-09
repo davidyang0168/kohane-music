@@ -7,6 +7,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
 import '../../../../core/widget/kohane_action_sheet_item.dart';
+import '../../../../core/widget/kohane_dialog.dart';
 import '../../../../core/widget/kohane_toast.dart';
 import '../../../favorite/data/repositories/favorite_repository.dart';
 import '../../../favorite/presentation/providers/favorite_provider.dart';
@@ -15,6 +16,8 @@ import '../../../playlist/data/repositories/playlist_repository.dart';
 import '../../../playlist/playlist_provider.dart';
 import '../../data/models/song_model.dart';
 import '../../data/models/song_source.dart';
+import '../../data/repositories/music_repository.dart';
+import '../providers/song_list_provider.dart';
 
 ///点击更多的弹窗
 class SongActionSheet {
@@ -86,12 +89,37 @@ class SongActionSheet {
         ),
       if (source.isFromLibrary) ...[
         ActionSheetItem(
+          id: 'remove_from_library',
+          icon: Icons.remove_circle_outline_rounded,
+          title: '移除',
+          isDestructive: true,
+          onTap: () {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!context.mounted) {
+                return;
+              }
+
+              unawaited(
+                _confirmRemoveFromLibrary(context: context, song: song),
+              );
+            });
+          },
+        ),
+        ActionSheetItem(
           id: 'delete_file',
           icon: Icons.delete_outline_rounded,
           title: '删除文件',
           isDestructive: true,
           onTap: () {
-            // UI-only：暂不处理删除文件。
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!context.mounted) {
+                return;
+              }
+
+              unawaited(
+                _confirmDeleteLibraryFile(context: context, song: song),
+              );
+            });
           },
         ),
       ],
@@ -170,6 +198,111 @@ class SongActionSheet {
       '已从歌单移除',
       position: KohaneToastPosition.bottom,
     );
+  }
+
+  static Future<void> _confirmRemoveFromLibrary({
+    required BuildContext context,
+    required SongModel song,
+  }) async {
+    final confirmed = await AppConfirmDialog.show(
+      context: context,
+      title: '从音乐库移除',
+      subtitle: '将移除「${_songTitle(song)}」，并删除封面和关联数据。音频文件会保留。',
+      topIcon: Icons.remove_circle_outline_rounded,
+      confirmText: '移除',
+      isDestructive: true,
+    );
+
+    if (!confirmed || !context.mounted) {
+      return;
+    }
+
+    final repository = MusicRepository();
+
+    try {
+      await repository.removeFromLibrary(song);
+    } catch (_) {
+      if (!context.mounted) {
+        return;
+      }
+
+      KohaneToast.error(context, '移除失败', position: KohaneToastPosition.bottom);
+      return;
+    }
+
+    if (!context.mounted) {
+      return;
+    }
+
+    _invalidateLibraryProviders(context, song.id);
+
+    KohaneToast.success(
+      context,
+      '已从音乐库移除',
+      position: KohaneToastPosition.bottom,
+    );
+  }
+
+  static Future<void> _confirmDeleteLibraryFile({
+    required BuildContext context,
+    required SongModel song,
+  }) async {
+    final confirmed = await AppConfirmDialog.show(
+      context: context,
+      title: '⚠️ 删除文件',
+      subtitle: '将删除「${_songTitle(song)}」的音频文件，并移除音乐库记录、封面和关联数据。',
+      topIcon: Icons.delete_outline_rounded,
+      confirmText: '删除',
+      isDestructive: true,
+    );
+
+    if (!confirmed || !context.mounted) {
+      return;
+    }
+
+    final repository = MusicRepository();
+    final bool fileDeleted;
+
+    try {
+      fileDeleted = await repository.deleteSongFile(song);
+    } catch (_) {
+      if (!context.mounted) {
+        return;
+      }
+
+      KohaneToast.error(context, '删除失败', position: KohaneToastPosition.bottom);
+      return;
+    }
+
+    if (!context.mounted) {
+      return;
+    }
+
+    _invalidateLibraryProviders(context, song.id);
+
+    if (!fileDeleted) {
+      KohaneToast.error(
+        context,
+        '音乐库已移除，但音频文件删除失败',
+        position: KohaneToastPosition.bottom,
+      );
+      return;
+    }
+
+    KohaneToast.success(context, '已删除文件', position: KohaneToastPosition.bottom);
+  }
+
+  static void _invalidateLibraryProviders(BuildContext context, String songId) {
+    final container = ProviderScope.containerOf(context);
+
+    container.invalidate(songsProvider);
+    container.invalidate(favoriteSongsProvider);
+    container.invalidate(favoriteCountProvider);
+    container.invalidate(favoriteStatusProvider(songId));
+    container.invalidate(playlistsProvider);
+    container.invalidate(playlistProvider);
+    container.invalidate(playlistSongsProvider);
+    container.invalidate(playlistSongIdsProvider);
   }
 
   static Future<void> _showPlaylistSelectionSheet({

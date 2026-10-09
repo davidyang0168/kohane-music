@@ -96,4 +96,11 @@ class MusicDatabase {
 
     return SongModel.fromMap(rows.first);
   }
+
+  /// 删除一首歌曲。
+  ///
+  /// 只删除 songs 表。关联表由 MusicRepository 在同一个事务里清理。
+  Future<void> deleteSong(DatabaseExecutor db, String id) async {
+    await db.delete('songs', where: 'id = ?', whereArgs: [id]);
+  }
 }
