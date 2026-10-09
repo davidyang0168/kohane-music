@@ -8,6 +8,7 @@ import 'package:kohane/app/features/songs/presentation/providers/song_list_provi
 import 'package:kohane/app/features/setting/repair_index_page.dart';
 import 'package:kohane/app/features/home/data/home_repository.dart';
 import 'package:kohane/app/features/songs/data/models/song_source.dart';
+import 'package:kohane/app/features/setting/statistics/statistics_page.dart';
 
 class SettingPage extends ConsumerWidget {
   const SettingPage({super.key});
@@ -56,6 +57,11 @@ class SettingPage extends ConsumerWidget {
                     subtitle: '查看你的听歌偏好与时长统计',
                     onTap: () {
                       // 跳转数据统计
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const StatisticsPage(),
+                        ),
+                      );
                     },
                   ),
                 ]),
@@ -70,7 +76,7 @@ class SettingPage extends ConsumerWidget {
                     icon: Icons.find_in_page_rounded,
                     iconBgColor: const Color(0xFF6C5CE7),
                     title: '扫描音乐',
-                    subtitle: '全盘扫描本地音频文件',
+                    subtitle: '扫描本地音频文件',
                     onTap: () {
                       // 打开扫描范围页面，在该页面内开始扫描
                       Navigator.of(context).push(
