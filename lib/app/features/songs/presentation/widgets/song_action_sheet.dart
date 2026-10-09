@@ -19,6 +19,7 @@ import '../../../playlist/playlist_provider.dart';
 import '../../data/models/song_model.dart';
 import '../../data/models/song_source.dart';
 import '../../data/repositories/music_repository.dart';
+import '../../data/services/lyrico_editor_service.dart';
 import '../providers/song_list_provider.dart';
 
 ///点击更多的弹窗
@@ -75,6 +76,20 @@ class SongActionSheet {
         closeOnTap: false,
         onTap: () {
           unawaited(_showPlaylistSelectionSheet(context: context, song: song));
+        },
+      ),
+      // ============================================================
+      // Lyrico 外部编辑接入
+      //
+      // 打开 Lyrico 编辑该歌曲的标签 / 歌词 / 封面。
+      // 保存成功后返回会自动刷新音乐库数据。
+      // ============================================================
+      ActionSheetItem(
+        id: 'edit_tags_lyrico',
+        icon: Icons.edit_note_rounded,
+        title: '编辑标签（Lyrico）',
+        onTap: () {
+          unawaited(_openLyricoEditor(context: context, song: song));
         },
       ),
       if (source.isFromPlaylist)
@@ -274,6 +289,89 @@ class SongActionSheet {
     KohaneToast.success(
       context,
       '已从歌单移除',
+      position: KohaneToastPosition.bottom,
+    );
+  }
+
+  /// 使用 Lyrico 编辑歌曲的标签 / 歌词 / 封面。
+  ///
+  /// Lyrico 保存成功并返回后，
+  /// 自动重新读取该歌曲并刷新相关 Provider。
+  static Future<void> _openLyricoEditor({
+    required BuildContext context,
+    required SongModel song,
+  }) async {
+    if (!context.mounted) {
+      return;
+    }
+
+    final result = await LyricoEditorService.instance.openEditor(
+      filePath: song.path,
+      songId: song.id,
+      onReturnRefresh: () {
+        unawaited(_refreshSongAfterEdit(context: context, songId: song.id));
+      },
+    );
+
+    if (!context.mounted) {
+      return;
+    }
+
+    switch (result) {
+      case LyricoEditResult.launched:
+        // 已拉起 Lyrico。
+        //
+        // 不做任何提示，
+        // 保存返回后由 onReturnRefresh 统一刷新并提示。
+        break;
+
+      case LyricoEditResult.notInstalled:
+        KohaneToast.warning(
+          context,
+          '未安装 Lyrico，请先安装后再编辑标签',
+          position: KohaneToastPosition.bottom,
+        );
+
+      case LyricoEditResult.error:
+        KohaneToast.error(
+          context,
+          LyricoEditorService.instance.lastError ?? '无法打开 Lyrico',
+          position: KohaneToastPosition.bottom,
+        );
+    }
+  }
+
+  /// Lyrico 返回后刷新歌曲数据。
+  static Future<void> _refreshSongAfterEdit({
+    required BuildContext context,
+    required String songId,
+  }) async {
+    final repository = MusicRepository();
+
+    try {
+      await repository.refreshSong(songId);
+    } catch (_) {
+      if (!context.mounted) {
+        return;
+      }
+
+      KohaneToast.error(
+        context,
+        '刷新歌曲信息失败',
+        position: KohaneToastPosition.bottom,
+      );
+      return;
+    }
+
+    if (!context.mounted) {
+      return;
+    }
+
+    _invalidateLibraryProviders(context, songId);
+
+    KohaneToast.success(
+      context,
+      '歌曲信息已更新',
       position: KohaneToastPosition.bottom,
     );
   }

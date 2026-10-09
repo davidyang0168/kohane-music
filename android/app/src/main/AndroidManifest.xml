@@ -37,6 +37,27 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+
+        <!--
+          供 Lyrico 等外部应用读取 / 写入原始音频文件的 FileProvider。
+
+          Lyrico 外部编辑接入要求：
+          - 支持 URI 授权（grantUriPermissions）
+          - 指向原始音频文件（见 res/xml/file_paths.xml）
+
+          包名使用 ${applicationId} 占位符，
+          debug / release 构建自动匹配。
+        -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

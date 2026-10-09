@@ -1,4 +1,3 @@
-
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -140,18 +139,13 @@ class MusicRepository {
     final cover = metadata.cover;
 
     if (cover != null && cover.isNotEmpty) {
-      final result = await _saveCover(
-        songId: songId,
-        cover: cover,
-      );
+      final result = await _saveCover(songId: songId, cover: cover);
 
       originalCoverPath = result.originalPath;
       thumbnailCoverPath = result.thumbnailPath;
 
       if (result.thumbnailBytes != null) {
-        palette = await _paletteService.generate(
-          result.thumbnailBytes!,
-        );
+        palette = await _paletteService.generate(result.thumbnailBytes!);
       }
     }
 
@@ -204,10 +198,7 @@ class MusicRepository {
     );
 
     final thumbnail = Uint8List.fromList(
-      img.encodeJpg(
-        thumbnailImage,
-        quality: 60,
-      ),
+      img.encodeJpg(thumbnailImage, quality: 60),
     );
 
     return _coverStorage.save(
@@ -217,7 +208,7 @@ class MusicRepository {
     );
   }
 
-/// 从音乐库移除。
+  /// 从音乐库移除。
   ///
   /// 删除歌曲记录、两张封面，以及引用这首歌的关联数据。
   /// 不删除音频文件。
@@ -298,7 +289,7 @@ class MusicRepository {
     await file.delete();
   }
 
-    /// 根据扫描结果增量同步音乐库。
+  /// 根据扫描结果增量同步音乐库。
   ///
   /// 与 [rebuildMusicLibrary] 的区别：
   ///
@@ -455,6 +446,81 @@ class MusicRepository {
     );
   }
 
+  /// 重新读取并刷新一首歌的元数据、封面与调色板。
+  ///
+  /// 使用场景：
+  /// Lyrico 等外部标签编辑器保存成功后，
+  /// 调用此方法刷新音乐库中对应歌曲的数据。
+  ///
+  /// 与 [syncMusicLibrary] 的区别：
+  /// 只处理一首歌，不做全库对比，开销极小。
+  ///
+  /// 保留 addedAt / sortOrder / fileCreatedAt，
+  /// 封面重新生成，路径变化的旧封面文件会被删除。
+  ///
+  /// 返回刷新后的 SongModel。
+  /// 歌曲不存在或文件已丢失时返回 null（或旧数据）。
+  Future<SongModel?> refreshSong(String songId) async {
+    final oldSong = await _database.getSongById(songId);
+
+    if (oldSong == null) {
+      return null;
+    }
+
+    // 文件已不存在：不改动数据库，直接返回旧数据。
+    if (!await File(oldSong.path).exists()) {
+      return oldSong;
+    }
+
+    final song = await _buildSong(
+      _musicFileFromSong(oldSong),
+      addedAt: oldSong.addedAt,
+      sortOrder: oldSong.sortOrder,
+      fileCreatedAt: oldSong.fileCreatedAt,
+    );
+
+    final db = await _database.database;
+
+    await db.update(
+      'songs',
+      song.toMap(),
+      where: 'id = ?',
+      whereArgs: [song.id],
+    );
+
+    // 封面可能换了格式（例如 jpg -> png），
+    // 清理与本次结果不同的旧封面文件。
+    if (song.coverOriginalPath != oldSong.coverOriginalPath) {
+      await _deleteIfExists(oldSong.coverOriginalPath);
+    }
+
+    if (song.coverThumbnailPath != oldSong.coverThumbnailPath &&
+        song.coverThumbnailPath != oldSong.coverOriginalPath) {
+      await _deleteIfExists(oldSong.coverThumbnailPath);
+    }
+
+    return song;
+  }
+
+  /// 从已有 SongModel 重建 MusicFile。
+  ///
+  /// size / modified 重新从文件系统读取：
+  /// 外部标签写入会改变文件大小和修改时间。
+  ///
+  /// duration 复用旧记录：
+  /// 标签编辑不会改变音频时长，而完整时长解析开销较大。
+  MusicFile _musicFileFromSong(SongModel song) {
+    final stat = File(song.path).statSync();
+
+    return MusicFile(
+      path: song.path,
+      fileName: song.fileName,
+      extension: song.extension,
+      size: stat.size,
+      duration: int.tryParse(song.duration) ?? 0,
+      modified: stat.modified.millisecondsSinceEpoch,
+    );
+  }
 
   /// 获取全部歌曲。
   Future<List<SongModel>> getSongs() {
@@ -466,7 +532,6 @@ class MusicRepository {
     return _database.getSongById(id);
   }
 }
-
 
 /// 增量同步音乐库的结果统计。
 class MusicLibrarySyncResult {

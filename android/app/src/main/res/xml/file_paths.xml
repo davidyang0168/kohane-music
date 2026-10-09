@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  FileProvider 路径配置。
+  用途：把绝对路径转换成 content:// URI，供 Lyrico 等外部应用
+  读取 / 写入原始音频文件（外部编辑接入）。
+
+  注意：
+  必须指向「原始音频文件」而不是缓存副本，
+  否则 Lyrico 保存的修改不会体现在播放器中。
+-->
+<paths>
+    <!-- 共享存储设备（/storage/emulated/0 等）下的音乐文件 -->
+    <external-path
+        name="external"
+        path="." />
+
+    <!--
+      兜底：部分设备的外部存储挂载点（如 removable SD 卡）
+      不在 external-path 覆盖范围内，用 root-path 保证
+      任意可访问路径都能生成 URI。
+
+      本应用本身持有 MANAGE_EXTERNAL_STORAGE 权限，
+      此处暴露范围与 App 自身可访问范围一致。
+    -->
+    <root-path
+        name="root"
+        path="." />
+</paths>
