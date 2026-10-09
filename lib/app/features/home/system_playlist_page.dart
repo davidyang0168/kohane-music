@@ -219,7 +219,7 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
       {
         'title': '智能推荐',
         'subtitle': '此刻听什么',
-        'colors': [const Color(0xFFEDE9FE), const Color(0xFFDDD6FE)],
+        'colors': [const Color(0xFFE0E7FF), const Color(0xFFC7D2FE)],
         'icon': Icons.auto_awesome,
         'rule': 'smartRecommend',
         'sourceType': SongSourceType.systemSmartRecommend,
@@ -227,7 +227,7 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
       {
         'title': '最近播放',
         'subtitle': '播放记录',
-        'colors': [const Color(0xFFFFE3EC), const Color(0xFFFFC6D9)],
+        'colors': [const Color(0xFFFFE4EC), const Color(0xFFFFC9D9)],
         'icon': Icons.history,
         'rule': 'recentPlayed',
         'sourceType': SongSourceType.systemRecentPlayed,
@@ -235,7 +235,7 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
       {
         'title': '最近添加',
         'subtitle': '最新入库',
-        'colors': [const Color(0xFFE1F5FE), const Color(0xFFB3E5FC)],
+        'colors': [const Color(0xFFE0F2FE), const Color(0xFFBAE6FD)],
         'icon': Icons.add_circle_outline,
         'rule': 'recentAdded',
         'sourceType': SongSourceType.systemRecentAdded,
@@ -243,7 +243,7 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
       {
         'title': '最常播放',
         'subtitle': '播放排行',
-        'colors': [const Color(0xFFE8F5E9), const Color(0xFFC8E6C9)],
+        'colors': [const Color(0xFFD1FAE5), const Color(0xFFA7F3D0)],
         'icon': Icons.bar_chart,
         'rule': 'mostPlayed',
         'sourceType': SongSourceType.systemMostPlayed,
@@ -251,7 +251,7 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
       {
         'title': '最少播放',
         'subtitle': '寻找冷门',
-        'colors': [const Color(0xFFFFF3E0), const Color(0xFFFFE0B2)],
+        'colors': [const Color(0xFFFEF3C7), const Color(0xFFFDE68A)],
         'icon': Icons.hourglass_empty_rounded,
         'rule': 'leastPlayed',
         'sourceType': SongSourceType.systemLeastPlayed,
@@ -361,7 +361,7 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(20),
           gradient: const LinearGradient(
-            colors: [Color(0xFFEBE7FF), Color(0xFFDCD6FF)],
+            colors: [Color(0xFFFFE4E6), Color(0xFFFECDD3)],
             begin: Alignment.centerLeft,
             end: Alignment.centerRight,
           ),
@@ -433,13 +433,13 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(20),
           gradient: const LinearGradient(
-            colors: [Color(0xFFD4F1F4), Color(0xFF75E6DA)],
+            colors: [Color(0xFFCFFAFE), Color(0xFF67E8F9)],
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),
           boxShadow: const [
             BoxShadow(
-              color: Color(0x4D75E6DA),
+              color: Color(0x4D67E8F9),
               blurRadius: 10,
               offset: Offset(0, 4),
             ),
@@ -469,8 +469,6 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
                     ),
                   ],
                 ),
-
-                // 播放 / 暂停按钮
                 Consumer(
                   builder: (context, ref, child) {
                     final playerState = ref.watch(playerControllerProvider);
@@ -481,25 +479,20 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
                     final isPlaying =
                         isRadarSource && playerState?.isPlaying == true;
 
-                    return IconButton(
+                    return HeartbeatPlayButton(
+                      isPlaying: isPlaying,
                       onPressed: items.isEmpty
                           ? null
                           : () => _toggleRadarPlayback(items),
-                      icon: Icon(
-                        isPlaying
-                            ? Icons.pause_circle_filled
-                            : Icons.play_circle_fill,
-                        color: Colors.black87,
-                        size: 36,
-                      ),
+                      themeColor: const Color(0xFF0E7490),
+                      size: 40,
+                      iconSize: 25,
                     );
                   },
                 ),
               ],
             ),
-
             const SizedBox(height: 12),
-
             if (items.isEmpty)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 12),
@@ -792,4 +785,130 @@ class _HomePageData {
 
   final List<HomeRadarItem> radar;
   final List<HomeFavoriteItem> frequentlyListened;
+}
+
+/// 带心跳缩放的播放/暂停按钮。
+///
+/// 仅在 [isPlaying] 为 true 时启动动画，暂停时停止并复位，
+/// 避免无意义的 ticker 消耗。
+class HeartbeatPlayButton extends StatefulWidget {
+  const HeartbeatPlayButton({
+    super.key,
+    required this.isPlaying,
+    this.onPressed,
+    this.themeColor = const Color(0xFFEE7968),
+    this.size = 40,
+    this.iconSize = 25,
+  });
+
+  final bool isPlaying;
+  final VoidCallback? onPressed;
+  final Color themeColor;
+  final double size;
+  final double iconSize;
+
+  @override
+  State<HeartbeatPlayButton> createState() => _HeartbeatPlayButtonState();
+}
+
+class _HeartbeatPlayButtonState extends State<HeartbeatPlayButton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<double> _animation;
+
+  @override
+  void initState() {
+    super.initState();
+
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 650),
+    );
+
+    _animation = TweenSequence<double>([
+      TweenSequenceItem(
+        tween: Tween<double>(
+          begin: 1.0,
+          end: 1.22,
+        ).chain(CurveTween(curve: Curves.easeOut)),
+        weight: 45,
+      ),
+      TweenSequenceItem(
+        tween: Tween<double>(
+          begin: 1.22,
+          end: 1.0,
+        ).chain(CurveTween(curve: Curves.easeInOut)),
+        weight: 55,
+      ),
+    ]).animate(_controller);
+
+    _syncAnimation();
+  }
+
+  @override
+  void didUpdateWidget(covariant HeartbeatPlayButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+
+    if (oldWidget.isPlaying != widget.isPlaying) {
+      _syncAnimation();
+    }
+  }
+
+  void _syncAnimation() {
+    if (widget.isPlaying) {
+      if (!_controller.isAnimating) {
+        _controller.repeat();
+      }
+    } else {
+      _controller.stop();
+      _controller.value = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final button = Container(
+      width: widget.size,
+      height: widget.size,
+      decoration: BoxDecoration(
+        color: widget.isPlaying ? Colors.white : widget.themeColor,
+        shape: BoxShape.circle,
+        boxShadow: [
+          BoxShadow(
+            color: widget.isPlaying
+                ? widget.themeColor.withOpacity(0.65)
+                : Colors.black.withOpacity(0.12),
+            blurRadius: widget.isPlaying ? 16 : 8,
+            spreadRadius: widget.isPlaying ? 3 : 0,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Icon(
+        widget.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+        color: widget.isPlaying ? widget.themeColor : Colors.white,
+        size: widget.iconSize,
+      ),
+    );
+
+    return GestureDetector(
+      onTap: widget.onPressed,
+      behavior: HitTestBehavior.opaque,
+      child: SizedBox(
+        width: widget.size + 4,
+        height: widget.size + 4,
+        child: Center(
+          child: widget.isPlaying
+              ? ScaleTransition(scale: _animation, child: button)
+              : button,
+        ),
+      ),
+    );
+  }
 }

@@ -1,12 +1,16 @@
 import 'dart:io';
+import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/play_mode.dart';
 import '../player_provider.dart';
+import '../../../core/widget/kohane_toast.dart';
+import '../../favorite/data/repositories/favorite_repository.dart';
+import '../../favorite/presentation/providers/favorite_provider.dart';
+import '../../songs/data/models/song_source.dart';
 
 /// 音乐播放器页面。
 ///
@@ -54,29 +58,13 @@ class _MusicPlayerPageState extends ConsumerState<MusicPlayerPage>
   Widget build(BuildContext context) {
     super.build(context);
 
-    // =============================================================
-    // 当前播放器状态
-    // =============================================================
-
     final playbackState = ref.watch(playerControllerProvider);
 
-    // =============================================================
-    // 当前歌曲
-    // =============================================================
-
     final songAsync = ref.watch(currentSongProvider);
-
-    // =============================================================
-    // 播放状态
-    // =============================================================
 
     final isPlaying = playbackState?.isPlaying ?? false;
 
     final position = Duration(milliseconds: playbackState?.positionMs ?? 0);
-
-    // =============================================================
-    // 当前歌曲信息
-    // =============================================================
 
     final song = songAsync.hasValue ? songAsync.value : null;
 
@@ -88,9 +76,11 @@ class _MusicPlayerPageState extends ConsumerState<MusicPlayerPage>
         ? song!.artist!
         : '未知歌手';
 
-    // =============================================================
-    // 页面
-    // =============================================================
+    final SongSource? source = playbackState?.source;
+
+    final String? songId = song?.id;
+
+    final String? extension = song?.extension;
 
     return songAsync.when(
       loading: () {
@@ -102,9 +92,11 @@ class _MusicPlayerPageState extends ConsumerState<MusicPlayerPage>
           isPlaying: isPlaying,
           position: position,
           duration: Duration.zero,
+          source: source,
+          songId: songId,
+          extension: extension,
         );
       },
-
       error: (error, stack) {
         return _buildPage(
           title: '加载歌曲失败',
@@ -114,9 +106,11 @@ class _MusicPlayerPageState extends ConsumerState<MusicPlayerPage>
           isPlaying: isPlaying,
           position: position,
           duration: Duration.zero,
+          source: source,
+          songId: songId,
+          extension: extension,
         );
       },
-
       data: (song) {
         if (song == null) {
           return _buildPage(
@@ -127,12 +121,14 @@ class _MusicPlayerPageState extends ConsumerState<MusicPlayerPage>
             isPlaying: isPlaying,
             position: position,
             duration: Duration.zero,
+            source: source,
+            songId: null,
+            extension: extension,
           );
         }
 
         return FutureBuilder<_CoverBytes>(
           future: _loadCover(song),
-
           builder: (context, snapshot) {
             final cover = snapshot.data;
 
@@ -144,6 +140,9 @@ class _MusicPlayerPageState extends ConsumerState<MusicPlayerPage>
               isPlaying: isPlaying,
               position: position,
               duration: _parseDuration(song.duration),
+              source: source,
+              songId: song.id,
+              extension: extension,
             );
           },
         );
@@ -163,6 +162,9 @@ class _MusicPlayerPageState extends ConsumerState<MusicPlayerPage>
     required bool isPlaying,
     required Duration position,
     required Duration duration,
+    required SongSource? source,
+    required String? songId,
+    required String? extension,
   }) {
     final screenSize = MediaQuery.of(context).size;
     final screenHeight = screenSize.height;
@@ -182,31 +184,18 @@ class _MusicPlayerPageState extends ConsumerState<MusicPlayerPage>
 
     return Scaffold(
       backgroundColor: Colors.transparent,
-
       body: Stack(
         children: [
-          // ===========================================================
-          // 1. 高斯模糊背景
-          // ===========================================================
           Positioned.fill(
             child: RepaintBoundary(child: _buildBlurBackground(blurCover)),
           ),
-
-          // ===========================================================
-          // 2. 中间封面
-          // ===========================================================
           Positioned(
             top: topBarHeight,
             bottom: bottomControlsHeight,
             left: 0,
             right: 0,
-
             child: RepaintBoundary(child: _buildCenterCover(highResCover)),
           ),
-
-          // ===========================================================
-          // 3. 动态明暗保护
-          // ===========================================================
           Positioned.fill(
             child: IgnorePointer(
               child: Container(
@@ -214,24 +203,18 @@ class _MusicPlayerPageState extends ConsumerState<MusicPlayerPage>
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-
                     colors: const [
                       Colors.black54,
                       Colors.transparent,
                       Colors.transparent,
                       Colors.black87,
                     ],
-
                     stops: [0.0, topStop + 0.2, bottomStop - 0.2, 1.0],
                   ),
                 ),
               ),
             ),
           ),
-
-          // ===========================================================
-          // 4. UI
-          // ===========================================================
           Positioned.fill(
             child: TopOverlayLayer(
               title: title,
@@ -240,6 +223,9 @@ class _MusicPlayerPageState extends ConsumerState<MusicPlayerPage>
               position: position,
               duration: duration,
               playMode: widget.playMode,
+              source: source,
+              songId: songId,
+              extension: extension,
               onBackPressed: widget.onBackPressed,
               onPlayPausePressed: widget.onPlayPausePressed,
               onPreviousPressed: widget.onPreviousPressed,
@@ -449,7 +435,7 @@ String _formatDuration(Duration duration) {
 }
 
 /// 播放器顶部控制层。
-class TopOverlayLayer extends StatelessWidget {
+class TopOverlayLayer extends ConsumerWidget {
   final String title;
   final String artist;
 
@@ -459,6 +445,13 @@ class TopOverlayLayer extends StatelessWidget {
   final Duration duration;
 
   final PlayMode playMode;
+
+  /// 当前播放队列来源（展示用 name，不在 UI 里判断 SongSourceType）。
+  final SongSource? source;
+
+  /// 当前歌曲 ID，用于收藏状态。
+  final String? songId;
+  final String? extension;
 
   final VoidCallback? onBackPressed;
   final VoidCallback? onPlayPausePressed;
@@ -471,50 +464,53 @@ class TopOverlayLayer extends StatelessWidget {
 
   const TopOverlayLayer({
     super.key,
-
     required this.title,
     required this.artist,
     required this.isPlaying,
     required this.position,
     required this.duration,
     required this.playMode,
-
+    this.source,
+    this.songId,
     this.onBackPressed,
     this.onPlayPausePressed,
     this.onPreviousPressed,
     this.onNextPressed,
     this.onSeek,
     this.onPlayModeChanged,
+    this.extension,
   });
 
   @override
-  Widget build(BuildContext context) {
-    // 判定当前全局模式是处于左侧功能区（随机/顺序）还是右侧功能区（单曲/列表循环）
+  Widget build(BuildContext context, WidgetRef ref) {
     final isLeftActive =
         playMode == PlayMode.shuffle || playMode == PlayMode.sequence;
     final isRightActive =
         playMode == PlayMode.singleLoop || playMode == PlayMode.loop;
 
-    // 左侧显示的 Icon 和提示文字（如果在右侧模式，显示默认的顺序或随机图标）
     final leftMode = isLeftActive ? playMode : PlayMode.sequence;
-    // 右侧显示的 Icon 和提示文字
     final rightMode = isRightActive ? playMode : PlayMode.loop;
+
+    final sourceTitle = source?.name?.trim().isNotEmpty == true
+        ? source!.name!.trim()
+        : '播放列表';
+
+    final isFavorite = songId == null
+        ? false
+        : ref
+              .watch(favoriteStatusProvider(songId!))
+              .maybeWhen(data: (value) => value, orElse: () => false);
 
     return SafeArea(
       child: Column(
         children: [
-          // ===========================================================
-          // 顶部
-          // ===========================================================
           Padding(
             padding: const EdgeInsets.symmetric(
               horizontal: 16.0,
               vertical: 8.0,
             ),
-
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
-
               children: [
                 IconButton(
                   icon: const Icon(
@@ -522,220 +518,224 @@ class TopOverlayLayer extends StatelessWidget {
                     color: Colors.white,
                     size: 32,
                   ),
-
                   onPressed:
                       onBackPressed ??
                       () {
                         Navigator.of(context).maybePop();
                       },
                 ),
-
-                const Text(
-                  '常听',
-                  style: TextStyle(color: Colors.white70, fontSize: 16),
+                Flexible(
+                  child: Text(
+                    sourceTitle,
+                    style: const TextStyle(color: Colors.white70, fontSize: 16),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                  ),
                 ),
-
                 const SizedBox(width: 48),
               ],
             ),
           ),
-
           const Spacer(),
-
-          // ===========================================================
-          // 歌曲信息
-          // ===========================================================
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24.0),
-
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-
               children: [
                 Text(
                   title,
-
                   style: const TextStyle(
                     color: Colors.white,
                     fontSize: 20,
                     fontWeight: FontWeight.bold,
                   ),
-
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
-
                 const SizedBox(height: 6),
-
                 Row(
                   children: [
-                    Text(
-                      artist,
-
-                      style: const TextStyle(
-                        color: Colors.white60,
-                        fontSize: 14,
+                    Flexible(
+                      child: Text(
+                        artist,
+                        style: const TextStyle(
+                          color: Colors.white60,
+                          fontSize: 14,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
-
-                    const SizedBox(width: 8),
-
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
+                    if (songId != null) ...[
+                      const SizedBox(width: 8),
+                      GestureDetector(
+                        onTap: () {
+                          unawaited(
+                            _toggleFavorite(
+                              context: context,
+                              ref: ref,
+                              songId: songId!,
+                              isFavorite: isFavorite,
+                            ),
+                          );
+                        },
+                        child: Icon(
+                          isFavorite
+                              ? Icons.favorite_rounded
+                              : Icons.favorite_border_rounded,
+                          size: 22,
+                          color: isFavorite
+                              ? const Color(0xFFE53935)
+                              : Colors.white70,
+                        ),
                       ),
-
-                      decoration: BoxDecoration(
-                        color: Colors.white12,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-
-                      child: const Text(
-                        '关注',
-
-                        style: TextStyle(color: Colors.white70, fontSize: 10),
-                      ),
-                    ),
+                    ],
                   ],
                 ),
               ],
             ),
           ),
-
           const SizedBox(height: 16),
-
-          // ===========================================================
-          // 进度条
-          // ===========================================================
           _PlayLineAndTime(
             position: position,
             duration: duration,
             onSeek: onSeek,
+            extension: extension,
           ),
-
           const SizedBox(height: 12),
-
-          // ===========================================================
-          // 控制按钮
-          // ===========================================================
           Padding(
             padding: const EdgeInsets.symmetric(
               horizontal: 24.0,
               vertical: 12.0,
             ),
-
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-
               children: [
-                // -----------------------------------------------------
-                // 随机 / 顺序
-                // -----------------------------------------------------
                 IconButton(
                   icon: Icon(
                     leftMode.icon,
                     color: isLeftActive ? Colors.white : Colors.white38,
                   ),
-
                   tooltip: isLeftActive ? leftMode.label : '随机 / 顺序播放',
-
                   onPressed: () {
-                    if (onPlayModeChanged == null) return;
-
-                    // 若当前不在左侧模式组，点击直接切到 leftMode (顺序播放)
-                    if (!isLeftActive) {
-                      onPlayModeChanged!(leftMode);
+                    if (onPlayModeChanged == null) {
                       return;
                     }
 
-                    // 若当前处于左侧模式组，在 shuffle 和 sequence 间互相切换
-                    final nextMode = playMode == PlayMode.shuffle
-                        ? PlayMode.sequence
-                        : PlayMode.shuffle;
+                    final PlayMode nextMode;
+
+                    if (!isLeftActive) {
+                      nextMode = leftMode;
+                    } else {
+                      nextMode = playMode == PlayMode.shuffle
+                          ? PlayMode.sequence
+                          : PlayMode.shuffle;
+                    }
 
                     onPlayModeChanged!(nextMode);
+
+                    KohaneToast.info(
+                      context,
+                      nextMode.label,
+                      position: KohaneToastPosition.bottom,
+                    );
                   },
                 ),
-
-                // -----------------------------------------------------
-                // 上一首
-                // -----------------------------------------------------
                 IconButton(
                   icon: const Icon(
                     Icons.skip_previous,
                     color: Colors.white,
                     size: 36,
                   ),
-
                   onPressed: onPreviousPressed,
                 ),
-
-                // -----------------------------------------------------
-                // 播放 / 暂停
-                // -----------------------------------------------------
                 IconButton(
                   iconSize: 56,
-
                   icon: Icon(
                     isPlaying
                         ? Icons.pause_circle_filled
                         : Icons.play_circle_filled,
-
                     color: Colors.white,
                   ),
-
                   onPressed: onPlayPausePressed,
                 ),
-
-                // -----------------------------------------------------
-                // 下一首
-                // -----------------------------------------------------
                 IconButton(
                   icon: const Icon(
                     Icons.skip_next,
                     color: Colors.white,
                     size: 36,
                   ),
-
                   onPressed: onNextPressed,
                 ),
-
-                // -----------------------------------------------------
-                // 单曲 / 列表循环
-                // -----------------------------------------------------
                 IconButton(
                   icon: Icon(
                     rightMode.icon,
                     color: isRightActive ? Colors.white : Colors.white38,
                   ),
-
                   tooltip: isRightActive ? rightMode.label : '单曲 / 列表循环',
-
                   onPressed: () {
-                    if (onPlayModeChanged == null) return;
-
-                    // 若当前不在右侧模式组，点击直接切到 rightMode (列表循环)
-                    if (!isRightActive) {
-                      onPlayModeChanged!(rightMode);
+                    if (onPlayModeChanged == null) {
                       return;
                     }
 
-                    // 若当前处于右侧模式组，在 singleLoop 和 loop 间互相切换
-                    final nextMode = playMode == PlayMode.singleLoop
-                        ? PlayMode.loop
-                        : PlayMode.singleLoop;
+                    final PlayMode nextMode;
+
+                    if (!isRightActive) {
+                      nextMode = rightMode;
+                    } else {
+                      nextMode = playMode == PlayMode.singleLoop
+                          ? PlayMode.loop
+                          : PlayMode.singleLoop;
+                    }
 
                     onPlayModeChanged!(nextMode);
+
+                    KohaneToast.info(
+                      context,
+                      nextMode.label,
+                      position: KohaneToastPosition.bottom,
+                      bottomOffset: 100,
+                    );
                   },
                 ),
               ],
             ),
           ),
-
           const SizedBox(height: 16),
         ],
       ),
+    );
+  }
+
+  Future<void> _toggleFavorite({
+    required BuildContext context,
+    required WidgetRef ref,
+    required String songId,
+    required bool isFavorite,
+  }) async {
+    final repository = FavoriteRepository();
+
+    if (isFavorite) {
+      await repository.removeFavorite(songId);
+    } else {
+      await repository.addFavorite(songId);
+    }
+
+    if (!context.mounted) {
+      return;
+    }
+
+    ref.invalidate(favoriteSongsProvider);
+    ref.invalidate(favoriteCountProvider);
+    ref.invalidate(favoriteStatusProvider(songId));
+
+    KohaneToast.favorite(
+      context,
+      isFavorite ? '已取消收藏' : '已添加到我的收藏',
+      added: !isFavorite,
+      position: KohaneToastPosition.bottom,
+      bottomOffset: 100,
     );
   }
 }
@@ -744,13 +744,14 @@ class TopOverlayLayer extends StatelessWidget {
 class _PlayLineAndTime extends StatefulWidget {
   final Duration position;
   final Duration duration;
-
   final ValueChanged<Duration>? onSeek;
+  final String? extension;
 
   const _PlayLineAndTime({
     required this.position,
     required this.duration,
     this.onSeek,
+    this.extension,
   });
 
   @override
@@ -778,42 +779,36 @@ class _PlayLineAndTimeState extends State<_PlayLineAndTime> {
         ? Duration(milliseconds: (totalMs * _dragValue).round())
         : widget.position;
 
+    final extensionText = widget.extension?.trim().isNotEmpty == true
+        ? widget.extension!.trim().toUpperCase()
+        : '';
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16.0),
-
       child: Column(
         children: [
           SliderTheme(
             data: SliderTheme.of(context).copyWith(
               trackHeight: 2,
-
               thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-
               overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
-
               activeTrackColor: Colors.white,
-
               inactiveTrackColor: Colors.white24,
-
               thumbColor: Colors.white,
             ),
-
             child: Slider(
               value: displayProgress.clamp(0.0, 1.0),
-
               onChangeStart: (value) {
                 setState(() {
                   _isDragging = true;
                   _dragValue = value;
                 });
               },
-
               onChanged: (value) {
                 setState(() {
                   _dragValue = value;
                 });
               },
-
               onChangeEnd: (value) {
                 final targetPosition = Duration(
                   milliseconds: (totalMs * value).round(),
@@ -827,29 +822,21 @@ class _PlayLineAndTimeState extends State<_PlayLineAndTime> {
               },
             ),
           ),
-
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8.0),
-
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
-
               children: [
                 Text(
                   _formatDuration(currentPosition),
-
                   style: const TextStyle(color: Colors.white38, fontSize: 12),
                 ),
-
-                const Text(
-                  '无损',
-
-                  style: TextStyle(color: Colors.white38, fontSize: 12),
+                Text(
+                  extensionText,
+                  style: const TextStyle(color: Colors.white38, fontSize: 12),
                 ),
-
                 Text(
                   _formatDuration(widget.duration),
-
                   style: const TextStyle(color: Colors.white38, fontSize: 12),
                 ),
               ],

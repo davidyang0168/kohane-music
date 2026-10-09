@@ -56,29 +56,29 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
   int _virtualPageIndex = 1000;
   int _currentPage = 0;
 
-  final List<Map<String, dynamic>> _carouselModes = [
+   final List<Map<String, dynamic>> _carouselModes = [
     {
       'tag': '随机播放',
       'title': '随心漫游',
       'subtitle': '让音乐碰撞出不一样的惊喜',
-      'gradient': const [Color(0xFFFFECE5), Color(0xFFFFD8CC)],
-      'shadow': const Color(0xFFFFD8CC),
+      'gradient': const [Color(0xFFFFE8E0), Color(0xFFFFD0C4)],
+      'shadow': const Color(0xFFFFD0C4),
       'modeType': 'shuffle',
     },
     {
       'tag': '列表循环',
       'title': '循环往复',
       'subtitle': '在熟悉的旋律里反复沉溺',
-      'gradient': const [Color(0xFFEDE7F6), Color(0xFFD1C4E9)],
-      'shadow': const Color(0xFFD1C4E9),
+      'gradient': const [Color(0xFFF3EEFF), Color(0xFFE0D4FF)],
+      'shadow': const Color(0xFFE0D4FF),
       'modeType': 'loop',
     },
     {
       'tag': '列表播放',
       'title': '顺序畅听',
       'subtitle': '按列表顺序细细品味每一首',
-      'gradient': const [Color(0xFFE0F2F1), Color(0xFFB2DFDB)],
-      'shadow': const Color(0xFFB2DFDB),
+      'gradient': const [Color(0xFFE6F7F2), Color(0xFFBFEDE3)],
+      'shadow': const Color(0xFFBFEDE3),
       'modeType': 'sequence',
     },
   ];
