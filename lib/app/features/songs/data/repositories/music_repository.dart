@@ -113,6 +113,57 @@ class MusicRepository {
     });
   }
 
+
+  /// 清空音乐库。
+  ///
+  /// 用于设置页「清理数据库」功能。
+  ///
+  /// 清理范围：
+  /// - songs 歌曲索引
+  /// - play_history 播放历史
+  /// - play_hourly_stats 播放统计
+  /// - playback_queue 播放队列
+  /// - playback_state 播放器状态
+  /// - 磁盘上的封面缓存文件
+  ///
+  /// 保留：
+  /// - favorite_songs 收藏
+  /// - playlists / playlist_songs 自建歌单
+  /// （歌曲 id 为路径哈希，重新扫描后会自动重新连上）
+  /// - app_settings 所有设置
+  Future<void> clearMusicLibrary() async {
+    final db = await _database.database;
+
+    await db.transaction((txn) async {
+      // 1. 歌曲索引
+      await _database.deleteAllSongs(txn);
+
+      // 2. 收藏
+      // await txn.delete('favorite_songs');
+
+      // 3. 播放历史
+      await txn.delete('play_history');
+
+      // 4. 播放统计
+      await txn.delete('play_hourly_stats');
+
+      // 5. 播放队列
+      await txn.delete('playback_queue');
+
+      // 6. 播放器状态（停止播放、清空当前歌曲）
+      await txn.update('playback_state', {
+        'current_song_id': null,
+        'is_playing': 0,
+        'position_ms': 0,
+        'current_index': 0,
+        'updated_at': DateTime.now().millisecondsSinceEpoch,
+      });
+    });
+
+    // 7. 磁盘封面缓存（事务外执行文件 IO）
+    await _coverStorage.clearAll();
+  }
+
   /// MusicFile -> SongModel。
   ///
   /// [addedAt]

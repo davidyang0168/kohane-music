@@ -221,4 +221,21 @@ class CoverStorage {
       await thumbnailFile.delete();
     }
   }
+
+  /// 删除全部封面缓存。
+  ///
+  /// 用于「清理数据库」场景。
+  ///
+  /// 只删除 App 私有目录下的 covers 文件夹，
+  /// 不影响用户音乐文件中的内嵌封面。
+  Future<void> clearAll() async {
+    final root = await _getRootDirectory();
+
+    if (await root.exists()) {
+      await root.delete(recursive: true);
+    }
+
+    // 置空缓存，下次 save 时会重新创建目录
+    _rootDirectory = null;
+  }
 }

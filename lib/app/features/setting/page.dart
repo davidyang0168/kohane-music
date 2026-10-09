@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:kohane/app/features/setting/scan_directories_page.dart';
-import 'package:kohane/app/features/setting/scan_file.dart';
+import 'package:kohane/app/core/widget/kohane_toast.dart';
+import 'package:kohane/app/features/songs/data/repositories/music_repository.dart';
+import 'package:kohane/app/features/songs/presentation/providers/song_list_provider.dart';
 
 class SettingPage extends ConsumerWidget {
   const SettingPage({super.key});
@@ -79,9 +81,9 @@ class SettingPage extends ConsumerWidget {
                   _buildListTile(
                     icon: Icons.cleaning_services_rounded,
                     iconBgColor: const Color(0xFFE17055),
-                    title: '清理数据库',
-                    subtitle: '重置本地数据与失效索引',
-                    onTap: () => _showClearDatabaseDialog(context),
+                    title: '清理数据',
+                    subtitle: '重置本地数据与清理缓存',
+                    onTap: () => _showClearDatabaseDialog(context, ref),
                   ),
                 ]),
                 const SizedBox(height: 20),
@@ -398,7 +400,7 @@ class SettingPage extends ConsumerWidget {
   }
 
   /// 清理数据库提示框
-  void _showClearDatabaseDialog(BuildContext context) {
+  void _showClearDatabaseDialog(BuildContext context, WidgetRef ref) {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
@@ -407,7 +409,10 @@ class SettingPage extends ConsumerWidget {
           '清理数据库',
           style: TextStyle(fontWeight: FontWeight.bold),
         ),
-        content: const Text('确定要清理数据库吗？这将会清空本地缓存的索引信息，你需要重新扫描音乐。'),
+        content: const Text(
+          '将清空歌曲列表、播放历史和统计（收藏、自建歌单会保留），'
+          '清理后需要重新扫描音乐。不会删除设备上的音乐文件。',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
@@ -421,9 +426,33 @@ class SettingPage extends ConsumerWidget {
               ),
               elevation: 0,
             ),
-            onPressed: () {
+            onPressed: () async {
               Navigator.pop(context);
-              // 清理逻辑
+
+              try {
+                await MusicRepository().clearMusicLibrary();
+
+                // 封面文件已删除，清掉图片缓存，
+                // 避免界面继续显示旧封面
+                PaintingBinding.instance.imageCache
+                  ..clear()
+                  ..clearLiveImages();
+
+                // 通知歌曲列表刷新
+                ref.invalidate(songsProvider);
+
+                if (context.mounted) {
+                  KohaneToast.success(
+                    context,
+                    '已清理数据库，请重新扫描音乐',
+                    bottomOffset: 100,
+                  );
+                }
+              } catch (e) {
+                if (context.mounted) {
+                  KohaneToast.error(context, '清理失败：$e');
+                }
+              }
             },
             child: const Text('清理', style: TextStyle(color: Colors.white)),
           ),
