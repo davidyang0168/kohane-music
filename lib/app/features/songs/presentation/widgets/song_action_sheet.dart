@@ -11,6 +11,8 @@ import '../../../../core/widget/kohane_dialog.dart';
 import '../../../../core/widget/kohane_toast.dart';
 import '../../../favorite/data/repositories/favorite_repository.dart';
 import '../../../favorite/presentation/providers/favorite_provider.dart';
+import '../../../player/models/play_mode.dart';
+import '../../../player/player_provider.dart';
 import '../../../playlist/data/models/playlist_model.dart';
 import '../../../playlist/data/repositories/playlist_repository.dart';
 import '../../../playlist/playlist_provider.dart';
@@ -41,7 +43,7 @@ class SongActionSheet {
         icon: Icons.queue_play_next_rounded,
         title: '下一首播放',
         onTap: () {
-          // UI-only：播放队列功能暂不处理。
+          unawaited(_playNext(context: context, song: song, source: source));
         },
       ),
       ActionSheetItem(
@@ -59,7 +61,7 @@ class SongActionSheet {
         icon: Icons.playlist_play_rounded,
         title: '加入播放队列',
         onTap: () {
-          // UI-only：播放队列功能暂不处理。
+          unawaited(_addToQueue(context: context, song: song, source: source));
         },
       ),
       ActionSheetItem(
@@ -163,6 +165,82 @@ class SongActionSheet {
       added: !isFavorite,
       position: KohaneToastPosition.bottom,
     );
+  }
+
+  static Future<void> _playNext({
+    required BuildContext context,
+    required SongModel song,
+    required SongSource source,
+  }) async {
+    final container = ProviderScope.containerOf(context);
+    final controller = container.read(playerControllerProvider.notifier);
+    final mode = container.read(playModeProvider);
+    final hadQueue =
+        container.read(playerControllerProvider)?.queue.isNotEmpty ?? false;
+
+    try {
+      await controller.playNext(songId: song.id, source: source);
+
+      if (!context.mounted) {
+        return;
+      }
+
+      // 仅在「可能不立刻按下一首生效」时提醒
+      if (hadQueue &&
+          (mode == PlayMode.singleLoop || mode == PlayMode.shuffle)) {
+        final message = mode == PlayMode.singleLoop
+            ? '单曲循环中，需手动切歌后生效'
+            : '随机模式中，不保证立刻播放';
+
+        KohaneToast.warning(
+          context,
+          duration: Duration(seconds: 4),
+          message,
+          position: KohaneToastPosition.bottom,
+        );
+      } else {
+        KohaneToast.success(
+          context,
+          '已加入下一首播放',
+          position: KohaneToastPosition.bottom,
+        );
+      }
+    } catch (_) {
+      if (!context.mounted) {
+        return;
+      }
+
+      KohaneToast.error(context, '操作失败', position: KohaneToastPosition.bottom);
+    }
+  }
+
+  static Future<void> _addToQueue({
+    required BuildContext context,
+    required SongModel song,
+    required SongSource source,
+  }) async {
+    final container = ProviderScope.containerOf(context);
+    final controller = container.read(playerControllerProvider.notifier);
+
+    try {
+      await controller.addToQueue(songId: song.id, source: source);
+
+      if (!context.mounted) {
+        return;
+      }
+
+      KohaneToast.success(
+        context,
+        '已加入播放队列',
+        position: KohaneToastPosition.bottom,
+      );
+    } catch (_) {
+      if (!context.mounted) {
+        return;
+      }
+
+      KohaneToast.error(context, '操作失败', position: KohaneToastPosition.bottom);
+    }
   }
 
   ///移除歌单中的歌曲

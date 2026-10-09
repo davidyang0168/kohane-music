@@ -122,6 +122,20 @@ class AudioPlayerService {
   }
 
   // =================================================================
+  // 动态修改播放列表（不中断当前播放）
+  // =================================================================
+
+  /// 在指定索引插入一首歌。
+  Future<void> insertFile(int index, String filePath) {
+    return _player.insertAudioSource(index, AudioSource.file(filePath));
+  }
+
+  /// 在播放列表末尾追加一首歌。
+  Future<void> addFile(String filePath) {
+    return _player.addAudioSource(AudioSource.file(filePath));
+  }
+
+  // =================================================================
   // 播放
   // =================================================================
 

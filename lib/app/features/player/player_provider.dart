@@ -643,6 +643,126 @@ class PlayerController extends Notifier<PlaybackState?> {
   }
 
   // =================================================================
+  // 下一首播放
+  // =================================================================
+
+  /// 将歌曲插入到当前播放歌曲的下一位。
+  ///
+  /// 若当前没有队列，则直接开始播放这首歌。
+  Future<void> playNext({
+    required String songId,
+    required SongSource source,
+  }) async {
+    final current = state;
+
+    // 队列为空 → 直接播放
+    if (current == null || current.queue.isEmpty) {
+      await play(PlayRequest(source: source, songIds: [songId], index: 0));
+      return;
+    }
+
+    final insertIndex = current.currentIndex + 1;
+    final newQueue = List<String>.from(current.queue)
+      ..insert(insertIndex, songId);
+
+    // 先更新内存状态（currentIndex 不变）
+    state = current.copyWith(queue: List.unmodifiable(newQueue));
+
+    try {
+      final path = await _getSingleSongPath(songId);
+
+      if (!ref.mounted) {
+        return;
+      }
+
+      await _audioPlayer.insertFile(insertIndex, path);
+
+      if (!ref.mounted) {
+        return;
+      }
+
+      await _database.replaceQueue(
+        songIds: newQueue,
+        currentIndex: current.currentIndex,
+        positionMs: current.positionMs,
+        isPlaying: current.isPlaying,
+        source: current.source,
+      );
+    } catch (e) {
+      // 失败时回滚内存状态
+      if (ref.mounted) {
+        state = current;
+      }
+      debugPrint('下一首播放失败: $e');
+      rethrow;
+    }
+  }
+
+  // =================================================================
+  // 加入播放队列
+  // =================================================================
+
+  /// 将歌曲追加到播放队列末尾。
+  ///
+  /// 若当前没有队列，则直接开始播放这首歌。
+  Future<void> addToQueue({
+    required String songId,
+    required SongSource source,
+  }) async {
+    final current = state;
+
+    // 队列为空 → 直接播放
+    if (current == null || current.queue.isEmpty) {
+      await play(PlayRequest(source: source, songIds: [songId], index: 0));
+      return;
+    }
+
+    final newQueue = List<String>.from(current.queue)..add(songId);
+
+    state = current.copyWith(queue: List.unmodifiable(newQueue));
+
+    try {
+      final path = await _getSingleSongPath(songId);
+
+      if (!ref.mounted) {
+        return;
+      }
+
+      await _audioPlayer.addFile(path);
+
+      if (!ref.mounted) {
+        return;
+      }
+
+      await _database.replaceQueue(
+        songIds: newQueue,
+        currentIndex: current.currentIndex,
+        positionMs: current.positionMs,
+        isPlaying: current.isPlaying,
+        source: current.source,
+      );
+    } catch (e) {
+      if (ref.mounted) {
+        state = current;
+      }
+      debugPrint('加入播放队列失败: $e');
+      rethrow;
+    }
+  }
+
+  /// 获取单首歌曲的文件路径。
+  Future<String> _getSingleSongPath(String songId) async {
+    final repository = MusicRepository();
+    final song = await repository.getSongById(songId);
+
+    if (song == null || song.path.trim().isEmpty) {
+      throw StateError('找不到歌曲文件: $songId');
+    }
+
+    return song.path;
+  }
+
+  // =================================================================
   // 播放首页系统歌单
   // =================================================================
 
