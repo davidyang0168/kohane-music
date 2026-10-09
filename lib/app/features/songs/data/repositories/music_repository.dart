@@ -497,6 +497,145 @@ class MusicRepository {
     );
   }
 
+  /// 修复索引：重新关联移动过的歌曲 + 删除确认失效的歌曲。
+  ///
+  /// [relLinks] 用户手动配对的列表：
+  /// 把旧记录的 path 更新为新路径，id 不变，
+  /// 收藏 / 歌单 / 历史 / 统计等所有引用自动跟随。
+  ///
+  /// [deleteSongIds] 用户确认文件已不存在、需要删除的歌曲。
+  Future<void> applyIndexRepairs({
+    List<({String songId, String newPath})> relLinks = const [],
+    List<String> deleteSongIds = const [],
+  }) async {
+    // ============================================================
+    // 1. 先在事务外收集信息（文件 IO）
+    // ============================================================
+
+    // 1.1 配对：读取新路径的文件信息，构造更新后的记录
+    final updates = <SongModel>[];
+
+    for (final relink in relLinks) {
+      final oldSong = await _database.getSongById(relink.songId);
+
+      if (oldSong == null) {
+        continue;
+      }
+
+      final stat = await File(relink.newPath).stat();
+
+      updates.add(
+        SongModel(
+          id: oldSong.id,
+          path: relink.newPath,
+          fileName: relink.newPath.split('/').last,
+          extension: oldSong.extension,
+          size: stat.size.toString(),
+          duration: oldSong.duration,
+          addedAt: oldSong.addedAt,
+          sortOrder: oldSong.sortOrder,
+          title: oldSong.title,
+          artist: oldSong.artist,
+          album: oldSong.album,
+          albumArtist: oldSong.albumArtist,
+          lyrics: oldSong.lyrics,
+          comment: oldSong.comment,
+          genre: oldSong.genre,
+          track: oldSong.track,
+          disc: oldSong.disc,
+          year: oldSong.year,
+          encoder: oldSong.encoder,
+          coverOriginalPath: oldSong.coverOriginalPath,
+          coverThumbnailPath: oldSong.coverThumbnailPath,
+          fileCreatedAt: oldSong.fileCreatedAt,
+          modifiedTime: oldSong.modifiedTime,
+          fileModified: stat.modified.millisecondsSinceEpoch,
+          palette: oldSong.palette,
+        ),
+      );
+    }
+
+    // 1.2 删除：取出完整记录（需要封面路径）
+    final toDelete = <SongModel>[];
+
+    for (final id in deleteSongIds) {
+      final song = await _database.getSongById(id);
+
+      if (song != null) {
+        toDelete.add(song);
+      }
+    }
+
+    // ============================================================
+    // 2. 事务内应用
+    // ============================================================
+
+    final db = await _database.database;
+
+    await db.transaction((txn) async {
+      // 2.1 应用配对（只改路径相关字段，id 不变）
+      for (final song in updates) {
+        await txn.update(
+          'songs',
+          song.toMap(),
+          where: 'id = ?',
+          whereArgs: [song.id],
+        );
+      }
+
+      // 2.2 应用删除（连带清理关联数据，与 syncMusicLibrary 的移除逻辑一致）
+      for (final song in toDelete) {
+        final songId = song.id;
+
+        await txn.delete(
+          'playlist_songs',
+          where: 'song_id = ?',
+          whereArgs: [songId],
+        );
+        await txn.delete(
+          'favorite_songs',
+          where: 'song_id = ?',
+          whereArgs: [songId],
+        );
+        await txn.delete(
+          'play_history',
+          where: 'song_id = ?',
+          whereArgs: [songId],
+        );
+        await txn.delete(
+          'play_hourly_stats',
+          where: 'song_id = ?',
+          whereArgs: [songId],
+        );
+        await txn.delete(
+          'playback_queue',
+          where: 'song_id = ?',
+          whereArgs: [songId],
+        );
+        await txn.update(
+          'playback_state',
+          {'current_song_id': null, 'is_playing': 0},
+          where: 'current_song_id = ?',
+          whereArgs: [songId],
+        );
+
+        await _database.deleteSong(txn, songId);
+      }
+    });
+
+    // ============================================================
+    // 3. 删除被移除歌曲的封面文件（事务外执行文件 IO）
+    // ============================================================
+
+    for (final song in toDelete) {
+      await _deleteIfExists(song.coverOriginalPath);
+
+      if (song.coverThumbnailPath != song.coverOriginalPath) {
+        await _deleteIfExists(song.coverThumbnailPath);
+      }
+    }
+  }
+
   /// 重新读取并刷新一首歌的元数据、封面与调色板。
   ///
   /// 使用场景：

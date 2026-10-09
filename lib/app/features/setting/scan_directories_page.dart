@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/widget/kohane_dialog.dart';
 import 'scan_file.dart';
 import 'scan_settings.dart';
+import 'repair_index_page.dart';
 
 /// 扫描范围设置页。
 ///
@@ -89,6 +90,36 @@ class _ScanDirectoriesPageState extends ConsumerState<ScanDirectoriesPage> {
     }
 
     await ScanFile.handleFullDisk(context, ref);
+  }
+
+  /// 修复索引入口。
+  ///
+  /// 音乐文件被移动 / 重命名后，在这里手动配对，
+  /// 保留收藏、歌单等引用。
+  Widget _buildRepairEntry() {
+    return SizedBox(
+      width: double.infinity,
+      child: TextButton.icon(
+        onPressed: () {
+          Navigator.of(
+            context,
+          ).push(MaterialPageRoute(builder: (_) => const RepairIndexPage()));
+        },
+        icon: const Icon(Icons.build_circle_outlined, size: 18),
+        label: const Text(
+          '修复索引',
+          style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500),
+        ),
+        style: TextButton.styleFrom(
+          backgroundColor: const Color(0xFFECEFF1),
+          foregroundColor: const Color(0xFF636E72),
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+        ),
+      ),
+    );
   }
 
   @override

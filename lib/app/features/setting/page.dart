@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:kohane/app/features/setting/scan_directories_page.dart';
 import 'package:kohane/app/core/widget/kohane_toast.dart';
 import 'package:kohane/app/features/songs/data/repositories/music_repository.dart';
 import 'package:kohane/app/features/songs/presentation/providers/song_list_provider.dart';
+import 'package:kohane/app/features/setting/repair_index_page.dart';
+import 'package:kohane/app/features/home/data/home_repository.dart';
+import 'package:kohane/app/features/songs/data/models/song_source.dart';
 
 class SettingPage extends ConsumerWidget {
   const SettingPage({super.key});
@@ -38,7 +42,7 @@ class SettingPage extends ConsumerWidget {
                 // 2. 我的音乐 (网格快捷入口)
                 _buildSectionHeader('我的音乐'),
                 const SizedBox(height: 8),
-                _buildQuickAccessGrid(context),
+                _buildQuickAccessGrid(context, ref),
                 const SizedBox(height: 20),
 
                 // 3. 数据统计 (独立卡片)
@@ -77,6 +81,19 @@ class SettingPage extends ConsumerWidget {
                     },
                   ),
                   _buildDivider(),
+                  _buildListTile(
+                    icon: Icons.build_circle_outlined,
+                    iconBgColor: const Color(0xFF0984E3),
+                    title: '修复索引',
+                    subtitle: '文件移动或重命名后，手动重新配对',
+                    onTap: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const RepairIndexPage(),
+                        ),
+                      );
+                    },
+                  ),
                   _buildDivider(),
                   _buildListTile(
                     icon: Icons.cleaning_services_rounded,
@@ -231,15 +248,17 @@ class SettingPage extends ConsumerWidget {
   }
 
   /// 我的音乐：三列网格快捷入口（我喜欢、最近播放、我的歌单）
-  Widget _buildQuickAccessGrid(BuildContext context) {
+  Widget _buildQuickAccessGrid(BuildContext context, WidgetRef ref) {
     return Row(
       children: [
         Expanded(
           child: _buildGridCard(
             icon: Icons.favorite_rounded,
             color: const Color(0xFFFF758C),
-            title: '我喜欢',
-            onTap: () {},
+            title: '我的收藏',
+            onTap: () {
+              context.push('/home/favorite');
+            },
           ),
         ),
         const SizedBox(width: 10),
@@ -248,7 +267,7 @@ class SettingPage extends ConsumerWidget {
             icon: Icons.history_rounded,
             color: const Color(0xFFA29BFE),
             title: '最近播放',
-            onTap: () {},
+            onTap: () => _openRecentPlayed(context, ref),
           ),
         ),
         const SizedBox(width: 10),
@@ -257,7 +276,9 @@ class SettingPage extends ConsumerWidget {
             icon: Icons.queue_music_rounded,
             color: const Color(0xFF6C5CE7),
             title: '我的歌单',
-            onTap: () {},
+            onTap: () {
+              context.push('/playlist');
+            },
           ),
         ),
       ],
@@ -314,6 +335,35 @@ class SettingPage extends ConsumerWidget {
           ),
         ),
       ),
+    );
+  }
+
+  /// 打开最近播放。
+  ///
+  /// 复用首页系统歌单详情页（/home/system_playlist），
+  /// 与参考文件 SystemPlaylistPage._openSystemPlaylist 的
+  /// recentPlayed 分支保持一致。
+  Future<void> _openRecentPlayed(BuildContext context, WidgetRef ref) async {
+    final repository = HomeRepository();
+
+    final count = await repository.getRuleCount('recentPlayed');
+
+    final songs = await repository.getRecentPlayed(count);
+
+    if (!context.mounted) {
+      return;
+    }
+
+    context.push(
+      '/home/system_playlist',
+      extra: {
+        'title': '最近播放',
+        'description': '播放记录',
+        'songList': songs,
+        'sourceType': SongSourceType.systemRecentPlayed,
+        'sourceName': '最近播放',
+        'headerIcon': Icons.history,
+      },
     );
   }
 

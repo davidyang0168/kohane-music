@@ -331,6 +331,72 @@ class MusicFileScanner {
     }
   }
 
+  /// 只收集音乐文件路径，不做任何解析。
+  ///
+  /// 用于「修复索引」等只需要知道
+  /// "哪些路径存在"的场景。
+  Future<List<String>> scanPaths() async {
+    if (_running) {
+      throw StateError('MusicFileScanner 当前已经在扫描。');
+    }
+
+    _running = true;
+    _cancelled = false;
+
+    final paths = <String>[];
+
+    try {
+      final roots = config.effectiveRootPaths;
+      final isMultiRoot = roots.length > 1;
+
+      for (final rootPath in roots) {
+        if (_cancelled) {
+          break;
+        }
+
+        final root = Directory(rootPath);
+
+        try {
+          if (!await root.exists()) {
+            if (isMultiRoot) {
+              // 多目录模式下，单个目录不存在直接跳过，不影响其他目录
+              continue;
+            }
+
+            throw FileSystemException('扫描目录不存在', rootPath);
+          }
+        } catch (e) {
+          if (e is FileSystemException) rethrow;
+
+          if (isMultiRoot) {
+            continue;
+          }
+
+          throw FileSystemException('无法访问根目录或缺乏权限', rootPath);
+        }
+
+        await for (final entity in _listFiles(root)) {
+          if (_cancelled) {
+            break;
+          }
+
+          if (entity is! File) {
+            continue;
+          }
+
+          if (!_isMusicFile(entity.path)) {
+            continue;
+          }
+
+          paths.add(entity.path);
+        }
+      }
+
+      return List.unmodifiable(paths);
+    } finally {
+      _running = false;
+    }
+  }
 
   /// 递归遍历文件。
   ///
