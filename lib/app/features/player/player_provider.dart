@@ -372,7 +372,14 @@ class PlayerController extends Notifier<PlaybackState?> {
       }
 
       // 加载新列表期间不跟随底层 playing，避免 isPlaying 被打成 false 闪烁。
-      final isPlaying = _ignorePlayingChange
+      //
+      // 播完（completed）后 just_audio 的 playing 仍是 true，
+      // 但 App 已经停止（_stopAtEnd 置为 false），
+      // 不能把 isPlaying 打回 true 造成播放按钮闪烁。
+      final completed = _audioPlayer.playerState.processingState ==
+          ProcessingState.completed;
+
+      final isPlaying = (_ignorePlayingChange || completed)
           ? current.isPlaying
           : _audioPlayer.playing;
 
@@ -440,6 +447,8 @@ class PlayerController extends Notifier<PlaybackState?> {
         return;
       }
 
+      // completed 事件在上面已经 return 了，这里只同步非 completed 的
+      // playing 变化（暂停 / 播放 / 切歌）。
       if (current.isPlaying != playerState.playing) {
         state = current.copyWith(isPlaying: playerState.playing);
       }
@@ -472,25 +481,8 @@ class PlayerController extends Notifier<PlaybackState?> {
         return;
       }
 
-      final newState = current.copyWith(currentIndex: index, positionMs: 0);
-
-      state = newState;
-
-      // -------------------------------------------------------------
-      // 切换歌曲。
-      // -------------------------------------------------------------
-
-      _startNewPlayStatisticsSession();
-
-      _database
-          .updateCurrentIndex(
-            currentIndex: index,
-            positionMs: 0,
-            isPlaying: _audioPlayer.playing,
-          )
-          .catchError((e) {
-            debugPrint('保存当前歌曲失败: $e');
-          });
+      // 切换歌曲（更新 state、播放统计和 SQLite）。
+      unawaited(_applyIndexSwitch(index));
     });
 
     // ---------------------------------------------------------------
@@ -815,10 +807,36 @@ class PlayerController extends Notifier<PlaybackState?> {
       throw RangeError.index(index, current.queue, 'index');
     }
 
+    await _playIndexSafely(index);
+  }
+
+  /// 安全地切换到指定歌曲索引。
+  ///
+  /// [play]
+  ///     true：切换后强制开始播放（点歌、恢复播放）
+  ///     false：保持原来的播放/暂停状态（点击下一首/上一首）
+  ///
+  /// 为什么叫「安全」：
+  ///
+  /// just_audio 在 loading 状态下会静默忽略 seek（不抛错、也不切换），
+  /// 直接调用 playAt 可能整次点击都丢失。
+  ///
+  /// 这里：
+  ///
+  /// 1. loading 时先等它结束
+  /// 2. seek 之后验证 currentIndex 是否真的切过去了
+  /// 3. 没有切过去就重试
+  Future<void> _playIndexSafely(int index, {bool play = true}) async {
+    final current = state;
+
+    if (current == null) {
+      return;
+    }
+
     final newState = current.copyWith(
       currentIndex: index,
       positionMs: 0,
-      isPlaying: true,
+      isPlaying: play || current.isPlaying,
     );
 
     state = newState;
@@ -828,22 +846,104 @@ class PlayerController extends Notifier<PlaybackState?> {
     final operationId = ++_operationId;
 
     _ignoreIndexChange = true;
+    _ignorePlayingChange = true;
+
+    var switched = false;
 
     try {
-      await _audioPlayer.playAt(index);
+      for (var attempt = 0; attempt < 5 && !switched; attempt++) {
+        if (_audioPlayer.playerState.processingState ==
+            ProcessingState.loading) {
+          // 等 loading 结束再 seek，否则这次 seek 会被静默忽略。
+          await _audioPlayer.playerStateStream
+              .firstWhere((s) => s.processingState != ProcessingState.loading)
+              .timeout(
+                const Duration(seconds: 3),
+                onTimeout: () => _audioPlayer.playerState,
+              );
+        }
+
+        if (play) {
+          await _audioPlayer.playAt(index);
+        } else {
+          await _audioPlayer.seekTo(index);
+        }
+
+        switched = _audioPlayer.currentIndex == index;
+
+        if (!switched) {
+          // 切换没有生效（例如正好撞上 loading），稍后重试。
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+        }
+      }
 
       if (!ref.mounted || operationId != _operationId) {
         return;
       }
 
-      await _database.updateCurrentIndex(
-        currentIndex: index,
-        positionMs: 0,
-        isPlaying: true,
-      );
+      if (switched) {
+        await _database.updateCurrentIndex(
+          currentIndex: index,
+          positionMs: 0,
+          // 保持暂停时切歌（play=false），isPlaying 以实际状态为准。
+          isPlaying: play ? true : _audioPlayer.playing,
+        );
+      } else {
+        debugPrint(
+          '切歌失败: index=$index, currentIndex=${_audioPlayer.currentIndex}',
+        );
+
+        // 切换失败：回滚到原来的状态，避免 UI 显示的歌和声音不一致。
+        state = current.copyWith(
+          positionMs: current.positionMs,
+          isPlaying: _audioPlayer.playing,
+        );
+      }
     } finally {
       _ignoreIndexChange = false;
+      _ignorePlayingChange = false;
     }
+  }
+
+  /// 把 App 状态切换到指定歌曲索引。
+  ///
+  /// 调用时机：
+  ///
+  /// 1. just_audio 的 currentIndexStream 广播新索引时（自动切歌）
+  /// 2. next() 的随机播放手动切歌之后
+  ///
+  /// isPlaying 默认取 just_audio 的实际播放状态，
+  /// 这样随机顺序耗尽后切歌（playing 仍是 true）能正确记录为播放中。
+  Future<void> _applyIndexSwitch(int index, {bool? isPlaying}) async {
+    final current = state;
+
+    if (current == null) {
+      return;
+    }
+
+    if (index < 0 || index >= current.queue.length) {
+      return;
+    }
+
+    final playing = isPlaying ?? _audioPlayer.playing;
+
+    state = current.copyWith(
+      currentIndex: index,
+      positionMs: 0,
+      isPlaying: playing,
+    );
+
+    _startNewPlayStatisticsSession();
+
+    await _database
+        .updateCurrentIndex(
+          currentIndex: index,
+          positionMs: 0,
+          isPlaying: playing,
+        )
+        .catchError((e) {
+          debugPrint('保存当前歌曲失败: $e');
+        });
   }
 
   // =================================================================
@@ -875,7 +975,13 @@ class PlayerController extends Notifier<PlaybackState?> {
       return;
     }
 
-    if (_audioPlayer.playing) {
+    // 播完（completed）时 just_audio 的 playing 仍是 true，
+    // 但实际已经没有声音了。把它当成「未在播放」，
+    // 点击播放按钮时走 resume() 从头重播当前歌曲。
+    final completed = _audioPlayer.playerState.processingState ==
+        ProcessingState.completed;
+
+    if (!completed && _audioPlayer.playing) {
       await pause();
     } else {
       await resume();
@@ -890,6 +996,18 @@ class PlayerController extends Notifier<PlaybackState?> {
     final current = state;
 
     if (current == null) {
+      return;
+    }
+
+    // 播放列表已播完（completed）：
+    //
+    // 此时直接 play() 不会出声（两端播放队列都已耗尽），
+    // 但 playing 会被置成 true，出现「按钮显示暂停、实际没有声音」。
+    //
+    // 改为从头重播当前歌曲。
+    if (_audioPlayer.playerState.processingState ==
+        ProcessingState.completed) {
+      await _playIndexSafely(current.currentIndex);
       return;
     }
 
@@ -1018,6 +1136,16 @@ class PlayerController extends Notifier<PlaybackState?> {
   // 下一首
   // =================================================================
 
+  /// 下一首。
+  ///
+  /// 不再依赖 just_audio 的 hasNext + seekToNext：
+  ///
+  /// 1. 随机顺序 / 顺序队列播完后 hasNext 恒为 false，
+  ///    点击下一首会一直走进 _stopAtEnd，永远没有反应；
+  /// 2. seekToNext 在 loading 状态下会被静默忽略，
+  ///    点击可能整个丢失（有概率切不过去）；
+  /// 3. completed 状态下 just_audio 的 playing 仍是 true，
+  ///    和 App 的 isPlaying=false 不一致，播放按钮会闪烁。
   Future<void> next() async {
     final current = state;
 
@@ -1027,23 +1155,116 @@ class PlayerController extends Notifier<PlaybackState?> {
 
     final mode = ref.read(playModeProvider);
 
-    if (mode == PlayMode.loop) {
-      if (_audioPlayer.hasNext) {
+    switch (mode) {
+      case PlayMode.loop:
+        // 列表循环：手动切歌也循环到队首。
+        await _playIndexSafely(
+          (_latestIndex(current) + 1) % current.queue.length,
+          play: false,
+        );
+        return;
+
+      case PlayMode.sequence:
+        // 顺序播放：队列尾时回到队首，保证点击下一首总有响应。
+        final nextIndex = _latestIndex(current) + 1;
+
+        await _playIndexSafely(
+          nextIndex >= current.queue.length ? 0 : nextIndex,
+          play: false,
+        );
+        return;
+
+      case PlayMode.singleLoop:
+        // 单曲循环：保持原有行为，从头重播当前歌曲。
+        await _playIndexSafely(_latestIndex(current), play: false);
+        return;
+
+      case PlayMode.shuffle:
+        await _nextShuffle();
+        return;
+    }
+  }
+
+  /// 随机播放的下一首。
+  ///
+  /// 随机顺序播完后 just_audio 不会再生成新的随机顺序，
+  /// hasNext 会一直为 false。这里重新洗牌后继续播放。
+  Future<void> _nextShuffle() async {
+    if (!_audioPlayer.hasNext) {
+      // 随机顺序耗尽：重新洗牌。
+      // 当前歌曲会排在新顺序的队首，洗完后一定有下一首。
+      await _audioPlayer.shuffle();
+    }
+
+    final newIndex = await _seekToNextSafely();
+
+    if (newIndex == null) {
+      debugPrint(
+        '随机播放切换失败: currentIndex=${_audioPlayer.currentIndex}',
+      );
+      return;
+    }
+
+    // 更新 state、播放统计和 SQLite。
+    //
+    // isPlaying 取 just_audio 的实际状态：
+    //
+    // - 随机顺序耗尽时（completed）playing 仍是 true，
+    //   seek 到新歌后两端会自动继续播放，state 需要跟着变 true；
+    // - 用户暂停后点下一首，保持暂停状态（和旧行为一致）。
+    await _applyIndexSwitch(newIndex);
+  }
+
+  /// 切到随机顺序的下一首，返回切换后的索引。
+  ///
+  /// 和 _playIndexSafely 一样处理 loading 状态下 seek 被静默忽略的问题。
+  Future<int?> _seekToNextSafely() async {
+    _ignoreIndexChange = true;
+
+    try {
+      for (var attempt = 0; attempt < 5; attempt++) {
+        if (_audioPlayer.playerState.processingState ==
+            ProcessingState.loading) {
+          await _audioPlayer.playerStateStream
+              .firstWhere((s) => s.processingState != ProcessingState.loading)
+              .timeout(
+                const Duration(seconds: 3),
+                onTimeout: () => _audioPlayer.playerState,
+              );
+        }
+
+        final before = _audioPlayer.currentIndex;
+
         await _audioPlayer.next();
-      } else {
-        await _audioPlayer.playAt(0);
+
+        final now = _audioPlayer.currentIndex;
+
+        if (now != null && now != before) {
+          return now;
+        }
+
+        // 切换没有生效，稍后重试。
+        await Future<void>.delayed(const Duration(milliseconds: 200));
       }
 
-      return;
+      return null;
+    } finally {
+      _ignoreIndexChange = false;
+    }
+  }
+
+  /// 优先使用 just_audio 的最新索引。
+  ///
+  /// 点击下一首可能正好撞上自动切歌，
+  /// 用旧索引计算下一首会切回正在自动切换的那首歌。
+  int _latestIndex(PlaybackState current) {
+    final index = _audioPlayer.currentIndex;
+
+    if (index != null && index >= 0 && index < current.queue.length) {
+      return index;
     }
 
-    if (_audioPlayer.hasNext) {
-      await _audioPlayer.next();
-
-      return;
-    }
-
-    await _stopAtEnd();
+    return current.currentIndex;
   }
 
   // =================================================================
@@ -1090,6 +1311,17 @@ class PlayerController extends Notifier<PlaybackState?> {
   // 播放列表结束
   // =================================================================
 
+  /// 播放列表播完后停止 App 状态。
+  ///
+  /// 注意：这里不调用 _audioPlayer.stop()。
+  ///
+  /// stop() 会销毁并重建底层播放器，之后必须整表重载播放列表，
+  /// 而 just_audio 播完（completed）后 playing 仍是 true，
+  /// 重载时会从歌曲结尾恢复，立刻又触发 completed，形成死循环。
+  ///
+  /// completed 状态下的状态同步由事件监听里的守卫负责
+  /// （见 _positionSubscription / _playerStateSubscription），
+  /// 那里保证播放按钮不会被 just_audio 的 playing=true 打回造成闪烁。
   Future<void> _stopAtEnd() async {
     final current = state;
 
