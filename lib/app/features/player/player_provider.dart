@@ -90,6 +90,9 @@ class PlayerController extends Notifier<PlaybackState?> {
   /// 防止歌曲切换过程中重复处理 currentIndex。
   bool _ignoreIndexChange = false;
 
+    /// 防止切歌/重载播放列表过程中，playing 流把 isPlaying 打成 false 导致 UI 闪烁。
+  bool _ignorePlayingChange = false;
+
   // =================================================================
   // 播放进度定时持久化 (SQLite)
   // =================================================================
@@ -336,7 +339,6 @@ class PlayerController extends Notifier<PlaybackState?> {
   // =================================================================
   // just_audio 状态监听
   // =================================================================
-
   void _listenToAudioPlayer() {
     // ---------------------------------------------------------------
     // 播放位置
@@ -369,7 +371,12 @@ class PlayerController extends Notifier<PlaybackState?> {
         }
       }
 
-      updatePosition(positionMs: positionMs, isPlaying: _audioPlayer.playing);
+      // 加载新列表期间不跟随底层 playing，避免 isPlaying 被打成 false 闪烁。
+      final isPlaying = _ignorePlayingChange
+          ? current.isPlaying
+          : _audioPlayer.playing;
+
+      updatePosition(positionMs: positionMs, isPlaying: isPlaying);
 
       // -------------------------------------------------------------
       // 每隔 10 秒（10,000 ms）自动持久化播放进度到 SQLite
@@ -428,6 +435,10 @@ class PlayerController extends Notifier<PlaybackState?> {
       // -------------------------------------------------------------
       // 播放 / 暂停状态
       // -------------------------------------------------------------
+
+      if (_ignorePlayingChange) {
+        return;
+      }
 
       if (current.isPlaying != playerState.playing) {
         state = current.copyWith(isPlaying: playerState.playing);
@@ -495,7 +506,6 @@ class PlayerController extends Notifier<PlaybackState?> {
       );
     });
   }
-
   // =================================================================
   // 恢复播放器
   // =================================================================
@@ -612,6 +622,7 @@ class PlayerController extends Notifier<PlaybackState?> {
     final operationId = ++_operationId;
 
     _ignoreIndexChange = true;
+    _ignorePlayingChange = true;
 
     try {
       await _audioPlayer.setPlaylist(
@@ -630,16 +641,23 @@ class PlayerController extends Notifier<PlaybackState?> {
         return;
       }
 
-      await _audioPlayer.play();
-
-      if (!ref.mounted || operationId != _operationId) {
-        return;
-      }
-
       state = newState.copyWith(isPlaying: true, positionMs: 0);
     } finally {
       _ignoreIndexChange = false;
+      _ignorePlayingChange = false;
     }
+
+    // just_audio 的 play() Future 要等暂停/停止/播完才会完成。
+    //
+    // 列表循环（LoopMode.all）下播放永远不会「播完」，
+    // 如果带着 _ignoreIndexChange 等待 play()，
+    // 切歌的 currentIndex 事件会被永久忽略，
+    // 出现「声音切了但标题/封面/歌词不更新」的问题。
+    unawaited(
+      _audioPlayer.play().catchError((Object e) {
+        debugPrint('开始播放失败: $e');
+      }),
+    );
   }
 
   // =================================================================
@@ -765,7 +783,6 @@ class PlayerController extends Notifier<PlaybackState?> {
   // =================================================================
   // 播放首页系统歌单
   // =================================================================
-
   Future<void> playSystemPlaylist({
     required List<String> songIds,
     required int index,
@@ -776,8 +793,8 @@ class PlayerController extends Notifier<PlaybackState?> {
       return;
     }
 
-    await clear();
-
+    // 不再先 clear()：避免 state=null 导致首页播放按钮先灭再亮闪烁。
+    // play() 会整体替换队列并 setPlaylist，足以覆盖旧播放。
     await setPlayMode(mode);
 
     await play(PlayRequest(source: source, songIds: songIds, index: index));
@@ -877,12 +894,6 @@ class PlayerController extends Notifier<PlaybackState?> {
     }
 
     try {
-      await _audioPlayer.play();
-
-      if (!ref.mounted) {
-        return;
-      }
-
       final positionMs = _audioPlayer.position.inMilliseconds;
 
       state = current.copyWith(positionMs: positionMs, isPlaying: true);
@@ -890,6 +901,17 @@ class PlayerController extends Notifier<PlaybackState?> {
       // 恢复播放时更新数据库并刷新基准
       _lastDbSavedPositionMs = positionMs;
       await _database.updatePosition(positionMs: positionMs, isPlaying: true);
+
+      // 同 play()：play() 的 Future 在列表循环下永不完成，不能 await。
+      unawaited(
+        _audioPlayer.play().catchError((Object e) async {
+          debugPrint('恢复播放失败: $e');
+
+          if (ref.mounted) {
+            await _reloadCurrentSongAndPlay(current);
+          }
+        }),
+      );
     } catch (e) {
       debugPrint('恢复播放失败: $e');
 
@@ -900,7 +922,6 @@ class PlayerController extends Notifier<PlaybackState?> {
   // =================================================================
   // 重新加载当前歌曲
   // =================================================================
-
   Future<void> _reloadCurrentSongAndPlay(PlaybackState current) async {
     final paths = await _getSongPaths(current.queue);
 
@@ -909,6 +930,7 @@ class PlayerController extends Notifier<PlaybackState?> {
     }
 
     _ignoreIndexChange = true;
+    _ignorePlayingChange = true;
 
     try {
       await _audioPlayer.setPlaylist(
@@ -919,8 +941,6 @@ class PlayerController extends Notifier<PlaybackState?> {
 
       await _applyPlayMode(ref.read(playModeProvider), persist: false);
 
-      await _audioPlayer.play();
-
       if (!ref.mounted) {
         return;
       }
@@ -928,7 +948,16 @@ class PlayerController extends Notifier<PlaybackState?> {
       state = current.copyWith(isPlaying: true);
     } finally {
       _ignoreIndexChange = false;
+      _ignorePlayingChange = false;
     }
+
+    // 同 play()：play() 的 Future 在列表循环下永不完成，
+    // 不能在持有 _ignoreIndexChange 时等待它。
+    unawaited(
+      _audioPlayer.play().catchError((Object e) {
+        debugPrint('重新加载后播放失败: $e');
+      }),
+    );
   }
 
   // =================================================================

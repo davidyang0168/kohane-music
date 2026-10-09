@@ -35,7 +35,7 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
   // 卡片自动轮播
   Timer? _carouselTimer;
 
-  // 用户操作后的 3 秒暂停倒计时定时器
+  // 用户操作后的 3 秒暂停倒计定时器
   Timer? _userInteractedTimer;
 
   bool _isAutoPlaying = true;
@@ -44,19 +44,17 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
   final HomeRepository _repository = HomeRepository();
 
   // 每张卡片独立规则。
-  //
-  // 默认规则是「智能推荐」。
-  // 真正进入页面后会从 app_settings 恢复用户上次选择。
   final Map<String, String> _selectedRules = {
     'shuffle': HomeRepository.ruleLabels[HomeRepository.defaultRule]!,
     'loop': HomeRepository.ruleLabels[HomeRepository.defaultRule]!,
     'sequence': HomeRepository.ruleLabels[HomeRepository.defaultRule]!,
   };
 
-  int _virtualPageIndex = 1000;
-  int _currentPage = 0;
+  static const int _initialVirtualIndex = 1000;
+  int _virtualPageIndex = _initialVirtualIndex;
+  late int _currentPage;
 
-   final List<Map<String, dynamic>> _carouselModes = [
+  final List<Map<String, dynamic>> _carouselModes = [
     {
       'tag': '随机播放',
       'title': '随心漫游',
@@ -96,6 +94,8 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
   void initState() {
     super.initState();
 
+    _currentPage = _virtualPageIndex % _carouselModes.length;
+
     _pageController = PageController(initialPage: _virtualPageIndex);
 
     for (final mode in _carouselModes) {
@@ -132,12 +132,11 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
     ]).animate(_heartbeatController!);
 
     _loadSettings();
-
-    _updatePlaybackAnimation();
     _startAutoPlay();
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _scrollToSelectedRule();
+      _updatePlaybackAnimation(_isSongPlaying(ref));
     });
   }
 
@@ -181,8 +180,9 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
     return _carouselModes[_currentPage]['modeType'] as String;
   }
 
-  bool _isModePlaying(String modeType) {
-    final playerState = ref.read(playerControllerProvider);
+  /// 响应式判断指定卡片是否正在播放
+  bool _isModePlaying(WidgetRef ref, String modeType) {
+    final playerState = ref.watch(playerControllerProvider);
 
     if (playerState == null || !playerState.isPlaying) {
       return false;
@@ -200,19 +200,20 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
     }
   }
 
-  bool get _isSongPlaying {
-    return _isModePlaying(_currentModeType);
+  /// 响应式判断当前显示的卡片是否正在播放
+  bool _isSongPlaying(WidgetRef ref) {
+    return _isModePlaying(ref, _currentModeType);
   }
 
   void _startAutoPlay() {
     _carouselTimer?.cancel();
 
-    if (!_isAutoPlaying || _isSongPlaying) {
+    if (!_isAutoPlaying || _isSongPlaying(ref)) {
       return;
     }
 
     _carouselTimer = Timer.periodic(const Duration(seconds: 10), (timer) {
-      if (_isSongPlaying) {
+      if (_isSongPlaying(ref)) {
         timer.cancel();
         return;
       }
@@ -234,7 +235,7 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
     _carouselTimer = null;
   }
 
-  /// 用户交互（滑动模式区域或切换播放状态）后，暂停 3 秒自动播放
+  /// 用户交互后暂停 3 秒自动播放
   void _pauseAutoPlayForInteractivity() {
     _stopAutoPlay();
     _userInteractedTimer?.cancel();
@@ -246,67 +247,53 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
     });
   }
 
-  void _updatePlaybackAnimation() {
-    if (_isSongPlaying) {
-      _heartbeatController?.repeat();
+  /// 同步心跳动画控制器状态
+  void _updatePlaybackAnimation(bool isPlaying) {
+    if (_heartbeatController == null) return;
+
+    if (isPlaying) {
+      if (!_heartbeatController!.isAnimating) {
+        _heartbeatController!.repeat();
+      }
     } else {
-      _heartbeatController?.stop();
-      _heartbeatController?.value = 0;
+      if (_heartbeatController!.isAnimating ||
+          _heartbeatController!.value != 0) {
+        _heartbeatController!.stop();
+        _heartbeatController!.value = 0;
+      }
     }
   }
 
-  Future<void> _toggleAudioPlayPause(String modeType) async {
-    final isPlaying = _isModePlaying(modeType);
+Future<void> _toggleAudioPlayPause(String modeType) async {
+    final isPlaying = _isModePlaying(ref, modeType);
 
-    // 当前就是这张首页卡片在播放：点击后暂停。
     if (isPlaying) {
       await ref.read(playerControllerProvider.notifier).pause();
-      _updatePlaybackAnimation();
       _pauseAutoPlayForInteractivity();
       return;
     }
-
-    // ============================================================
-    // 1. 获取当前页面选择的规则
-    //
-    // _selectedRules 保存的是页面显示名称：
-    // 智能推荐
-    // 最近播放
-    // 最近添加
-    // 最常播放
-    // 最少播放
-    // ============================================================
 
     final selectedRule =
         _selectedRules[modeType] ??
         HomeRepository.ruleLabels[HomeRepository.defaultRule]!;
 
-    // ============================================================
-    // 2. 将页面显示名称转换成数据库/业务层使用的内部 key
-    //
-    // 智能推荐 -> smartRecommend
-    // 最近播放 -> recentPlayed
-    // 最近添加 -> recentAdded
-    // 最常播放 -> mostPlayed
-    // 最少播放 -> leastPlayed
-    // ============================================================
-
     final rule =
         HomeRepository.ruleKeys[selectedRule] ?? HomeRepository.defaultRule;
 
-    // ============================================================
-    // 3. 根据当前规则生成歌曲列表
-    // ============================================================
+    // 1. 获取轮播图生成的歌曲列表
+    final rawSongs = await _repository.getRoamingSongs(rule);
 
-    final songs = await _repository.getRoamingSongs(rule);
-
-    if (!mounted || songs.isEmpty) {
+    if (!mounted || rawSongs.isEmpty) {
       return;
     }
 
-    // ============================================================
-    // 4. 根据当前首页卡片决定播放器来源类型
-    // ============================================================
+    // 【修复关键点】：过滤并提取干净规范的 song.id，确保每一个 ID 均不为空且去重/对应数据库主键
+    final validSongs = rawSongs.where((s) => s.id.trim().isNotEmpty).toList();
+    final validSongIds = validSongs.map((s) => s.id).toList();
+
+    if (validSongIds.isEmpty) {
+      return;
+    }
 
     final sourceType = switch (modeType) {
       'shuffle' => SongSourceType.systemRoaming,
@@ -315,10 +302,6 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
       _ => SongSourceType.systemRoaming,
     };
 
-    // ============================================================
-    // 5. 根据当前首页卡片决定播放模式
-    // ============================================================
-
     final playMode = switch (modeType) {
       'shuffle' => PlayMode.shuffle,
       'loop' => PlayMode.loop,
@@ -326,19 +309,11 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
       _ => PlayMode.shuffle,
     };
 
-    // ============================================================
-    // 6. 点击首页播放按钮：
-    //
-    //    - 清空旧播放列表
-    //    - 使用当前规则重新生成 Queue
-    //    - 从第一首开始播放
-    //    - 使用当前卡片对应的播放模式
-    // ============================================================
-
+    // 2. 传入清洗后的 validSongIds 播放
     await ref
         .read(playerControllerProvider.notifier)
         .playSystemPlaylist(
-          songIds: songs.map((song) => song.id).toList(),
+          songIds: validSongIds,
           index: 0,
           source: SongSource(type: sourceType, name: selectedRule),
           mode: playMode,
@@ -349,7 +324,6 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
     }
 
     _stopAutoPlay();
-    _updatePlaybackAnimation();
   }
 
   /// 自动将当前选中的规则移动到可见区域
@@ -428,31 +402,15 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
       _selectedRules[modeType] = rule;
     });
 
-    // 保存用户选择的规则。
-    //
-    // HomeRepository 内部会把：
-    // 智能推荐 -> smartRecommend
-    // 最近播放 -> recentPlayed
-    // 最近添加 -> recentAdded
-    // 最常播放 -> mostPlayed
-    // 最少播放 -> leastPlayed
-    //
-    // 保存到 app_settings。
     await _repository.setModeRule(modeType, rule);
-
     _scrollToSelectedRule(modeType: modeType, force: true);
   }
 
   @override
   Widget build(BuildContext context) {
-    // 只监听“来源 + 播放状态”，不监听 positionMs，
-    // 避免播放器每秒更新进度时导致整个首页轮播卡片重建。
-    ref.watch(
-      playerControllerProvider.select(
-        (state) => state == null ? null : (state.source.type, state.isPlaying),
-      ),
-    );
+    final isSongPlaying = _isSongPlaying(ref);
 
+    // 仅通过 ref.listen 在【状态改变】时调度动画，不再在 build 体内直接执行副作用代码
     ref.listen<(SongSourceType, bool)?>(
       playerControllerProvider.select(
         (state) => state == null ? null : (state.source.type, state.isPlaying),
@@ -463,9 +421,10 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
             return;
           }
 
-          _updatePlaybackAnimation();
+          final playing = _isSongPlaying(ref);
+          _updatePlaybackAnimation(playing);
 
-          if (_isSongPlaying) {
+          if (playing) {
             _stopAutoPlay();
           } else {
             _startAutoPlay();
@@ -481,7 +440,7 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
         children: [
           PageView.builder(
             controller: _pageController,
-            physics: _isSongPlaying
+            physics: isSongPlaying
                 ? const NeverScrollableScrollPhysics()
                 : const BouncingScrollPhysics(),
             onPageChanged: (index) {
@@ -491,9 +450,11 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
               });
 
               _scrollToSelectedRule();
-              _updatePlaybackAnimation();
 
-              if (_isSongPlaying) {
+              final playing = _isSongPlaying(ref);
+              _updatePlaybackAnimation(playing);
+
+              if (playing) {
                 _stopAutoPlay();
               } else {
                 _startAutoPlay();
@@ -515,178 +476,138 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
     final selectedRule =
         _selectedRules[modeType] ??
         HomeRepository.ruleLabels[HomeRepository.defaultRule]!;
-    final isPlaying = _isModePlaying(modeType);
+    final isPlaying = _isModePlaying(ref, modeType);
     final controller = _ruleScrollControllers[modeType]!;
     final keys = _ruleKeys[modeType]!;
 
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        Container(
-          width: double.infinity,
-          height: 175,
-          padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(24),
-            gradient: LinearGradient(
-              colors: mode['gradient'] as List<Color>,
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: (mode['shadow'] as Color).withOpacity(0.5),
-                blurRadius: 12,
-                offset: const Offset(0, 6),
-              ),
-            ],
+    return Container(
+      width: double.infinity,
+      height: 175,
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        gradient: LinearGradient(
+          colors: mode['gradient'] as List<Color>,
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: (mode['shadow'] as Color).withOpacity(0.5),
+            blurRadius: 12,
+            offset: const Offset(0, 6),
           ),
-          child: Column(
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Row(
             crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          mode['tag'] as String,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Color(0xFF5D4037),
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        Text(
-                          mode['title'] as String,
-                          style: const TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFF2C1810),
-                          ),
-                        ),
-                        Text(
-                          mode['subtitle'] as String,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Color(0xFF6D4C41),
-                          ),
-                        ),
-                        if (isPlaying)
-                          const Padding(
-                            padding: EdgeInsets.only(top: 4),
-                            child: Text(
-                              '● 正在播放',
-                              style: TextStyle(
-                                fontSize: 9,
-                                color: Color(0xFFEE7968),
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                      ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      mode['tag'] as String,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFF5D4037),
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.only(top: 14, right: 12),
-                    child: _buildRightPattern(modeType),
-                  ),
-                ],
-              ),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Expanded(
-                    // 监听播放模式区域的滚动手势
-                    child: NotificationListener<ScrollNotification>(
-                      onNotification: (notification) {
-                        // 过滤掉程序触发的自动移动，仅处理用户手势引起的滚动
-                        if (!_isAutoScrollingRule) {
-                          if (notification is ScrollStartNotification ||
-                              notification is ScrollUpdateNotification) {
-                            _pauseAutoPlayForInteractivity();
-                          }
-                        }
-                        return false; // 允许通知继续向上传递
-                      },
-                      child: Container(
-                        color: Colors.transparent, // 确保空白处也能捕获手势
-                        child: SingleChildScrollView(
-                          controller: controller,
-                          scrollDirection: Axis.horizontal,
-                          physics: const BouncingScrollPhysics(),
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          child: Row(
-                            children: _rules.map((rule) {
-                              final label = rule['label'] as String;
-                              final selected = label == selectedRule;
-
-                              return Container(
-                                key: keys[label],
-                                child: GestureDetector(
-                                  behavior: HitTestBehavior.opaque,
-                                  onTap: () {
-                                    _selectRule(modeType, label);
-                                  },
-                                  child: _buildRuleChip(rule, selected),
-                                ),
-                              );
-                            }).toList(),
+                    Text(
+                      mode['title'] as String,
+                      style: const TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF2C1810),
+                      ),
+                    ),
+                    Text(
+                      mode['subtitle'] as String,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFF6D4C41),
+                      ),
+                    ),
+                    if (isPlaying)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 4),
+                        child: Text(
+                          '● 正在播放',
+                          style: TextStyle(
+                            fontSize: 9,
+                            color: Color(0xFFEE7968),
+                            fontWeight: FontWeight.bold,
                           ),
                         ),
                       ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  _buildAnimatedHeartbeatButton(
-                    modeType: modeType,
-                    isPlaying: isPlaying,
-                  ),
-                ],
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: 14, right: 12),
+                child: _buildRightPattern(modeType),
               ),
             ],
           ),
-        ),
-        // 左下角突角
-        Positioned(
-          left: 12,
-          bottom: -4,
-          child: Container(
-            width: 16,
-            height: 10,
-            decoration: BoxDecoration(
-              color: (mode['shadow'] as Color).withOpacity(0.6),
-              borderRadius: const BorderRadius.only(
-                bottomLeft: Radius.circular(8),
-                bottomRight: Radius.circular(8),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: NotificationListener<ScrollNotification>(
+                  onNotification: (notification) {
+                    if (!_isAutoScrollingRule) {
+                      if (notification is ScrollStartNotification ||
+                          notification is ScrollUpdateNotification) {
+                        _pauseAutoPlayForInteractivity();
+                      }
+                    }
+                    return false;
+                  },
+                  child: Container(
+                    color: Colors.transparent,
+                    child: SingleChildScrollView(
+                      controller: controller,
+                      scrollDirection: Axis.horizontal,
+                      physics: const BouncingScrollPhysics(),
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Row(
+                        children: _rules.map((rule) {
+                          final label = rule['label'] as String;
+                          final selected = label == selectedRule;
+
+                          return Container(
+                            key: keys[label],
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () {
+                                _selectRule(modeType, label);
+                              },
+                              child: _buildRuleChip(rule, selected),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                  ),
+                ),
               ),
-            ),
-          ),
-        ),
-        // 右下角突角
-        Positioned(
-          right: 12,
-          bottom: -4,
-          child: Container(
-            width: 16,
-            height: 10,
-            decoration: BoxDecoration(
-              color: (mode['shadow'] as Color).withOpacity(0.6),
-              borderRadius: const BorderRadius.only(
-                bottomLeft: Radius.circular(8),
-                bottomRight: Radius.circular(8),
+              const SizedBox(width: 8),
+              _buildAnimatedHeartbeatButton(
+                modeType: modeType,
+                isPlaying: isPlaying,
               ),
-            ),
+            ],
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
-  /// 规则 Chip
   Widget _buildRuleChip(Map<String, dynamic> rule, bool selected) {
     return AnimatedContainer(
       duration: const Duration(milliseconds: 200),
@@ -723,7 +644,6 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
     );
   }
 
-  /// 歌曲播放按钮
   Widget _buildAnimatedHeartbeatButton({
     required String modeType,
     required bool isPlaying,

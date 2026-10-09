@@ -232,7 +232,7 @@ class _KohaneTrackScrollbarState extends State<KohaneTrackScrollbar> {
                           style: TextStyle(
                             fontSize: 9.sp,
                             fontWeight: FontWeight.w600,
-                            color: Colors.black12,
+                            color: accentColor.withOpacity(0.2),
                             height: 1.0,
                           ),
                         ),

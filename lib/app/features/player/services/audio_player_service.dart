@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:just_audio/just_audio.dart';
 
 /// just_audio 播放服务。
@@ -252,7 +254,10 @@ class AudioPlayerService {
   Future<void> playAt(int index, {Duration position = Duration.zero}) async {
     await _player.seek(position, index: index);
 
-    await _player.play();
+    // play() 的 Future 要等暂停/停止/播完才会完成，
+    // 列表循环（LoopMode.all）下永远不会完成，
+    // 不能阻塞调用方（currentIndex 已在 seek 时更新完毕）。
+    unawaited(_player.play());
   }
 
   // =================================================================
