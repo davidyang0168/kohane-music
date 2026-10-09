@@ -266,23 +266,30 @@ class AppDatabase {
 
     await db.insert('app_settings', {
       'key': 'home_roaming_rule_shuffle',
-      'value': 'recentAdded',
+      'value': 'smartRecommend',
       'short_description': '随机模式推荐规则',
       'full_description': '首页随机播放模式下推荐卡片的生成规则，默认优先推荐最近添加的歌曲。',
     });
 
     await db.insert('app_settings', {
       'key': 'home_roaming_rule_loop',
-      'value': 'recentAdded',
+      'value': 'smartRecommend',
       'short_description': '列表循环推荐规则',
       'full_description': '首页列表循环模式下推荐卡片的生成规则，默认优先推荐最近添加的歌曲。',
     });
 
     await db.insert('app_settings', {
       'key': 'home_roaming_rule_sequence',
-      'value': 'recentAdded',
+      'value': 'smartRecommend',
       'short_description': '顺序播放推荐规则',
       'full_description': '首页顺序播放模式下推荐卡片的生成规则，默认优先推荐最近添加的歌曲。',
+    });
+
+    await db.insert('app_settings', {
+      'key': 'home_count_smartRecommend',
+      'value': '20',
+      'short_description': '智能推荐展示数量',
+      'full_description': '首页系统歌单中“智能推荐”规则允许生成的最大歌曲数量。',
     });
 
     await db.insert('app_settings', {

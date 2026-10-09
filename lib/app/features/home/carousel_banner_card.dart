@@ -45,12 +45,12 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
 
   // 每张卡片独立规则。
   //
-  // 默认规则是“最近添加”。
+  // 默认规则是「智能推荐」。
   // 真正进入页面后会从 app_settings 恢复用户上次选择。
   final Map<String, String> _selectedRules = {
-    'shuffle': HomeRepository.defaultRule,
-    'loop': HomeRepository.defaultRule,
-    'sequence': HomeRepository.defaultRule,
+    'shuffle': HomeRepository.ruleLabels[HomeRepository.defaultRule]!,
+    'loop': HomeRepository.ruleLabels[HomeRepository.defaultRule]!,
+    'sequence': HomeRepository.ruleLabels[HomeRepository.defaultRule]!,
   };
 
   int _virtualPageIndex = 1000;
@@ -83,7 +83,9 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
     },
   ];
 
+  /// 规则列表，「智能推荐」放在第一位。
   final List<Map<String, dynamic>> _rules = [
+    {'label': '智能推荐', 'color': const Color(0xFF7C3AED)},
     {'label': '最近播放', 'color': const Color(0xFFD97706)},
     {'label': '最近添加', 'color': const Color(0xFF059669)},
     {'label': '最常播放', 'color': const Color(0xFFDB2777)},
@@ -268,17 +270,21 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
     // 1. 获取当前页面选择的规则
     //
     // _selectedRules 保存的是页面显示名称：
+    // 智能推荐
     // 最近播放
     // 最近添加
     // 最常播放
     // 最少播放
     // ============================================================
 
-    final selectedRule = _selectedRules[modeType] ?? '最近添加';
+    final selectedRule =
+        _selectedRules[modeType] ??
+        HomeRepository.ruleLabels[HomeRepository.defaultRule]!;
 
     // ============================================================
     // 2. 将页面显示名称转换成数据库/业务层使用的内部 key
     //
+    // 智能推荐 -> smartRecommend
     // 最近播放 -> recentPlayed
     // 最近添加 -> recentAdded
     // 最常播放 -> mostPlayed
@@ -349,7 +355,9 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
   /// 自动将当前选中的规则移动到可见区域
   void _scrollToSelectedRule({String? modeType, bool force = false}) {
     final targetModeType = modeType ?? _currentModeType;
-    final selectedRule = _selectedRules[targetModeType] ?? '最近播放';
+    final selectedRule =
+        _selectedRules[targetModeType] ??
+        HomeRepository.ruleLabels[HomeRepository.defaultRule]!;
     final controller = _ruleScrollControllers[targetModeType];
     final key = _ruleKeys[targetModeType]?[selectedRule];
 
@@ -423,6 +431,7 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
     // 保存用户选择的规则。
     //
     // HomeRepository 内部会把：
+    // 智能推荐 -> smartRecommend
     // 最近播放 -> recentPlayed
     // 最近添加 -> recentAdded
     // 最常播放 -> mostPlayed
@@ -503,7 +512,9 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
 
   Widget _buildBannerCard(Map<String, dynamic> mode) {
     final modeType = mode['modeType'] as String;
-    final selectedRule = _selectedRules[modeType] ?? '最近播放';
+    final selectedRule =
+        _selectedRules[modeType] ??
+        HomeRepository.ruleLabels[HomeRepository.defaultRule]!;
     final isPlaying = _isModePlaying(modeType);
     final controller = _ruleScrollControllers[modeType]!;
     final keys = _ruleKeys[modeType]!;

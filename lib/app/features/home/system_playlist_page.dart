@@ -58,6 +58,10 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
     final List<SongModel> songs;
 
     switch (rule) {
+      case 'smartRecommend':
+        songs = await _repository.getSmartRecommend(count);
+        break;
+
       case 'recentPlayed':
         songs = await _repository.getRecentPlayed(count);
         break;
@@ -205,12 +209,21 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
   /// 2. 金刚区。
   ///
   /// 包含：
+  /// - 智能推荐（默认第一位）
   /// - 最近播放
   /// - 最近添加
   /// - 最常播放
   /// - 最少播放
   Widget _buildQuickAccessGrid(BuildContext context) {
     final items = [
+      {
+        'title': '智能推荐',
+        'subtitle': '此刻听什么',
+        'colors': [const Color(0xFFEDE9FE), const Color(0xFFDDD6FE)],
+        'icon': Icons.auto_awesome,
+        'rule': 'smartRecommend',
+        'sourceType': SongSourceType.systemSmartRecommend,
+      },
       {
         'title': '最近播放',
         'subtitle': '播放记录',
@@ -393,7 +406,6 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
     );
   }
 
-  /// 4. 今日雷达。
   /// 4. 今日雷达。
   Widget _buildRecommendationCard(
     BuildContext context,

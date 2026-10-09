@@ -36,6 +36,9 @@ enum SongSourceType {
   /// 首页“常听精选”。
   systemFavorite,
 
+  /// 首页“智能推荐”。
+  systemSmartRecommend,
+
   /// 首页“最近播放”。
   systemRecentPlayed,
 
@@ -67,6 +70,7 @@ enum SongSourceType {
       this == SongSourceType.systemSequence ||
       this == SongSourceType.systemRadar ||
       this == SongSourceType.systemFavorite ||
+      this == SongSourceType.systemSmartRecommend ||
       this == SongSourceType.systemRecentPlayed ||
       this == SongSourceType.systemRecentAdded ||
       this == SongSourceType.systemMostPlayed ||
@@ -124,6 +128,8 @@ class SongSource {
         return '今日雷达';
       case SongSourceType.systemFavorite:
         return '常听精选';
+      case SongSourceType.systemSmartRecommend:
+        return '智能推荐';
       case SongSourceType.systemRecentPlayed:
         return '最近播放';
       case SongSourceType.systemRecentAdded:

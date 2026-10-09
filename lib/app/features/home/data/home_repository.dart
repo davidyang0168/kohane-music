@@ -11,6 +11,7 @@ import '../../songs/data/models/song_model.dart';
 /// - 最近添加
 /// - 最常播放
 /// - 最少播放
+/// - 智能推荐
 /// - 今日雷达
 /// - 常听精选
 class HomeRepository {
@@ -25,11 +26,13 @@ class HomeRepository {
   /// HomeRepository 不直接操作 app_settings 表。
   final SettingsDatabase _settingsDatabase;
 
-  static const String defaultRule = 'recentAdded';
+  /// 默认规则改为「智能推荐」。
+  static const String defaultRule = 'smartRecommend';
 
   static const int defaultCount = 20;
 
   static const Map<String, String> ruleKeys = {
+    '智能推荐': 'smartRecommend',
     '最近播放': 'recentPlayed',
     '最近添加': 'recentAdded',
     '最常播放': 'mostPlayed',
@@ -37,6 +40,7 @@ class HomeRepository {
   };
 
   static const Map<String, String> ruleLabels = {
+    'smartRecommend': '智能推荐',
     'recentPlayed': '最近播放',
     'recentAdded': '最近添加',
     'mostPlayed': '最常播放',
@@ -50,6 +54,7 @@ class HomeRepository {
   };
 
   static const Map<String, String> countSettingKeys = {
+    'smartRecommend': 'home_count_smartRecommend',
     'recentPlayed': 'home_count_recentPlayed',
     'recentAdded': 'home_count_recentAdded',
     'mostPlayed': 'home_count_mostPlayed',
@@ -67,7 +72,7 @@ class HomeRepository {
     // app_settings 统一交给 SettingsDatabase。
     final value = await _settingsDatabase.getSetting(key);
 
-    // 数据库中没有配置，使用默认规则“最近添加”。
+    // 数据库中没有配置，使用默认规则「智能推荐」。
     if (value == null) {
       return ruleLabels[defaultRule]!;
     }
@@ -125,6 +130,9 @@ class HomeRepository {
   /// 根据首页卡片当前规则生成播放列表。
   Future<List<SongModel>> getRoamingSongs(String rule) async {
     switch (rule) {
+      case 'smartRecommend':
+        return getSmartRecommend(await getRuleCount(rule));
+
       case 'recentPlayed':
         return getRecentPlayed(await getRuleCount(rule));
 
@@ -138,8 +146,144 @@ class HomeRepository {
         return getLeastPlayed(await getRuleCount(rule));
 
       default:
-        return getRecentAdded(await getRuleCount('recentAdded'));
+        return getSmartRecommend(await getRuleCount('smartRecommend'));
     }
+  }
+
+  /// 智能推荐。
+  ///
+  /// 规则：
+  /// 1. 使用当前本地时间的小时作为基准。
+  /// 2. 初始窗口：当前小时 00 分 ~ 59 分（例如 16:15 → 16:00–16:59）。
+  /// 3. 在过去 90 天内，取该时间窗口的播放记录，按歌曲去重，
+  ///    以该歌曲在窗口内最近一次播放时间倒序排序。
+  /// 4. 若去重后不足 [count] 首，扩大窗口：
+  ///    - 第 2 次：(H-1):00 ~ (H+1):59（跨度约 3 小时）
+  ///    - 第 3 次：(H-2):00 ~ (H+2):59（跨度约 5 小时）
+  ///    最多扩大 3 次（含初始），最终跨度 5 小时。
+  /// 5. 时间窗口仍不足时，依次从以下规则补齐（全程去重）：
+  ///    - 最近添加
+  ///    - 最近播放
+  ///    - 最常播放
+  /// 6. 跨午夜时小时按 24 取模（例如 1 点第 3 次窗口含 23、0、1、2、3 点）。
+  Future<List<SongModel>> getSmartRecommend(int count) async {
+    if (count <= 0) {
+      return const [];
+    }
+
+    final now = DateTime.now();
+    final currentHour = now.hour;
+
+    // 过去 90 天起点（毫秒时间戳）。
+    final since = now.subtract(const Duration(days: 90)).millisecondsSinceEpoch;
+
+    // ------------------------------------------------------------
+    // 1. 按时间窗口取歌（最多扩展 3 次）
+    // ------------------------------------------------------------
+
+    List<SongModel> songs = const [];
+
+    for (var expansion = 0; expansion <= 2; expansion++) {
+      final hours = _hoursInWindow(currentHour, expansion);
+
+      songs = await _querySongsByHours(
+        hours: hours,
+        sinceMs: since,
+        limit: count,
+      );
+
+      if (songs.length >= count) {
+        return songs;
+      }
+    }
+
+    // ------------------------------------------------------------
+    // 2. 时间窗口不足时，依次用「最近添加 → 最近播放 → 最常播放」补齐
+    // ------------------------------------------------------------
+
+    final existingIds = songs.map((song) => song.id).toSet();
+    final result = List<SongModel>.from(songs);
+
+    Future<void> fillFrom(Future<List<SongModel>> Function(int) fetcher) async {
+      if (result.length >= count) {
+        return;
+      }
+
+      // 多取一些，避免与已有结果重复后仍不够。
+      final remaining = count - result.length;
+      final candidates = await fetcher(remaining + existingIds.length);
+
+      for (final song in candidates) {
+        if (result.length >= count) {
+          break;
+        }
+
+        if (existingIds.add(song.id)) {
+          result.add(song);
+        }
+      }
+    }
+
+    await fillFrom(getRecentAdded);
+    await fillFrom(getRecentPlayed);
+    await fillFrom(getMostPlayed);
+
+    return result;
+  }
+
+  /// 根据当前小时与扩展级数，得到需要匹配的小时列表（0–23）。
+  ///
+  /// expansion=0 → [H]
+  /// expansion=1 → [H-1, H, H+1]
+  /// expansion=2 → [H-2, H-1, H, H+1, H+2]
+  List<int> _hoursInWindow(int currentHour, int expansion) {
+    final hours = <int>{};
+
+    for (var i = -expansion; i <= expansion; i++) {
+      hours.add((currentHour + i + 24) % 24);
+    }
+
+    return hours.toList()..sort();
+  }
+
+  /// 在指定小时集合内查询过去播放记录，按最近一次播放时间倒序去重取 [limit] 首。
+  Future<List<SongModel>> _querySongsByHours({
+    required List<int> hours,
+    required int sinceMs,
+    required int limit,
+  }) async {
+    if (hours.isEmpty || limit <= 0) {
+      return const [];
+    }
+
+    final db = await _appDatabase.database;
+
+    final hourPlaceholders = List.filled(hours.length, '?').join(',');
+
+    final rows = await db.rawQuery(
+      '''
+      SELECT s.*
+      FROM songs s
+      INNER JOIN (
+        SELECT
+          song_id,
+          MAX(played_at) AS last_played_at,
+          MAX(id) AS last_history_id
+        FROM play_history
+        WHERE played_at >= ?
+          AND CAST(
+            strftime('%H', played_at / 1000, 'unixepoch', 'localtime')
+            AS INTEGER
+          ) IN ($hourPlaceholders)
+        GROUP BY song_id
+      ) h ON h.song_id = s.id
+      ORDER BY h.last_played_at DESC, h.last_history_id DESC
+      LIMIT ?
+      ''',
+      [sinceMs, ...hours, limit],
+    );
+
+    return rows.map((row) => SongModel.fromMap(row)).toList();
   }
 
   /// 最近播放：取最后 N 首不同歌曲。
@@ -151,27 +295,6 @@ class HomeRepository {
   /// 2. play_history.id
   ///
   /// 排序后去重。
-  ///
-  /// 例如：
-  ///
-  /// 播放记录：
-  /// A
-  /// B
-  /// A
-  /// C
-  /// B
-  ///
-  /// 最终：
-  /// B
-  /// C
-  /// A
-  ///
-  /// 而不是：
-  /// B
-  /// A
-  /// C
-  /// B
-  /// A
   Future<List<SongModel>> getRecentPlayed(int count) async {
     final db = await _appDatabase.database;
 
