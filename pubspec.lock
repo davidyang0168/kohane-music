@@ -760,10 +760,9 @@ packages:
   taglib_dart:
     dependency: "direct main"
     description:
-      name: taglib_dart
-      sha256: df5a52b7c244ed08d96fbc62106e08a3a5557a47d07ac206c04b476e6d2722bf
-      url: "https://pub.dev"
-    source: hosted
+      path: "packages/taglib_dart"
+      relative: true
+    source: path
     version: "1.0.0"
   term_glyph:
     dependency: transitive

@@ -99,6 +99,14 @@ class ScanFile {
 
       final syncResult = await MusicRepository().syncMusicLibrary(result.files);
 
+      // 封面文件路径不变但内容可能已更新
+      // （变更的歌会重新保存封面到同一路径），
+      // 而 Flutter 图片缓存以路径为 key，不清理会继续显示旧封面。
+      // 这里主动清空缓存 + 正在显示的实时图片，强制界面重新从磁盘加载。
+      PaintingBinding.instance.imageCache
+        ..clear()
+        ..clearLiveImages();
+
       // 4. 通知UI更新信息
       ref.invalidate(songsProvider);
 
@@ -111,7 +119,6 @@ class ScanFile {
           '新增 ${syncResult.inserted}，'
           '更新 ${syncResult.updated}，'
           '移除 ${syncResult.removed}',
-          duration: Duration(seconds: 5),
         );
       }
     } catch (e) {
