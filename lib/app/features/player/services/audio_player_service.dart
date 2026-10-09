@@ -135,6 +135,11 @@ class AudioPlayerService {
     return _player.addAudioSource(AudioSource.file(filePath));
   }
 
+  /// 从播放列表移除指定索引的歌曲。
+  Future<void> removeAt(int index) {
+    return _player.removeAudioSourceAt(index);
+  }
+
   // =================================================================
   // 播放
   // =================================================================

@@ -5,6 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../../core/widget/kohane_dialog.dart';
+import '../../../core/widget/kohane_toast.dart';
+import '../../../core/widget/kohane_track_scrollbar.dart';
 import '../../songs/data/models/song_model.dart';
 import '../../songs/presentation/providers/song_list_provider.dart';
 import '../../songs/presentation/widgets/song_tile.dart';
@@ -102,10 +105,11 @@ class _PlayListPageState extends ConsumerState<PlayListPage> {
             .whereType<SongModel>()
             .toList();
 
-        return _buildContent(
+          return _buildContent(
           length: queueSongs.length,
           songList: queueSongs,
           currentSong: currentSongAsync.value,
+          source: playerState?.source,
         );
       },
     );
@@ -119,38 +123,20 @@ class _PlayListPageState extends ConsumerState<PlayListPage> {
     required int length,
     required List<SongModel> songList,
     required SongModel? currentSong,
+    required SongSource? source,
   }) {
     return Scaffold(
-      // =============================================================
-      // 保持整个 Scaffold 透明。
-      // =============================================================
       backgroundColor: Colors.transparent,
-
       body: Stack(
         fit: StackFit.expand,
         children: [
-          // =========================================================
-          // 第一层：当前歌曲背景
-          // =========================================================
-          _buildBackground(currentSong: currentSong),
-
-          // =========================================================
-          // 第二层：页面内容
-          // =========================================================
+          _buildBackground(currentSong: length == 0 ? null : currentSong),
           SafeArea(
             bottom: false,
             child: Column(
               children: [
-                // ---------------------------------------------------
-                // 顶部标题
-                // ---------------------------------------------------
-                _buildHeader(length: length),
-
+                _buildHeader(length: length, source: source),
                 SizedBox(height: 10.w),
-
-                // ---------------------------------------------------
-                // 播放列表
-                // ---------------------------------------------------
                 Expanded(
                   child: _buildPlaylistContainer(
                     length: length,
@@ -161,25 +147,6 @@ class _PlayListPageState extends ConsumerState<PlayListPage> {
             ),
           ),
         ],
-      ),
-
-      // =============================================================
-      // 右下角置顶按钮
-      // =============================================================
-      floatingActionButton: FloatingActionButton.small(
-        onPressed: () {
-          if (_scrollController.hasClients) {
-            _scrollController.animateTo(
-              0,
-              duration: const Duration(milliseconds: 300),
-              curve: Curves.easeOut,
-            );
-          }
-        },
-        backgroundColor: Colors.white,
-        elevation: 2,
-        shape: const CircleBorder(),
-        child: const Icon(Icons.keyboard_double_arrow_up, color: Colors.grey),
       ),
     );
   }
@@ -215,6 +182,9 @@ class _PlayListPageState extends ConsumerState<PlayListPage> {
     required int length,
     required List<SongModel> songList,
   }) {
+    final playerState = ref.watch(playerControllerProvider);
+    final playingIndex = playerState?.currentIndex ?? -1;
+
     return Container(
       margin: EdgeInsets.symmetric(horizontal: 12.w),
       decoration: BoxDecoration(
@@ -223,47 +193,36 @@ class _PlayListPageState extends ConsumerState<PlayListPage> {
       child: ClipRRect(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20.r)),
         child: BackdropFilter(
-          // =========================================================
-          // 只模糊这个区域背后的背景。
-          //
-          // SongTile 自己不会被这个 Filter 模糊。
-          // =========================================================
           filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-
           child: Container(
-            // =======================================================
-            // 半透明白色毛玻璃层。
-            //
-            // 0.72：
-            // 背景还能看见。
-            //
-            // 但又足够让文字和图标清晰。
-            // =======================================================
-            // color: Colors.white.withValues(alpha: 0.5),
             color: Colors.transparent,
             child: length == 0
                 ? Center(
                     child: Text(
                       '播放列表暂无歌曲',
-                      style: TextStyle(
-                        fontSize: 14.sp,
-                        color: Colors.grey[500],
-                      ),
+                      style: TextStyle(fontSize: 14.sp, color: Colors.white54),
                     ),
                   )
-                : ListView.separated(
+                : KohaneTrackScrollbar(
                     controller: _scrollController,
-                    padding: EdgeInsets.symmetric(vertical: 8.w),
-                    itemCount: length,
-                    itemBuilder: (context, index) {
-                      return _buildSongTile(index: index, songList: songList);
-                    },
-                    separatorBuilder: (context, index) => const Divider(
-                      height: 2,
-                      thickness: 2,
-                      color: Color.fromARGB(20, 239, 239, 239),
-                      indent: 16, // 左侧留白（可选）
-                      endIndent: 16, // 右侧留白（可选）
+                    totalCount: length,
+                    playingIndex: playingIndex,
+                    themeColor: Colors.white.withValues(alpha: 0.75),
+                    secondaryColor: Colors.white,
+                    child: ListView.separated(
+                      controller: _scrollController,
+                      padding: EdgeInsets.symmetric(vertical: 8.w),
+                      itemCount: length,
+                      itemBuilder: (context, index) {
+                        return _buildSongTile(index: index, songList: songList);
+                      },
+                      separatorBuilder: (context, index) => const Divider(
+                        height: 2,
+                        thickness: 2,
+                        color: Color.fromARGB(20, 239, 239, 239),
+                        indent: 16,
+                        endIndent: 16,
+                      ),
                     ),
                   ),
           ),
@@ -281,7 +240,7 @@ class _PlayListPageState extends ConsumerState<PlayListPage> {
     // 没有当前歌曲
     // ---------------------------------------------------------------
     if (currentSong == null) {
-      return Container(color: Colors.grey.shade100);
+      return Container(color: Colors.black38);
     }
 
     // ---------------------------------------------------------------
@@ -326,7 +285,11 @@ class _PlayListPageState extends ConsumerState<PlayListPage> {
   // 顶栏
   // =================================================================
 
-  Widget _buildHeader({required int length}) {
+  Widget _buildHeader({required int length, required SongSource? source}) {
+    final title = source?.name?.trim().isNotEmpty == true
+        ? source!.name!.trim()
+        : '播放列表';
+
     return Padding(
       padding: EdgeInsets.fromLTRB(20.w, 16.w, 20.w, 4.w),
       child: Row(
@@ -335,7 +298,7 @@ class _PlayListPageState extends ConsumerState<PlayListPage> {
           Row(
             children: [
               Text(
-                '当前播放列表',
+                title,
                 style: TextStyle(
                   fontSize: 22.sp,
                   fontWeight: FontWeight.bold,
@@ -349,9 +312,7 @@ class _PlayListPageState extends ConsumerState<PlayListPage> {
                   ],
                 ),
               ),
-
               SizedBox(width: 8.w),
-
               Text(
                 '$length 首',
                 style: TextStyle(
@@ -362,10 +323,6 @@ class _PlayListPageState extends ConsumerState<PlayListPage> {
               ),
             ],
           ),
-
-          // ---------------------------------------------------------
-          // 清空按钮
-          // ---------------------------------------------------------
           if (length > 0)
             IconButton(
               onPressed: _clearPlaylist,
@@ -466,50 +423,55 @@ class _PlayListPageState extends ConsumerState<PlayListPage> {
     required int targetIndex,
     required List<SongModel> songList,
   }) async {
-    final controller = ref.read(playerControllerProvider.notifier);
-
     final playerState = ref.read(playerControllerProvider);
 
     if (playerState == null) {
       return;
     }
 
-    final updatedSongs = List<SongModel>.from(songList)..removeAt(targetIndex);
-
-    // ---------------------------------------------------------------
-    // 全部删除
-    // ---------------------------------------------------------------
-
-    if (updatedSongs.isEmpty) {
-      await controller.clear();
+    if (targetIndex < 0 || targetIndex >= songList.length) {
       return;
     }
 
-    // ---------------------------------------------------------------
-    // 计算删除后的 currentIndex
-    // ---------------------------------------------------------------
+    final song = songList[targetIndex];
+    final title = (song.title?.trim().isNotEmpty == true)
+        ? song.title!.trim()
+        : song.fileName;
 
-    int newIndex = playerState.currentIndex;
+    final confirmed = await AppConfirmDialog.show(
+      context: context,
+      title: '从播放列表移除',
+      subtitle: '将「$title」从当前播放列表中移除？',
+      topIcon: Icons.delete_outline_rounded,
+      confirmText: '移除',
+      isDestructive: true,
+    );
 
-    if (targetIndex < playerState.currentIndex) {
-      newIndex = playerState.currentIndex - 1;
-    } else if (targetIndex == playerState.currentIndex) {
-      if (newIndex >= updatedSongs.length) {
-        newIndex = updatedSongs.length - 1;
-      }
+    if (!confirmed || !mounted) {
+      return;
     }
 
-    // ---------------------------------------------------------------
-    // 更新播放队列
-    // ---------------------------------------------------------------
+    final controller = ref.read(playerControllerProvider.notifier);
 
-    await controller.play(
-      PlayRequest(
-        source: playerState.source,
-        songIds: updatedSongs.map((e) => e.id).toList(),
-        index: newIndex,
-      ),
-    );
+    try {
+      await controller.removeQueueAt(targetIndex);
+
+      if (!mounted) {
+        return;
+      }
+
+      KohaneToast.success(
+        context,
+        '已从播放列表移除',
+        position: KohaneToastPosition.bottom,
+      );
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+
+      KohaneToast.error(context, '移除失败', position: KohaneToastPosition.bottom);
+    }
   }
 
   // =================================================================
@@ -517,8 +479,39 @@ class _PlayListPageState extends ConsumerState<PlayListPage> {
   // =================================================================
 
   Future<void> _clearPlaylist() async {
+    final confirmed = await AppConfirmDialog.show(
+      context: context,
+      title: '清空播放列表',
+      subtitle: '将移除当前播放列表中的全部歌曲，并停止播放。',
+      topIcon: Icons.delete_sweep_outlined,
+      confirmText: '清空',
+      isDestructive: true,
+    );
+
+    if (!confirmed || !mounted) {
+      return;
+    }
+
     final controller = ref.read(playerControllerProvider.notifier);
 
-    await controller.clear();
+    try {
+      await controller.clear();
+
+      if (!mounted) {
+        return;
+      }
+
+      KohaneToast.success(
+        context,
+        '已清空播放列表',
+        position: KohaneToastPosition.bottom,
+      );
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+
+      KohaneToast.error(context, '清空失败', position: KohaneToastPosition.bottom);
+    }
   }
 }

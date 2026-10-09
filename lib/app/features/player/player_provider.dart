@@ -1113,4 +1113,115 @@ class PlayerController extends Notifier<PlaybackState?> {
 
     state = null;
   }
+
+  // =================================================================
+  // 从播放队列移除指定索引
+  // =================================================================
+
+  /// 从当前队列移除一首歌，不整表重载。
+  ///
+  /// - 删除非当前曲：当前播放不受影响
+  /// - 删除当前曲：切到同位置的下一首（或上一首），保持原播放/暂停状态
+  /// - 删到空队列：清空播放器
+  /// 从当前队列移除一首歌，不整表重载。
+  ///
+  /// - 删除非当前曲：当前播放不受影响
+  /// - 删除当前曲：切到同位置的下一首（或上一首），并暂停播放
+  /// - 删到空队列：清空播放器
+  Future<void> removeQueueAt(int index) async {
+    final current = state;
+
+    if (current == null) {
+      return;
+    }
+
+    if (index < 0 || index >= current.queue.length) {
+      return;
+    }
+
+    final newQueue = List<String>.from(current.queue)..removeAt(index);
+
+    if (newQueue.isEmpty) {
+      await clear();
+      return;
+    }
+
+    final wasCurrent = index == current.currentIndex;
+
+    int newIndex = current.currentIndex;
+
+    if (index < current.currentIndex) {
+      newIndex = current.currentIndex - 1;
+    } else if (index == current.currentIndex) {
+      if (newIndex >= newQueue.length) {
+        newIndex = newQueue.length - 1;
+      }
+    }
+
+    final positionMs = wasCurrent ? 0 : current.positionMs;
+    final isPlaying = wasCurrent ? false : current.isPlaying;
+
+    final newState = current.copyWith(
+      queue: List.unmodifiable(newQueue),
+      currentIndex: newIndex,
+      positionMs: positionMs,
+      isPlaying: isPlaying,
+    );
+
+    state = newState;
+
+    if (wasCurrent) {
+      _startNewPlayStatisticsSession();
+    }
+
+    final operationId = ++_operationId;
+
+    _ignoreIndexChange = true;
+
+    try {
+      await _audioPlayer.removeAt(index);
+
+      if (!ref.mounted || operationId != _operationId) {
+        return;
+      }
+
+      if (wasCurrent) {
+        await _audioPlayer.playAt(newIndex, position: Duration.zero);
+
+        if (!ref.mounted || operationId != _operationId) {
+          return;
+        }
+
+        await _audioPlayer.pause();
+
+        if (!ref.mounted || operationId != _operationId) {
+          return;
+        }
+
+        state = newState.copyWith(isPlaying: false, positionMs: 0);
+      }
+
+      if (!ref.mounted || operationId != _operationId) {
+        return;
+      }
+
+      await _database.replaceQueue(
+        songIds: newQueue,
+        currentIndex: newIndex,
+        positionMs: positionMs,
+        isPlaying: isPlaying,
+        source: current.source,
+      );
+    } catch (e) {
+      debugPrint('从队列移除失败: $e');
+
+      if (ref.mounted) {
+        state = current;
+      }
+
+      rethrow;
+    } finally {
+      _ignoreIndexChange = false;
+    }
+  }
 }
