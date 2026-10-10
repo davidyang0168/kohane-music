@@ -585,7 +585,9 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
       child: Row(
         children: [
           Icon(
-            widget.sortIcon ?? Icons.music_note_rounded,
+            _isBatchMode
+                ? Icons.music_note_rounded
+                : (widget.sortIcon ?? Icons.music_note_rounded),
             color: const Color(0xFF6C5CE7),
             size: 20.sp,
           ),
