@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/widget/kohane_dialog.dart';
+import '../../../core/widget/kohane_dialog.dart';
 import 'scan_file.dart';
 import 'scan_settings.dart';
 import 'repair_index_page.dart';

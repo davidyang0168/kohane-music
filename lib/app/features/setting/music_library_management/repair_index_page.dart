@@ -2,11 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
-import '../../core/music_file_scanner.dart';
-import '../../core/widget/kohane_toast.dart';
-import '../songs/data/models/song_model.dart';
-import '../songs/data/repositories/music_repository.dart';
-import '../songs/presentation/providers/song_list_provider.dart';
+import '../../../core/music_file_scanner.dart';
+import '../../../core/widget/kohane_toast.dart';
+import '../../songs/data/models/song_model.dart';
+import '../../songs/data/repositories/music_repository.dart';
+import '../../songs/presentation/providers/song_list_provider.dart';
 import 'scan_file.dart';
 import 'scan_settings.dart';
 

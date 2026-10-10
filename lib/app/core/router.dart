@@ -11,7 +11,10 @@ import 'package:kohane/app/features/songs/presentation/widgets/song_list_screen.
 import '../features/bottom_navigation_bar/page.dart';
 import '../features/playlist/playlist_detail_page.dart';
 import '../features/playlist/playlist_screen.dart';
+import '../features/setting/music_library_management/repair_index_page.dart';
+import '../features/setting/music_library_management/scan_directories_page.dart';
 import '../features/setting/page.dart';
+import '../features/setting/statistics/statistics_page.dart';
 
 // ============================================================
 // 路由定义列表
@@ -138,12 +141,32 @@ List<StatefulShellBranch> _branchesRoutes = [
     ],
   ),
 
-  // ============================================================
+// ============================================================
   // 设置 Branch
   // ============================================================
   StatefulShellBranch(
     routes: <RouteBase>[
-      GoRoute(path: '/setting', builder: (context, state) => SettingPage()),
+      GoRoute(
+        path: '/setting',
+        builder: (context, state) => SettingPage(),
+        routes: [
+          // 数据统计
+          GoRoute(
+            path: 'statistics',
+            builder: (context, state) => const StatisticsPage(),
+          ),
+          // 扫描音乐
+          GoRoute(
+            path: 'scan_directories',
+            builder: (context, state) => const ScanDirectoriesPage(),
+          ),
+          // 修复索引
+          GoRoute(
+            path: 'repair_index',
+            builder: (context, state) => const RepairIndexPage(),
+          ),
+        ],
+      ),
     ],
   ),
 ];

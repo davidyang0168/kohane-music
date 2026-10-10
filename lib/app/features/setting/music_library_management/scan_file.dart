@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/music_file_scanner.dart';
-import '../../core/widget/kohane_toast.dart';
-import '../permission/full_disk_scan.dart';
-import '../songs/data/repositories/music_repository.dart';
-import '../songs/presentation/providers/song_list_provider.dart';
+import '../../../core/music_file_scanner.dart';
+import '../../../core/widget/kohane_toast.dart';
+import '../../permission/full_disk_scan.dart';
+import '../../songs/data/repositories/music_repository.dart';
+import '../../songs/presentation/providers/song_list_provider.dart';
 import 'scan_settings.dart';
 
 class ScanFile {
@@ -119,6 +119,7 @@ class ScanFile {
           '新增 ${syncResult.inserted}，'
           '更新 ${syncResult.updated}，'
           '移除 ${syncResult.removed}',
+          duration: Duration(seconds: 5),
         );
       }
     } catch (e) {

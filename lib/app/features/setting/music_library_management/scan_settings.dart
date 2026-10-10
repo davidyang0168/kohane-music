@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:sqflite/sqflite.dart';
 
-import '../../core/database/app_database.dart';
+import '../../../core/database/app_database.dart';
 
 /// 扫描设置。
 ///

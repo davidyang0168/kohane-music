@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:kohane/app/features/setting/scan_directories_page.dart';
+import 'package:kohane/app/features/setting/music_library_management/scan_directories_page.dart';
 import 'package:kohane/app/core/widget/kohane_toast.dart';
 import 'package:kohane/app/features/songs/data/repositories/music_repository.dart';
 import 'package:kohane/app/features/songs/presentation/providers/song_list_provider.dart';
-import 'package:kohane/app/features/setting/repair_index_page.dart';
+import 'package:kohane/app/features/setting/music_library_management/repair_index_page.dart';
 import 'package:kohane/app/features/home/data/home_repository.dart';
 import 'package:kohane/app/features/songs/data/models/song_source.dart';
 import 'package:kohane/app/features/setting/statistics/statistics_page.dart';
@@ -57,11 +57,7 @@ class SettingPage extends ConsumerWidget {
                     subtitle: '查看你的听歌偏好与时长统计',
                     onTap: () {
                       // 跳转数据统计
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => const StatisticsPage(),
-                        ),
-                      );
+                      context.push('/setting/statistics');
                     },
                   ),
                 ]),
@@ -79,11 +75,7 @@ class SettingPage extends ConsumerWidget {
                     subtitle: '扫描本地音频文件',
                     onTap: () {
                       // 打开扫描范围页面，在该页面内开始扫描
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => const ScanDirectoriesPage(),
-                        ),
-                      );
+                      context.push('/setting/scan_directories');
                     },
                   ),
                   _buildDivider(),
@@ -93,11 +85,7 @@ class SettingPage extends ConsumerWidget {
                     title: '修复索引',
                     subtitle: '文件移动或重命名后，手动重新配对',
                     onTap: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => const RepairIndexPage(),
-                        ),
-                      );
+                      context.push('/setting/repair_index');
                     },
                   ),
                   _buildDivider(),
@@ -455,64 +443,106 @@ class SettingPage extends ConsumerWidget {
     );
   }
 
-  /// 清理数据库提示框
+  /// 清理数据提示框
   void _showClearDatabaseDialog(BuildContext context, WidgetRef ref) {
+    // 确认输入框控制器
+    final inputController = TextEditingController();
+
+    // 允许清理操作前必须输入的确认文字
+    const confirmText = '我了解';
+
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text(
-          '清理数据库',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
-        content: const Text(
-          '将清空歌曲列表、播放历史和统计（收藏、自建歌单会保留），'
-          '清理后需要重新扫描音乐。不会删除设备上的音乐文件。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('取消', style: TextStyle(color: Colors.grey)),
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFFF7675),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
+          title: const Text(
+            '清理数据',
+            style: TextStyle(fontWeight: FontWeight.bold),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                '将清空歌曲列表、播放历史和统计（收藏、自建歌单会保留），'
+                '清理后需要重新扫描音乐。不会删除设备上的音乐文件。',
               ),
-              elevation: 0,
-            ),
-            onPressed: () async {
-              Navigator.pop(context);
-
-              try {
-                await MusicRepository().clearMusicLibrary();
-
-                // 封面文件已删除，清掉图片缓存，
-                // 避免界面继续显示旧封面
-                PaintingBinding.instance.imageCache
-                  ..clear()
-                  ..clearLiveImages();
-
-                // 通知歌曲列表刷新
-                ref.invalidate(songsProvider);
-
-                if (context.mounted) {
-                  KohaneToast.success(
-                    context,
-                    '已清理数据库，请重新扫描音乐',
-                    bottomOffset: 100,
-                  );
-                }
-              } catch (e) {
-                if (context.mounted) {
-                  KohaneToast.error(context, '清理失败：$e');
-                }
-              }
-            },
-            child: const Text('清理', style: TextStyle(color: Colors.white)),
+              const SizedBox(height: 14),
+              // 输入确认文字后才允许清理
+              TextField(
+                controller: inputController,
+                onChanged: (_) {
+                  // 输入变化时刷新按钮可用状态
+                  setDialogState(() {});
+                },
+                decoration: InputDecoration(
+                  hintText: '请输入「$confirmText」以确认操作',
+                  hintStyle: const TextStyle(color: Colors.grey, fontSize: 13),
+                  filled: true,
+                  fillColor: const Color(0xFFF2F3F7),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none,
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                ),
+              ),
+            ],
           ),
-        ],
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('取消', style: TextStyle(color: Colors.grey)),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFFF7675),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                elevation: 0,
+              ),
+              // 只有输入完全匹配确认文字时按钮才可点击
+              onPressed: inputController.text.trim() == confirmText
+                  ? () async {
+                      Navigator.pop(context);
+
+                      try {
+                        await MusicRepository().clearMusicLibrary();
+
+                        // 封面文件已删除，清掉图片缓存，
+                        // 避免界面继续显示旧封面
+                        PaintingBinding.instance.imageCache
+                          ..clear()
+                          ..clearLiveImages();
+
+                        // 通知歌曲列表刷新
+                        ref.invalidate(songsProvider);
+
+                        if (context.mounted) {
+                          KohaneToast.success(
+                            context,
+                            '已清理数据，请重新扫描音乐',
+                            bottomOffset: 100,
+                          );
+                        }
+                      } catch (e) {
+                        if (context.mounted) {
+                          KohaneToast.error(context, '清理失败：$e');
+                        }
+                      }
+                    }
+                  : null,
+              child: const Text('清理', style: TextStyle(color: Colors.white)),
+            ),
+          ],
+        ),
       ),
     );
   }
