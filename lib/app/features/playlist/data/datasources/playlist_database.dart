@@ -436,6 +436,28 @@ class PlaylistDatabase {
     });
   }
 
+  /// 获取歌单内每首歌的加入时间。
+  ///
+  /// 返回：歌曲 ID -> 加入歌单时间（playlist_songs.added_at）。
+  ///
+  /// 用于「按最近添加排序」：
+  /// 歌单维度的"添加"指加入歌单的时间，
+  /// 与歌曲加入音乐库的时间（songs.added_at）不同。
+  Future<Map<String, int>> getPlaylistAddedAtMap(String playlistId) async {
+    final db = await database;
+
+    final rows = await db.query(
+      'playlist_songs',
+      columns: ['song_id', 'added_at'],
+      where: 'playlist_id = ?',
+      whereArgs: [playlistId],
+    );
+
+    return {
+      for (final row in rows) row['song_id'] as String: row['added_at'] as int,
+    };
+  }
+
   // ============================================================
   // 歌单歌曲
   // ============================================================

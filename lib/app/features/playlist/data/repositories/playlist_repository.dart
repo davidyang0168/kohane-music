@@ -98,6 +98,12 @@ class PlaylistRepository {
     return _database.reorderSongs(playlistId: playlistId, songIds: songIds);
   }
 
+  /// 获取歌单内每首歌的加入时间。
+  ///
+  /// 返回：歌曲 ID -> 加入歌单时间。
+  Future<Map<String, int>> getPlaylistAddedAtMap(String playlistId) {
+    return _database.getPlaylistAddedAtMap(playlistId);
+  }
 
     /// 恢复歌单歌曲的加入顺序。
   Future<void> restorePlaylistOrder(String playlistId) {

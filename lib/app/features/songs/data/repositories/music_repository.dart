@@ -764,6 +764,35 @@ class MusicRepository {
     return [for (final entry in indexed) entry.$2];
   }
 
+  /// 获取全部歌曲的播放统计。
+  ///
+  /// 返回：歌曲 ID -> （播放次数, 最近一次播放时间）。
+  ///
+  /// 数据来源：play_history 表。
+  /// 只聚合表内存在的记录，
+  /// 从未播放过的歌曲不在返回结果中。
+  Future<Map<String, ({int playCount, int lastPlayedAt})>>
+  getPlayStats() async {
+    final db = await _database.database;
+
+    final rows = await db.rawQuery('''
+      SELECT
+        song_id,
+        COUNT(*) AS play_count,
+        MAX(played_at) AS last_played_at
+      FROM play_history
+      GROUP BY song_id
+    ''');
+
+    return {
+      for (final row in rows)
+        row['song_id'] as String: (
+          playCount: (row['play_count'] as int?) ?? 0,
+          lastPlayedAt: (row['last_played_at'] as int?) ?? 0,
+        ),
+    };
+  }
+
   /// 保存全部歌曲的排序结果。
   ///
   /// 与歌单的 reorderSongs 对应：
