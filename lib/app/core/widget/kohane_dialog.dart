@@ -14,6 +14,15 @@ class AppDialogTemplate extends StatelessWidget {
   final VoidCallback? onConfirm;
   final VoidCallback? onCancel;
 
+  /// 次要的描边操作按钮文案。
+  ///
+  /// 非空时在主确认按钮上方额外显示一个描边按钮，
+  /// 用于需要"两个并列操作"的场景（如：仅停止扫描 / 同时移除）。
+  final String? secondaryText;
+
+  /// 次要描边操作按钮的回调。
+  final VoidCallback? onSecondary;
+
   const AppDialogTemplate({
     Key? key,
     required this.topIcon,
@@ -27,6 +36,8 @@ class AppDialogTemplate extends StatelessWidget {
     this.isDestructive = false,
     this.onConfirm,
     this.onCancel,
+    this.secondaryText,
+    this.onSecondary,
   }) : super(key: key);
 
   @override
@@ -107,7 +118,33 @@ class AppDialogTemplate extends StatelessWidget {
 
               const SizedBox(height: 24),
 
-              // 5. 主确认按钮
+              // 5. 次要描边操作按钮（可选）
+              if (secondaryText != null) ...[
+                SizedBox(
+                  width: double.infinity,
+                  height: 46,
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: activeColor,
+                      side: BorderSide(color: activeColor),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(23),
+                      ),
+                    ),
+                    onPressed: onSecondary,
+                    child: Text(
+                      secondaryText!,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
+
+              // 6. 主确认按钮
               SizedBox(
                 width: double.infinity,
                 height: 46,
@@ -133,7 +170,7 @@ class AppDialogTemplate extends StatelessWidget {
 
               const SizedBox(height: 4),
 
-              // 6. 次要取消按钮
+              // 7. 次要取消按钮
               TextButton(
                 onPressed: onCancel ?? () => Navigator.pop(context, false),
                 child: Text(

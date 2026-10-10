@@ -10,6 +10,8 @@ import 'package:kohane/app/features/home/data/home_repository.dart';
 import 'package:kohane/app/features/songs/data/models/song_source.dart';
 import 'package:kohane/app/features/setting/statistics/statistics_page.dart';
 
+import '../../core/widget/kohane_dialog.dart';
+
 class SettingPage extends ConsumerWidget {
   const SettingPage({super.key});
 
@@ -454,95 +456,68 @@ class SettingPage extends ConsumerWidget {
 
     showDialog(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-          ),
-          title: const Text(
-            '清理数据',
-            style: TextStyle(fontWeight: FontWeight.bold),
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                '将清空歌曲列表、播放历史和统计（收藏、自建歌单会保留），'
-                '清理后需要重新扫描音乐。不会删除设备上的音乐文件。',
-              ),
-              const SizedBox(height: 14),
-              // 输入确认文字后才允许清理
-              TextField(
-                controller: inputController,
-                onChanged: (_) {
-                  // 输入变化时刷新按钮可用状态
-                  setDialogState(() {});
-                },
-                decoration: InputDecoration(
-                  hintText: '请输入「$confirmText」以确认操作',
-                  hintStyle: const TextStyle(color: Colors.grey, fontSize: 13),
-                  filled: true,
-                  fillColor: const Color(0xFFF2F3F7),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide.none,
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('取消', style: TextStyle(color: Colors.grey)),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFFF7675),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                elevation: 0,
-              ),
-              // 只有输入完全匹配确认文字时按钮才可点击
-              onPressed: inputController.text.trim() == confirmText
-                  ? () async {
-                      Navigator.pop(context);
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AppDialogTemplate(
+          topIcon: Icons.cleaning_services_rounded,
+          title: '清理数据',
+          subtitle:
+              '将清空歌曲列表、播放历史和统计（收藏、自建歌单会保留），'
+              '清理后需要重新扫描音乐。不会删除设备上的音乐文件。',
+          confirmText: '清理',
+          cancelText: '取消',
+          isDestructive: true,
+          // 只有输入完全匹配确认文字时按钮才可点击
+          onConfirm: inputController.text.trim() == confirmText
+              ? () async {
+                  Navigator.pop(dialogContext);
 
-                      try {
-                        await MusicRepository().clearMusicLibrary();
+                  try {
+                    await MusicRepository().clearMusicLibrary();
 
-                        // 封面文件已删除，清掉图片缓存，
-                        // 避免界面继续显示旧封面
-                        PaintingBinding.instance.imageCache
-                          ..clear()
-                          ..clearLiveImages();
+                    // 封面文件已删除，清掉图片缓存，
+                    // 避免界面继续显示旧封面
+                    PaintingBinding.instance.imageCache
+                      ..clear()
+                      ..clearLiveImages();
 
-                        // 通知歌曲列表刷新
-                        ref.invalidate(songsProvider);
+                    // 通知歌曲列表刷新
+                    ref.invalidate(songsProvider);
 
-                        if (context.mounted) {
-                          KohaneToast.success(
-                            context,
-                            '已清理数据，请重新扫描音乐',
-                            bottomOffset: 100,
-                          );
-                        }
-                      } catch (e) {
-                        if (context.mounted) {
-                          KohaneToast.error(context, '清理失败：$e');
-                        }
-                      }
+                    if (context.mounted) {
+                      KohaneToast.success(
+                        context,
+                        '已清理数据，请重新扫描音乐',
+                        bottomOffset: 100,
+                      );
                     }
-                  : null,
-              child: const Text('清理', style: TextStyle(color: Colors.white)),
+                  } catch (e) {
+                    if (context.mounted) {
+                      KohaneToast.error(context, '清理失败：$e');
+                    }
+                  }
+                }
+              : null,
+          body: TextField(
+            controller: inputController,
+            onChanged: (_) {
+              // 输入变化时刷新按钮可用状态
+              setDialogState(() {});
+            },
+            decoration: InputDecoration(
+              hintText: '请输入「$confirmText」以确认操作',
+              hintStyle: const TextStyle(color: Colors.grey, fontSize: 13),
+              filled: true,
+              fillColor: const Color(0xFFF2F3F7),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide.none,
+              ),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 12,
+              ),
             ),
-          ],
+          ),
         ),
       ),
     );

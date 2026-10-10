@@ -361,8 +361,11 @@ class MusicRepository {
   /// - 走完整的元数据读取流程
   /// - 保留旧记录的 addedAt / sortOrder / fileCreatedAt
   ///
-  /// 消失的歌曲：
-  /// - 删除歌曲记录，并清理收藏、历史、队列等关联数据
+  /// 消失的歌曲（不在本次扫描结果中）分两种情况：
+  /// - 文件物理已不存在（被删除 / 移动走）→ 删除歌曲记录，
+  ///   并清理收藏、历史、队列等关联数据
+  /// - 文件仍然存在（例如所属文件夹被移出了扫描范围）→ 保留记录，
+  ///   歌曲依然可播放
   Future<MusicLibrarySyncResult> syncMusicLibrary(
     List<MusicFile> musicFiles,
   ) async {
@@ -375,15 +378,6 @@ class MusicRepository {
     final oldSongsById = <String, SongModel>{
       for (final song in oldSongs) song.id: song,
     };
-
-    // ============================================================
-    // 新增歌曲的 sort_order 从当前最大值 + 1 开始递增。
-    //
-    // 保证新歌曲稳定地排在已有歌曲之后，
-    // 不会插入到用户已保存顺序的中间。
-    // ============================================================
-
-    var nextSortOrder = _maxSortOrder(oldSongs) + 1;
 
     // ============================================================
     // 2. 对比签名，分离出「未变更 / 新增 / 变更」三类
@@ -414,7 +408,7 @@ class MusicRepository {
         final song = await _buildSong(
           file,
           addedAt: oldSong?.addedAt,
-          sortOrder: oldSong?.sortOrder ?? nextSortOrder++,
+          sortOrder: oldSong?.sortOrder,
           fileCreatedAt: oldSong?.fileCreatedAt,
         );
 
@@ -428,18 +422,38 @@ class MusicRepository {
       }
     }
 
-    final removedSongs = oldSongs
-        .where((song) => !currentIds.contains(song.id))
-        .toList();
+    // ============================================================
+    // 3. 区分"真正消失"与"只是不在扫描范围"
+    //
+    // 不在本次扫描结果里的歌，必须检查文件是否物理存在：
+    // - 不存在 → 真正移除
+    // - 仍存在（例如所属文件夹被移出了扫描范围）→ 保留，
+    //   歌曲依然可播放
+    // ============================================================
+
+    final removedSongs = <SongModel>[];
+
+    for (final song in oldSongs) {
+      if (currentIds.contains(song.id)) {
+        continue;
+      }
+
+      if (await File(song.path).exists()) {
+        // 文件还在，只是不在扫描范围内，保留记录
+        continue;
+      }
+
+      removedSongs.add(song);
+    }
 
     // ============================================================
-    // 3. 事务内应用变更
+    // 4. 事务内应用变更
     // ============================================================
 
     final db = await _database.database;
 
     await db.transaction((txn) async {
-      // 3.1 移除消失的歌曲，并清理关联数据
+      // 4.1 移除真正消失的歌曲，并清理关联数据
       for (final song in removedSongs) {
         final songId = song.id;
 
@@ -478,12 +492,12 @@ class MusicRepository {
         await _database.deleteSong(txn, songId);
       }
 
-      // 3.2 插入新增歌曲
+      // 4.2 插入新增歌曲
       if (toInsert.isNotEmpty) {
         await _database.insertSongs(txn, toInsert);
       }
 
-      // 3.3 更新变更歌曲
+      // 4.3 更新变更歌曲
       for (final song in toUpdate) {
         await txn.update(
           'songs',
@@ -495,7 +509,7 @@ class MusicRepository {
     });
 
     // ============================================================
-    // 4. 删除已移除歌曲的封面文件（事务外执行文件 IO）
+    // 5. 删除已移除歌曲的封面文件（事务外执行文件 IO）
     // ============================================================
 
     for (final song in removedSongs) {
@@ -513,6 +527,89 @@ class MusicRepository {
       removed: removedSongs.length,
       unchanged: unchanged,
     );
+  }
+
+    /// 移除某个目录下的全部歌曲。
+  ///
+  /// 用于「移除扫描文件夹」时用户选择"同时移除歌曲"：
+  /// 删除该目录（含子目录）下所有已入库的歌曲，
+  /// 并连带清理收藏、历史、队列等关联数据，删除封面缓存。
+  ///
+  /// 不影响目录里的音乐文件本身。
+  ///
+  /// 返回实际移除的歌曲数量。
+  Future<int> removeSongsUnderDirectory(String directory) async {
+    final prefix = directory.endsWith('/') ? directory : '$directory/';
+
+    final songs = await _database.getAllSongs();
+
+    final targets = songs
+        .where((song) => song.path.startsWith(prefix))
+        .toList();
+
+    if (targets.isEmpty) {
+      return 0;
+    }
+
+    // ============================================================
+    // 1. 事务内删除歌曲并清理关联数据
+    // ============================================================
+
+    final db = await _database.database;
+
+    await db.transaction((txn) async {
+      for (final song in targets) {
+        final songId = song.id;
+
+        await txn.delete(
+          'playlist_songs',
+          where: 'song_id = ?',
+          whereArgs: [songId],
+        );
+        await txn.delete(
+          'favorite_songs',
+          where: 'song_id = ?',
+          whereArgs: [songId],
+        );
+        await txn.delete(
+          'play_history',
+          where: 'song_id = ?',
+          whereArgs: [songId],
+        );
+        await txn.delete(
+          'play_hourly_stats',
+          where: 'song_id = ?',
+          whereArgs: [songId],
+        );
+        await txn.delete(
+          'playback_queue',
+          where: 'song_id = ?',
+          whereArgs: [songId],
+        );
+        await txn.update(
+          'playback_state',
+          {'current_song_id': null, 'is_playing': 0},
+          where: 'current_song_id = ?',
+          whereArgs: [songId],
+        );
+
+        await _database.deleteSong(txn, songId);
+      }
+    });
+
+    // ============================================================
+    // 2. 删除封面文件（事务外执行文件 IO）
+    // ============================================================
+
+    for (final song in targets) {
+      await _deleteIfExists(song.coverOriginalPath);
+
+      if (song.coverThumbnailPath != song.coverOriginalPath) {
+        await _deleteIfExists(song.coverThumbnailPath);
+      }
+    }
+
+    return targets.length;
   }
 
   /// 修复索引：重新关联移动过的歌曲 + 删除确认失效的歌曲。

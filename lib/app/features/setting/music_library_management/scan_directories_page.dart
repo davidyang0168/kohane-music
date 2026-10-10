@@ -4,6 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/widget/kohane_dialog.dart';
+import '../../../core/widget/kohane_toast.dart';
+import '../../songs/data/repositories/music_repository.dart';
+import '../../songs/presentation/providers/song_list_provider.dart';
 import 'scan_file.dart';
 import 'scan_settings.dart';
 import 'repair_index_page.dart';
@@ -63,14 +66,67 @@ class _ScanDirectoriesPageState extends ConsumerState<ScanDirectoriesPage> {
   }
 
   Future<void> _removeDirectory(int index) async {
+    final directory = _directories[index];
+
+    // 弹出确认框，让用户选择移除方式
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AppDialogTemplate(
+        topIcon: Icons.folder_delete_rounded,
+        title: '移除文件夹',
+        subtitle:
+            '「$directory」将从扫描范围中移除。\n\n'
+            '仅停止扫描：保留该文件夹中已入库的歌曲；\n'
+            '同时移除歌曲：把该文件夹中的歌曲从音乐库删除'
+            '（收藏、历史等数据一并清除，音乐文件本身不受影响）。',
+        // 次要操作：仅停止扫描
+        secondaryText: '仅停止扫描',
+        onSecondary: () => Navigator.pop(dialogContext, 'keepSongs'),
+        // 主操作：同时移除歌曲（危险操作，红色）
+        confirmText: '同时移除歌曲',
+        isDestructive: true,
+        onConfirm: () => Navigator.pop(dialogContext, 'removeSongs'),
+        cancelText: '取消',
+        onCancel: () => Navigator.pop(dialogContext),
+      ),
+    );
+
+    // 用户取消
+    if (choice == null || !mounted) {
+      return;
+    }
+
+    // 1. 无论哪种选择，都先把目录从扫描范围中移除
     final updated = [..._directories]..removeAt(index);
 
     await ScanSettings.saveDirectories(updated);
 
-    if (mounted) {
-      setState(() => _directories = updated);
+    if (!mounted) {
+      return;
+    }
+
+    setState(() => _directories = updated);
+
+    // 2. 用户选择"同时移除歌曲"
+    if (choice == 'removeSongs') {
+      try {
+        final removedCount = await MusicRepository().removeSongsUnderDirectory(
+          directory,
+        );
+
+        ref.invalidate(songsProvider);
+
+        if (mounted) {
+          KohaneToast.success(context, '已移除 $removedCount 首歌曲');
+        }
+      } catch (e) {
+        if (mounted) {
+          KohaneToast.error(context, '移除歌曲失败：$e');
+        }
+      }
     }
   }
+
 
   /// 全盘扫描确认弹窗。
   ///

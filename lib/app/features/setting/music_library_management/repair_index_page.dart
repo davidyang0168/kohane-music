@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -90,9 +92,19 @@ class _RepairIndexPageState extends ConsumerState<RepairIndexPage> {
       final missing = <SongModel>[];
 
       for (final song in songs) {
-        if (!diskPathSet.contains(song.path)) {
-          missing.add(song);
+        if (diskPathSet.contains(song.path)) {
+          continue;
         }
+
+        // 文件仍然存在，只是不在当前扫描范围内
+        // （例如所属文件夹被移出了扫描范围）。
+        // 与 syncMusicLibrary 的保留规则保持一致，
+        // 不算失联，避免被误删。
+        if (File(song.path).existsSync()) {
+          continue;
+        }
+
+        missing.add(song);
       }
 
       final unknown =
