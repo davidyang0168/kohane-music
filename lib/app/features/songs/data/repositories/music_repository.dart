@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:image/image.dart' as img;
+import 'package:sqflite/sqflite.dart';
 
 import '../../../../core/music_file_scanner.dart';
 import '../datasources/music_database.dart';
@@ -814,6 +815,41 @@ class MusicRepository {
         );
       }
     });
+  }
+
+  /// 读取全部歌曲的排序规则。
+  ///
+  /// 规则保存在 app_settings 表的 library_sort_rule 记录中。
+  ///
+  /// 没有记录时返回 null（页面显示为「默认顺序」）。
+  Future<String?> getLibrarySortRule() async {
+    final db = await _database.database;
+
+    final rows = await db.query(
+      'app_settings',
+      columns: ['value'],
+      where: 'key = ?',
+      whereArgs: ['library_sort_rule'],
+      limit: 1,
+    );
+
+    if (rows.isEmpty) {
+      return null;
+    }
+
+    return rows.first['value'] as String?;
+  }
+
+  /// 保存全部歌曲的排序规则。
+  Future<void> saveLibrarySortRule(String ruleId) async {
+    final db = await _database.database;
+
+    await db.update(
+      'app_settings',
+      {'value': ruleId}, // 只更新 value 字段
+      where: 'key = ?',
+      whereArgs: ['library_sort_rule'],
+    );
   }
 
   /// 一组歌曲中最大的 sort_order。

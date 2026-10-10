@@ -4,6 +4,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../../core/widget/kohane_action_sheet_item.dart';
 import '../../data/models/song_model.dart';
+import '../../data/models/song_sort_rule.dart';
 import '../../data/models/song_source.dart';
 import '../../data/repositories/music_repository.dart';
 import '../providers/song_list_provider.dart';
@@ -13,6 +14,7 @@ import '../widgets/song_list_screen.dart';
 ///
 /// 排序说明：
 ///   与歌单页一样，排序结果持久化到数据库（sort_order 字段），
+///   排序规则持久化到 app_settings，
 ///   退出页面、重新扫描后仍然保持。
 class SongListPage extends ConsumerWidget {
   const SongListPage({super.key});
@@ -36,6 +38,14 @@ class SongListPage extends ConsumerWidget {
         ),
       ),
       data: (list) {
+        // 当前排序规则。
+        //
+        // 加载规则期间先按「默认顺序」显示，
+        // 规则读取完成后自动刷新。
+        final sortRule = SongSortRule.fromId(
+          ref.watch(librarySortRuleProvider).value,
+        );
+
         return SongListScreen(
           title: '全部歌曲',
           description: '本地音乐库与高品质音频收藏',
@@ -43,6 +53,10 @@ class SongListPage extends ConsumerWidget {
           songList: list,
           showBackButton: false,
           headerIcon: Icons.library_music_rounded,
+
+          // 顶栏直接显示当前排序规则（文案 + 图标）。
+          sortLabel: sortRule.label,
+          sortIcon: sortRule.icon,
 
           // 全部歌曲页提供排序（菜单与歌单页一致）。
           onSortPressed: () {
@@ -59,6 +73,7 @@ class SongListPage extends ConsumerWidget {
   // 与歌单页的菜单保持一致。
   //
   // 排序结果写入数据库（sort_order 字段），
+  // 排序规则写入 app_settings，
   // 退出页面、重新扫描后仍然保持。
   //
   // "最近添加"指加入音乐库的时间（addedAt），
@@ -83,7 +98,12 @@ class SongListPage extends ConsumerWidget {
           icon: Icons.arrow_upward_rounded,
           title: '按歌曲名称升序',
           onTap: () async {
-            await _applySortAndSave(ref, songList, ascending: true);
+            await _applySortAndSave(
+              ref,
+              songList,
+              rule: SongSortRule.nameAsc,
+              compare: (a, b) => _songName(a).compareTo(_songName(b)),
+            );
           },
         ),
         ActionSheetItem(
@@ -91,7 +111,12 @@ class SongListPage extends ConsumerWidget {
           icon: Icons.arrow_downward_rounded,
           title: '按歌曲名称降序',
           onTap: () async {
-            await _applySortAndSave(ref, songList, ascending: false);
+            await _applySortAndSave(
+              ref,
+              songList,
+              rule: SongSortRule.nameDesc,
+              compare: (a, b) => _songName(b).compareTo(_songName(a)),
+            );
           },
         ),
 
@@ -110,6 +135,7 @@ class SongListPage extends ConsumerWidget {
               songList,
               byLastPlayed: true,
               ascending: true,
+              rule: SongSortRule.lastPlayedAsc,
             );
           },
         ),
@@ -123,6 +149,7 @@ class SongListPage extends ConsumerWidget {
               songList,
               byLastPlayed: true,
               ascending: false,
+              rule: SongSortRule.lastPlayedDesc,
             );
           },
         ),
@@ -137,7 +164,12 @@ class SongListPage extends ConsumerWidget {
           icon: Icons.schedule_rounded,
           title: '按最近添加升序',
           onTap: () async {
-            await _sortByAddedAndSave(ref, songList, ascending: true);
+            await _applySortAndSave(
+              ref,
+              songList,
+              rule: SongSortRule.addedAsc,
+              compare: (a, b) => a.addedAt.compareTo(b.addedAt),
+            );
           },
         ),
         ActionSheetItem(
@@ -145,7 +177,12 @@ class SongListPage extends ConsumerWidget {
           icon: Icons.schedule_rounded,
           title: '按最近添加降序',
           onTap: () async {
-            await _sortByAddedAndSave(ref, songList, ascending: false);
+            await _applySortAndSave(
+              ref,
+              songList,
+              rule: SongSortRule.addedDesc,
+              compare: (a, b) => b.addedAt.compareTo(a.addedAt),
+            );
           },
         ),
 
@@ -164,6 +201,7 @@ class SongListPage extends ConsumerWidget {
               songList,
               byLastPlayed: false,
               ascending: true,
+              rule: SongSortRule.mostPlayedAsc,
             );
           },
         ),
@@ -177,42 +215,46 @@ class SongListPage extends ConsumerWidget {
               songList,
               byLastPlayed: false,
               ascending: false,
+              rule: SongSortRule.mostPlayedDesc,
             );
           },
         ),
 
         // --------------------------------------------------------
         // 恢复加入顺序
+        //
+        // 规则记录为「默认顺序」。
         // --------------------------------------------------------
         ActionSheetItem(
           id: 'restore_order',
           icon: Icons.restore_rounded,
           title: '恢复加入顺序',
           onTap: () async {
-            await _restoreDefaultOrder(ref, songList);
+            await _applySortAndSave(
+              ref,
+              songList,
+              rule: SongSortRule.defaultOrder,
+              compare: (a, b) => a.addedAt.compareTo(b.addedAt),
+            );
           },
         ),
       ],
     );
   }
 
-  /// 按歌曲名称排序并保存到数据库。
+  /// 通用排序并保存到数据库。
+  ///
+  /// [compare]：排序比较函数。
+  /// [rule]：本次使用的排序规则（持久化记录，用于页面展示）。
   Future<void> _applySortAndSave(
     WidgetRef ref,
     List<SongModel> songList, {
-    required bool ascending,
+    required int Function(SongModel a, SongModel b) compare,
+    required SongSortRule rule,
   }) async {
-    final sorted = _stableSort(songList, (a, b) {
-      return ascending
-          ? _songName(a).compareTo(_songName(b))
-          : _songName(b).compareTo(_songName(a));
-    });
+    final sorted = _stableSort(songList, compare);
 
-    await MusicRepository().reorderLibrarySongs(
-      sorted.map((e) => e.id).toList(),
-    );
-
-    ref.invalidate(songsProvider);
+    await _persistSort(ref, sorted, rule: rule);
   }
 
   /// 按播放统计排序并保存到数据库。
@@ -227,6 +269,7 @@ class SongListPage extends ConsumerWidget {
     List<SongModel> songList, {
     required bool byLastPlayed,
     required bool ascending,
+    required SongSortRule rule,
   }) async {
     final stats = await MusicRepository().getPlayStats();
 
@@ -241,46 +284,25 @@ class SongListPage extends ConsumerWidget {
       return _compareNullableInt(keyA, keyB, ascending);
     });
 
-    await MusicRepository().reorderLibrarySongs(
-      sorted.map((e) => e.id).toList(),
-    );
-
-    ref.invalidate(songsProvider);
+    await _persistSort(ref, sorted, rule: rule);
   }
 
-  /// 按加入音乐库时间（addedAt）排序并保存到数据库。
-  Future<void> _sortByAddedAndSave(
+  /// 把排序结果和排序规则一起持久化。
+  Future<void> _persistSort(
     WidgetRef ref,
-    List<SongModel> songList, {
-    required bool ascending,
+    List<SongModel> sorted, {
+    required SongSortRule rule,
   }) async {
-    final sorted = _stableSort(songList, (a, b) {
-      return ascending
-          ? a.addedAt.compareTo(b.addedAt)
-          : b.addedAt.compareTo(a.addedAt);
-    });
+    final repository = MusicRepository();
 
-    await MusicRepository().reorderLibrarySongs(
-      sorted.map((e) => e.id).toList(),
-    );
+    await repository.reorderLibrarySongs(sorted.map((e) => e.id).toList());
+
+    // 记录本次使用的排序规则，用于页面顶栏直接展示。
+    await repository.saveLibrarySortRule(rule.id);
 
     ref.invalidate(songsProvider);
-  }
 
-  /// 恢复加入顺序（按 addedAt 升序）并保存到数据库。
-  Future<void> _restoreDefaultOrder(
-    WidgetRef ref,
-    List<SongModel> songList,
-  ) async {
-    final sorted = _stableSort(songList, (a, b) {
-      return a.addedAt.compareTo(b.addedAt);
-    });
-
-    await MusicRepository().reorderLibrarySongs(
-      sorted.map((e) => e.id).toList(),
-    );
-
-    ref.invalidate(songsProvider);
+    ref.invalidate(librarySortRuleProvider);
   }
 
   /// 稳定排序。

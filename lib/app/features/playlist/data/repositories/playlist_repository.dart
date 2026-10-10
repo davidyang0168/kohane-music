@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'package:flutter/cupertino.dart';
-
+import 'package:sqflite/sqflite.dart';
+import '../../../../core/database/app_database.dart';
 import '../../../songs/data/models/song_model.dart';
 import '../datasources/playlist_database.dart';
 import '../models/playlist_model.dart';
@@ -109,4 +111,130 @@ class PlaylistRepository {
   Future<void> restorePlaylistOrder(String playlistId) {
     return _database.restorePlaylistOrder(playlistId);
   }
+
+  /// 读取歌单的排序规则。
+  ///
+  /// 规则保存在 app_settings 表的 playlist_sort_rule 一条记录中：
+  ///
+  /// ```json
+  /// {
+  ///   "<playlistId>": "<ruleId>",
+  ///   ...
+  /// }
+  /// ```
+  ///
+  /// 每个歌单独立记忆，全部歌单的数据整合在这一条 JSON 里。
+  ///
+  /// 没有记录时返回 null（页面显示为「默认顺序」）。
+  Future<String?> getSortRule(String playlistId) async {
+    final db = await AppDatabase.instance.database;
+
+    final rows = await db.query(
+      'app_settings',
+      columns: ['value'],
+      where: 'key = ?',
+      whereArgs: ['playlist_sort_rule'],
+      limit: 1,
+    );
+
+    if (rows.isNotEmpty) {
+      final value = rows.first['value'] as String?;
+
+      if (value != null && value.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(value);
+
+          if (decoded is Map) {
+            final rule = decoded[playlistId];
+
+            if (rule is String) {
+              return rule;
+            }
+          }
+        } catch (_) {
+          // JSON 损坏时按无记录处理。
+        }
+      }
+    }
+
+    // --------------------------------------------------------
+    // 兼容旧格式：
+    //
+    // 早期版本每个歌单一条记录（key = playlist_sort_rule_<id>），
+    // 这里读取一次旧数据，避免已保存的规则丢失。
+    // --------------------------------------------------------
+
+    final legacyRows = await db.query(
+      'app_settings',
+      columns: ['value'],
+      where: 'key = ?',
+      whereArgs: ['playlist_sort_rule_$playlistId'],
+      limit: 1,
+    );
+
+    if (legacyRows.isEmpty) {
+      return null;
+    }
+
+    return legacyRows.first['value'] as String?;
+  }
+
+  /// 保存歌单的排序规则。
+  ///
+  /// 读取现有的 playlist_sort_rule JSON，
+  /// 更新对应歌单的规则后整体写回（单条记录）。
+  Future<void> saveSortRule(String playlistId, String ruleId) async {
+    final db = await AppDatabase.instance.database;
+
+    // --------------------------------------------------------
+    // 1. 读取现有 JSON
+    // --------------------------------------------------------
+
+    final rules = <String, String>{};
+
+    final rows = await db.query(
+      'app_settings',
+      columns: ['value'],
+      where: 'key = ?',
+      whereArgs: ['playlist_sort_rule'],
+      limit: 1,
+    );
+
+    if (rows.isNotEmpty) {
+      final value = rows.first['value'] as String?;
+
+      if (value != null && value.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(value);
+
+          if (decoded is Map) {
+            for (final entry in decoded.entries) {
+              if (entry.key is String && entry.value is String) {
+                rules[entry.key as String] = entry.value as String;
+              }
+            }
+          }
+        } catch (_) {
+          // JSON 损坏时从空表重新开始。
+        }
+      }
+    }
+
+    // --------------------------------------------------------
+    // 2. 更新当前歌单的规则
+    // --------------------------------------------------------
+
+    rules[playlistId] = ruleId;
+
+    // --------------------------------------------------------
+    // 3. 整体写回（单条记录）
+    // --------------------------------------------------------
+    await db.update(
+      'app_settings',
+      {'value': jsonEncode(rules)},
+      where: 'key = ?',
+      whereArgs: ['playlist_sort_rule'],
+    );
+  }
+
 }

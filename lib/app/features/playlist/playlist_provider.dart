@@ -44,3 +44,16 @@ final playlistSongIdsProvider = FutureProvider.family<Set<String>, String>((
 
   return repository.getPlaylistSongIds(playlistId);
 });
+
+/// 单个歌单的排序规则（持久化存储的 rule id）。
+///
+/// 每个歌单各自记忆。
+/// 没有记录时返回 null，页面显示为「默认顺序」。
+final playlistSortRuleProvider = FutureProvider.family<String?, String>((
+  ref,
+  playlistId,
+) async {
+  final repository = ref.read(playlistRepositoryProvider);
+
+  return repository.getSortRule(playlistId);
+});

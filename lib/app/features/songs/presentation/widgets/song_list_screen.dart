@@ -44,6 +44,17 @@ class SongListScreen extends ConsumerStatefulWidget {
   /// 歌单页面添加歌曲。
   final VoidCallback? onAddSongPressed;
 
+  /// 当前排序规则的显示文案。
+  ///
+  /// 为 null 时保持原有「歌曲列表」显示。
+  final String? sortLabel;
+
+  /// 当前排序规则的图标。
+  ///
+  /// 与排序菜单中对应选项的图标一致。
+  /// 为 null 时保持原有图标显示。
+  final IconData? sortIcon;
+
   const SongListScreen({
     super.key,
     required this.title,
@@ -55,6 +66,8 @@ class SongListScreen extends ConsumerStatefulWidget {
     this.onSortPressed,
     this.onRemoveSong,
     this.onAddSongPressed,
+    this.sortLabel,
+    this.sortIcon,
   });
 
   @override
@@ -572,7 +585,7 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
       child: Row(
         children: [
           Icon(
-            Icons.music_note_rounded,
+            widget.sortIcon ?? Icons.music_note_rounded,
             color: const Color(0xFF6C5CE7),
             size: 20.sp,
           ),
@@ -583,7 +596,8 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
           //   左侧文字显示已选数量。
           //
           // 普通模式：
-          //   保持原有「歌曲列表 (N)」显示。
+          //   直接显示当前排序规则（文案 + 图标），
+          //   图标与排序菜单中对应选项一致。
           // ============================================================
           if (_isBatchMode) ...[
             Text(
@@ -596,17 +610,14 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
             ),
           ] else ...[
             Text(
-              '歌曲列表',
+              widget.sortLabel ?? '歌曲列表',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 15.sp,
                 fontWeight: FontWeight.bold,
                 color: const Color(0xFF2D3436),
               ),
-            ),
-            SizedBox(width: 6.w),
-            Text(
-              '(${widget.songList.length})',
-              style: TextStyle(fontSize: 13.sp, color: const Color(0xFF636E72)),
             ),
           ],
           const Spacer(),
@@ -617,8 +628,6 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
           //
           // 普通模式：
           //   保持原有按钮 + 新增「批量编辑」入口。
-          //
-          // 右侧图标统一 21.sp、间距统一 14.w、往右对齐等距排列。
           // ============================================================
           if (_isBatchMode) ...[
             // 批量操作按钮：
@@ -668,6 +677,9 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
                 onPressed: widget.onAddSongPressed,
               ),
 
+            // // 图标之间统一间距，保证右对齐等距。
+            // if (widget.onAddSongPressed != null && widget.onSortPressed != null)
+            //   SizedBox(width: 14.w),
             if (widget.onSortPressed != null)
               IconButton(
                 constraints: const BoxConstraints(),
@@ -678,6 +690,7 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
                   size: 21.sp,
                 ),
                 onPressed: widget.onSortPressed,
+                tooltip: '排序',
               ),
 
             // 批量编辑入口。

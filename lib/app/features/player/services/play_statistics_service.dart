@@ -103,10 +103,12 @@ class PlayStatisticsService {
 
     final db = await _appDatabase.database;
 
-    await db.insert('app_settings', {
-      'key': thresholdKey,
-      'value': threshold.toString(),
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    await db.update(
+      'app_settings',
+      {'value': threshold.toString()},
+      where: 'key = ?',
+      whereArgs: [thresholdKey],
+    );
   }
 
   // =================================================================

@@ -51,10 +51,12 @@ class ScanSettings {
   /// 保存扫描目录列表。
   static Future<void> saveDirectories(List<String> directories) async {
     final db = await AppDatabase.instance.database;
-
-    await db.insert('app_settings', {
-      'key': _keyScanDirectories,
-      'value': jsonEncode(directories),
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    
+    await db.update(
+      'app_settings',
+      {'value': jsonEncode(directories)},
+      where: 'key = ?',
+      whereArgs: [_keyScanDirectories],
+    );
   }
 }

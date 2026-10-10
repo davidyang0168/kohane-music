@@ -359,6 +359,24 @@ class AppDatabase {
       'short_description': '默认扫描目录',
       'full_description': '开始扫描时查找音乐文件的目录列表，JSON 数组格式。默认目录不可删除，可添加自定义目录。',
     });
+
+    //保存歌单的排序规则。
+    await db.insert('app_settings', {
+      'key': 'playlist_sort_rule',
+      'value': '{}',
+      'short_description': '歌单排序规则',
+      'full_description':
+          '每个歌单各自记忆的歌曲排序规则。JSON 对象：键为歌单 ID，值为排序规则 ID（default / name_asc / name_desc / last_played_asc / last_played_desc / added_asc / added_desc / most_played_asc / most_played_desc）。',
+    });
+
+    //保存全部歌曲（songs表）的排序规则
+    await db.insert('app_settings', {
+      'key': 'library_sort_rule',
+      'value': 'default',
+      'short_description': '全部歌曲排序规则',
+      'full_description':
+          '「全部歌曲」页面记忆的歌曲排序规则。值为排序规则 ID（default / name_asc / name_desc / last_played_asc / last_played_desc / added_asc / added_desc / most_played_asc / most_played_desc）。',
+    });
   }
 
   /// 数据库升级。
