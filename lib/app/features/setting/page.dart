@@ -63,43 +63,7 @@ class SettingPage extends ConsumerWidget {
                 ]),
                 const SizedBox(height: 20),
 
-                // 4. 音乐库管理
-                _buildSectionHeader('音乐库管理'),
-                const SizedBox(height: 8),
-                _buildCardGroup([
-                  // 完美保留原有 ScanFile.handle(context, ref) 逻辑
-                  _buildListTile(
-                    icon: Icons.find_in_page_rounded,
-                    iconBgColor: const Color(0xFF6C5CE7),
-                    title: '扫描音乐',
-                    subtitle: '扫描本地音频文件',
-                    onTap: () {
-                      // 打开扫描范围页面，在该页面内开始扫描
-                      context.push('/setting/scan_directories');
-                    },
-                  ),
-                  _buildDivider(),
-                  _buildListTile(
-                    icon: Icons.build_circle_outlined,
-                    iconBgColor: const Color(0xFF0984E3),
-                    title: '修复索引',
-                    subtitle: '文件移动或重命名后，手动重新配对',
-                    onTap: () {
-                      context.push('/setting/repair_index');
-                    },
-                  ),
-                  _buildDivider(),
-                  _buildListTile(
-                    icon: Icons.cleaning_services_rounded,
-                    iconBgColor: const Color(0xFFE17055),
-                    title: '清理数据',
-                    subtitle: '重置本地数据与清理缓存',
-                    onTap: () => _showClearDatabaseDialog(context, ref),
-                  ),
-                ]),
-                const SizedBox(height: 20),
-
-                // 5. 设置
+                // 4. 设置
                 _buildSectionHeader('应用设置'),
                 const SizedBox(height: 8),
                 _buildCardGroup([
@@ -143,6 +107,43 @@ class SettingPage extends ConsumerWidget {
                     iconBgColor: const Color(0xFFE84393),
                     title: '权限管理',
                     onTap: () {},
+                  ),
+                ]),
+                const SizedBox(height: 20),
+
+
+                // 5. 音乐库管理
+                _buildSectionHeader('音乐库管理'),
+                const SizedBox(height: 8),
+                _buildCardGroup([
+                  // 完美保留原有 ScanFile.handle(context, ref) 逻辑
+                  _buildListTile(
+                    icon: Icons.find_in_page_rounded,
+                    iconBgColor: const Color(0xFF6C5CE7),
+                    title: '扫描音乐',
+                    subtitle: '扫描本地音频文件',
+                    onTap: () {
+                      // 打开扫描范围页面，在该页面内开始扫描
+                      context.push('/setting/scan_directories');
+                    },
+                  ),
+                  _buildDivider(),
+                  _buildListTile(
+                    icon: Icons.build_circle_outlined,
+                    iconBgColor: const Color(0xFF0984E3),
+                    title: '修复索引',
+                    subtitle: '文件移动或重命名后，手动重新配对',
+                    onTap: () {
+                      context.push('/setting/repair_index');
+                    },
+                  ),
+                  _buildDivider(),
+                  _buildListTile(
+                    icon: Icons.cleaning_services_rounded,
+                    iconBgColor: const Color(0xFFE17055),
+                    title: '清理数据',
+                    subtitle: '重置本地数据与清理缓存',
+                    onTap: () => _showClearDatabaseDialog(context, ref),
                   ),
                 ]),
                 const SizedBox(height: 20),

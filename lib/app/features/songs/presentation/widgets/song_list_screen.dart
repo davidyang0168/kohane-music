@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../../../core/widget/kohane_toast.dart';
 import '../../../../core/widget/kohane_track_scrollbar.dart';
 import '../../../player/models/play_request.dart';
 import '../../data/models/song_source.dart';
@@ -66,6 +67,12 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
   final Map<String, int> _fallbackGradientIndexes = {};
   final Set<int> _usedFallbackGradientIndexes = {};
   final Random _random = Random();
+
+  /// 批量编辑模式。
+  bool _isBatchMode = false;
+
+  /// 批量编辑模式下已选中的歌曲 id。
+  final Set<String> _selectedSongIds = {};
 
   static const List<List<Color>> _fallbackGradients = [
     [Color(0xFFA29BFE), Color(0xFF6C5CE7)],
@@ -183,11 +190,22 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
                               _SongTileAdapter(
                                 index: index,
                                 song: widget.songList[index],
-                                source:  widget.source,
+                                source: widget.source,
                                 onTap: () {
                                   _songTileOnTap(index: index);
                                 },
                                 onRemoveSong: widget.onRemoveSong,
+                                showCheckbox: _isBatchMode,
+                                isSelected: _selectedSongIds.contains(
+                                  widget.songList[index].id,
+                                ),
+                                onCheckboxChanged: _isBatchMode
+                                    ? (_) {
+                                        _toggleSongSelected(
+                                          widget.songList[index].id,
+                                        );
+                                      }
+                                    : null,
                               ),
                               if (!isLast)
                                 Divider(
@@ -559,54 +577,201 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
             size: 20.sp,
           ),
           SizedBox(width: 8.w),
-          Text(
-            '歌曲列表',
-            style: TextStyle(
-              fontSize: 15.sp,
-              fontWeight: FontWeight.bold,
-              color: const Color(0xFF2D3436),
+
+          // ============================================================
+          // 批量编辑模式：
+          //   左侧文字显示已选数量。
+          //
+          // 普通模式：
+          //   保持原有「歌曲列表 (N)」显示。
+          // ============================================================
+          if (_isBatchMode) ...[
+            Text(
+              '已选 ${_selectedSongIds.length} 首',
+              style: TextStyle(
+                fontSize: 15.sp,
+                fontWeight: FontWeight.bold,
+                color: const Color(0xFF2D3436),
+              ),
             ),
-          ),
-          SizedBox(width: 6.w),
-          Text(
-            '(${widget.songList.length})',
-            style: TextStyle(fontSize: 13.sp, color: const Color(0xFF636E72)),
-          ),
+          ] else ...[
+            Text(
+              '歌曲列表',
+              style: TextStyle(
+                fontSize: 15.sp,
+                fontWeight: FontWeight.bold,
+                color: const Color(0xFF2D3436),
+              ),
+            ),
+            SizedBox(width: 6.w),
+            Text(
+              '(${widget.songList.length})',
+              style: TextStyle(fontSize: 13.sp, color: const Color(0xFF636E72)),
+            ),
+          ],
           const Spacer(),
 
-          if (widget.onAddSongPressed != null)
+          // ============================================================
+          // 批量编辑模式：
+          //   右侧只保留「批量操作」和「关闭」。
+          //
+          // 普通模式：
+          //   保持原有按钮 + 新增「批量编辑」入口。
+          // ============================================================
+          if (_isBatchMode) ...[
+            // 批量操作按钮：
+            //   使用文字按钮，比「⋯」图标更直观，
+            //   让用户知道选完歌曲后点击这里执行操作。
+            GestureDetector(
+              onTap: _openBatchActionSheet,
+              child: Container(
+                padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 6.w),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF6C5CE7),
+                  borderRadius: BorderRadius.circular(16.r),
+                ),
+                child: Text(
+                  '批量操作',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 12.sp,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+            SizedBox(width: 12.w),
             IconButton(
               constraints: const BoxConstraints(),
               padding: EdgeInsets.zero,
               icon: Icon(
-                Icons.playlist_add_rounded,
-                color: const Color(0xFF6C5CE7),
+                Icons.close_rounded,
+                color: const Color(0xFF636E72),
+                size: 22.sp,
+              ),
+              tooltip: '关闭',
+              onPressed: _exitBatchMode,
+            ),
+          ] else ...[
+            if (widget.onAddSongPressed != null)
+              IconButton(
+                constraints: const BoxConstraints(),
+                padding: EdgeInsets.zero,
+                icon: Icon(
+                  Icons.playlist_add_rounded,
+                  color: const Color(0xFF6C5CE7),
+                  size: 21.sp,
+                ),
+                tooltip: '添加歌曲',
+                onPressed: widget.onAddSongPressed,
+              ),
+
+            if (widget.onSortPressed != null)
+              IconButton(
+                constraints: const BoxConstraints(),
+                padding: EdgeInsets.zero,
+                icon: Icon(
+                  Icons.sort_rounded,
+                  color: const Color(0xFF636E72),
+                  size: 20.sp,
+                ),
+                onPressed: widget.onSortPressed,
+              ),
+
+            SizedBox(width: 14.w),
+
+            // 批量编辑入口。
+            IconButton(
+              constraints: const BoxConstraints(),
+              padding: EdgeInsets.zero,
+              icon: Icon(
+                Icons.checklist_rounded,
+                color: const Color(0xFF636E72),
                 size: 21.sp,
               ),
-              tooltip: '添加歌曲',
-              onPressed: widget.onAddSongPressed,
+              tooltip: '批量编辑',
+              onPressed: _enterBatchMode,
             ),
-
-          if (widget.onSortPressed != null)
-            IconButton(
-              constraints: const BoxConstraints(),
-              padding: EdgeInsets.zero,
-              icon: Icon(
-                Icons.sort_rounded,
-                color: const Color(0xFF636E72),
-                size: 20.sp,
-              ),
-              onPressed: widget.onSortPressed,
-            ),
+          ],
         ],
       ),
     );
   }
+  // ============================================================
+  // 批量编辑模式
+  // ============================================================
+
+  /// 进入批量编辑模式。
+  void _enterBatchMode() {
+    setState(() {
+      _isBatchMode = true;
+      _selectedSongIds.clear();
+    });
+  }
+
+  /// 退出批量编辑模式。
+  void _exitBatchMode() {
+    setState(() {
+      _isBatchMode = false;
+      _selectedSongIds.clear();
+    });
+  }
+
+  /// 切换某首歌曲的选中状态。
+  void _toggleSongSelected(String songId) {
+    setState(() {
+      if (_selectedSongIds.contains(songId)) {
+        _selectedSongIds.remove(songId);
+      } else {
+        _selectedSongIds.add(songId);
+      }
+    });
+  }
+
+  /// 打开批量操作弹窗。
+  Future<void> _openBatchActionSheet() async {
+    if (_selectedSongIds.isEmpty) {
+      KohaneToast.warning(
+        context,
+        '请先选择歌曲',
+        position: KohaneToastPosition.bottom,
+      );
+      return;
+    }
+
+    // 保持列表顺序，而不是选中顺序。
+    final selectedSongs = widget.songList
+        .where((song) => _selectedSongIds.contains(song.id))
+        .toList();
+
+    await SongActionSheet.showBatch(
+      context: context,
+      songs: selectedSongs,
+      source: widget.source,
+    );
+
+    if (!mounted) {
+      return;
+    }
+
+    // 批量操作完成后直接退出批量编辑模式。
+    _exitBatchMode();
+  }
 
   void _songTileOnTap({required int index}) async {
+    final clickedSong = widget.songList[index];
+
+    // ============================================================
+    // 批量编辑模式：
+    //   点击整行只切换选中状态，不触发播放。
+    // ============================================================
+    if (_isBatchMode) {
+      _toggleSongSelected(clickedSong.id);
+      return;
+    }
+
     final controller = ref.read(playerControllerProvider.notifier);
     final playerState = ref.read(playerControllerProvider);
-    final clickedSong = widget.songList[index];
 
     if (playerState?.currentSongId == clickedSong.id) {
       if (playerState!.isPlaying) {
@@ -634,12 +799,24 @@ class _SongTileAdapter extends ConsumerWidget {
   final VoidCallback onTap;
   final Future<void> Function(SongModel song)? onRemoveSong;
 
+  /// 批量编辑模式：左侧显示复选框。
+  final bool showCheckbox;
+
+  /// 批量编辑模式：当前项是否选中。
+  final bool isSelected;
+
+  /// 批量编辑模式：复选框变化回调。
+  final ValueChanged<bool?>? onCheckboxChanged;
+
   const _SongTileAdapter({
     required this.index,
     required this.song,
     required this.source,
     required this.onTap,
     this.onRemoveSong,
+    this.showCheckbox = false,
+    this.isSelected = false,
+    this.onCheckboxChanged,
   });
 
   @override
@@ -664,13 +841,14 @@ class _SongTileAdapter extends ConsumerWidget {
         isPaused: isPaused,
         theme: SongTileTheme.colorful,
         onTap: onTap,
+        // 批量编辑模式下隐藏右侧「三个点」。
+        isShowMoreIcon: !showCheckbox,
         onMoreTap: () {
-          SongActionSheet.show(
-            context: context,
-            song: song,
-            source: source,
-          );
+          SongActionSheet.show(context: context, song: song, source: source);
         },
+        showCheckbox: showCheckbox,
+        isSelected: isSelected,
+        onCheckboxChanged: onCheckboxChanged,
       ),
     );
   }

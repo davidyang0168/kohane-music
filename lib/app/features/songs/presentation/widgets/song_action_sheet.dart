@@ -75,7 +75,9 @@ class SongActionSheet {
         ),
         closeOnTap: false,
         onTap: () {
-          unawaited(_showPlaylistSelectionSheet(context: context, song: song));
+          unawaited(
+            _showPlaylistSelectionSheet(context: context, songs: [song]),
+          );
         },
       ),
       // ============================================================
@@ -151,17 +153,211 @@ class SongActionSheet {
     );
   }
 
+  // ============================================================
+  // 批量操作入口（批量编辑模式）
+  //
+  // 功能与单个歌曲的「三个点」菜单基本一致，
+  // 但不支持「编辑标签（Lyrico）」。
+  //
+  // 内部实现复用同一批业务方法（批量版本），
+  // 不单独维护第二套业务逻辑。
+  // ============================================================
+
+  static Future<void> showBatch({
+    required BuildContext context,
+    required List<SongModel> songs,
+    required SongSource source,
+  }) async {
+    final items = <ActionSheetItem>[
+      ActionSheetItem(
+        id: 'play_next',
+        icon: Icons.queue_play_next_rounded,
+        title: '下一首播放',
+        onTap: () {
+          unawaited(
+            _playNextSongs(context: context, songs: songs, source: source),
+          );
+        },
+      ),
+      ActionSheetItem(
+        id: 'favorite',
+        icon: Icons.favorite_border_rounded,
+        title: '收藏',
+        onTap: () {
+          unawaited(_toggleFavorites(context: context, songs: songs));
+        },
+      ),
+      ActionSheetItem(
+        id: 'add_to_queue',
+        icon: Icons.playlist_play_rounded,
+        title: '加入播放队列',
+        onTap: () {
+          unawaited(
+            _addSongsToQueue(context: context, songs: songs, source: source),
+          );
+        },
+      ),
+      ActionSheetItem(
+        id: 'add_to_playlist',
+        icon: Icons.playlist_add_rounded,
+        title: '添加到歌单',
+        trailing: const Icon(
+          Icons.chevron_right_rounded,
+          color: Color(0xFF9AA0A6),
+        ),
+        closeOnTap: false,
+        onTap: () {
+          unawaited(
+            _showPlaylistSelectionSheet(context: context, songs: songs),
+          );
+        },
+      ),
+      if (source.isFromPlaylist)
+        ActionSheetItem(
+          id: 'remove_from_playlist',
+          icon: Icons.remove_circle_outline_rounded,
+          title: '移除',
+          isDestructive: true,
+          onTap: () {
+            unawaited(
+              _removeSongsFromPlaylist(
+                context: context,
+                songs: songs,
+                source: source,
+              ),
+            );
+          },
+        ),
+      if (source.isFromLibrary) ...[
+        ActionSheetItem(
+          id: 'remove_from_library',
+          icon: Icons.remove_circle_outline_rounded,
+          title: '移除',
+          isDestructive: true,
+          onTap: () {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!context.mounted) {
+                return;
+              }
+
+              unawaited(
+                _confirmRemoveSongsFromLibrary(context: context, songs: songs),
+              );
+            });
+          },
+        ),
+        ActionSheetItem(
+          id: 'delete_file',
+          icon: Icons.delete_outline_rounded,
+          title: '删除文件',
+          isDestructive: true,
+          onTap: () {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!context.mounted) {
+                return;
+              }
+
+              unawaited(
+                _confirmDeleteSongsFiles(context: context, songs: songs),
+              );
+            });
+          },
+        ),
+      ],
+    ];
+
+    await CustomActionSheet.show(
+      context: context,
+      headerLeading: _buildBatchHeaderIcon(songs.length),
+      title: '批量操作',
+      subtitle: '已选 ${songs.length} 首歌曲',
+      items: items,
+    );
+  }
+
+  /// 批量操作弹窗的头部图标（替代单首歌曲封面）。
+  static Widget _buildBatchHeaderIcon(int count) {
+    return Container(
+      width: 52.w,
+      height: 52.w,
+      decoration: BoxDecoration(
+        color: const Color(0xFFE8EAF0),
+        borderRadius: BorderRadius.circular(12.r),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        children: [
+          const Center(
+            child: Icon(
+              Icons.library_music_rounded,
+              color: Color(0xFF9AA0A6),
+              size: 26,
+            ),
+          ),
+          Positioned(
+            right: 3,
+            bottom: 3,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+              decoration: BoxDecoration(
+                color: const Color(0xFF6C5CE7),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                '$count',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 10,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ============================================================
+  // 收藏
+  //
+  // 单首方法只是批量方法的薄封装（[song] 转调），
+  // 批量与单条跑的是同一份业务代码。
+  //
+  // 批量语义（复用单条语义）：
+  //   全部已收藏 → 全部取消；
+  //   否则把未收藏的全部加入（不逐首翻转）。
+  // ============================================================
+
   static Future<void> _toggleFavorite({
     required BuildContext context,
     required SongModel song,
+  }) {
+    return _toggleFavorites(context: context, songs: [song]);
+  }
+
+  static Future<void> _toggleFavorites({
+    required BuildContext context,
+    required List<SongModel> songs,
   }) async {
     final repository = FavoriteRepository();
-    final isFavorite = await repository.isFavorite(song.id);
 
-    if (isFavorite) {
-      await repository.removeFavorite(song.id);
+    final statuses = await Future.wait(
+      songs.map((e) => repository.isFavorite(e.id)),
+    );
+
+    final allFavorite = statuses.every((e) => e);
+
+    if (allFavorite) {
+      for (final song in songs) {
+        await repository.removeFavorite(song.id);
+      }
     } else {
-      await repository.addFavorite(song.id);
+      for (var i = 0; i < songs.length; i++) {
+        if (!statuses[i]) {
+          await repository.addFavorite(songs[i].id);
+        }
+      }
     }
 
     if (!context.mounted) {
@@ -172,19 +368,46 @@ class SongActionSheet {
 
     container.invalidate(favoriteSongsProvider);
     container.invalidate(favoriteCountProvider);
-    container.invalidate(favoriteStatusProvider(song.id));
+
+    for (final song in songs) {
+      container.invalidate(favoriteStatusProvider(song.id));
+    }
+
+    // 单首时保持原有文案不变；批量时提示数量。
+    final String message;
+    if (songs.length == 1) {
+      message = allFavorite ? '已取消收藏' : '已添加到我的收藏';
+    } else {
+      message = allFavorite
+          ? '已取消收藏 ${songs.length} 首歌曲'
+          : '已收藏 ${songs.length} 首歌曲';
+    }
 
     KohaneToast.favorite(
       context,
-      isFavorite ? '已取消收藏' : '已添加到我的收藏',
-      added: !isFavorite,
+      message,
+      added: !allFavorite,
       position: KohaneToastPosition.bottom,
     );
   }
 
+  // ============================================================
+  // 下一首播放 / 加入播放队列
+  //
+  // 批量时按列表顺序逐首调用，与单首逻辑完全一致。
+  // ============================================================
+
   static Future<void> _playNext({
     required BuildContext context,
     required SongModel song,
+    required SongSource source,
+  }) {
+    return _playNextSongs(context: context, songs: [song], source: source);
+  }
+
+  static Future<void> _playNextSongs({
+    required BuildContext context,
+    required List<SongModel> songs,
     required SongSource source,
   }) async {
     final container = ProviderScope.containerOf(context);
@@ -194,7 +417,9 @@ class SongActionSheet {
         container.read(playerControllerProvider)?.queue.isNotEmpty ?? false;
 
     try {
-      await controller.playNext(songId: song.id, source: source);
+      for (final song in songs) {
+        await controller.playNext(songId: song.id, source: source);
+      }
 
       if (!context.mounted) {
         return;
@@ -214,9 +439,14 @@ class SongActionSheet {
           position: KohaneToastPosition.bottom,
         );
       } else {
+        // 单首时保持原有文案不变；批量时提示数量。
+        final message = songs.length == 1
+            ? '已加入下一首播放'
+            : '已将 ${songs.length} 首歌曲加入下一首播放';
+
         KohaneToast.success(
           context,
-          '已加入下一首播放',
+          message,
           position: KohaneToastPosition.bottom,
         );
       }
@@ -233,20 +463,35 @@ class SongActionSheet {
     required BuildContext context,
     required SongModel song,
     required SongSource source,
+  }) {
+    return _addSongsToQueue(context: context, songs: [song], source: source);
+  }
+
+  static Future<void> _addSongsToQueue({
+    required BuildContext context,
+    required List<SongModel> songs,
+    required SongSource source,
   }) async {
     final container = ProviderScope.containerOf(context);
     final controller = container.read(playerControllerProvider.notifier);
 
     try {
-      await controller.addToQueue(songId: song.id, source: source);
+      for (final song in songs) {
+        await controller.addToQueue(songId: song.id, source: source);
+      }
 
       if (!context.mounted) {
         return;
       }
 
+      // 单首时保持原有文案不变；批量时提示数量。
+      final message = songs.length == 1
+          ? '已加入播放队列'
+          : '已将 ${songs.length} 首歌曲加入播放队列';
+
       KohaneToast.success(
         context,
-        '已加入播放队列',
+        message,
         position: KohaneToastPosition.bottom,
       );
     } catch (_) {
@@ -258,10 +503,28 @@ class SongActionSheet {
     }
   }
 
+  // ============================================================
+  // 从歌单移除
+  //
+  // 批量时循环调用同一 repository 方法。
+  // ============================================================
+
   ///移除歌单中的歌曲
   static Future<void> _removeFromPlaylist({
     required BuildContext context,
     required SongModel song,
+    required SongSource source,
+  }) {
+    return _removeSongsFromPlaylist(
+      context: context,
+      songs: [song],
+      source: source,
+    );
+  }
+
+  static Future<void> _removeSongsFromPlaylist({
+    required BuildContext context,
+    required List<SongModel> songs,
     required SongSource source,
   }) async {
     final playlistId = source.id;
@@ -270,10 +533,12 @@ class SongActionSheet {
       return;
     }
 
-    await PlaylistRepository.instance.removeSongFromPlaylist(
-      playlistId: playlistId,
-      songId: song.id,
-    );
+    for (final song in songs) {
+      await PlaylistRepository.instance.removeSongFromPlaylist(
+        playlistId: playlistId,
+        songId: song.id,
+      );
+    }
 
     if (!context.mounted) {
       return;
@@ -286,11 +551,10 @@ class SongActionSheet {
     container.invalidate(playlistSongsProvider(playlistId));
     container.invalidate(playlistSongIdsProvider(playlistId));
 
-    KohaneToast.success(
-      context,
-      '已从歌单移除',
-      position: KohaneToastPosition.bottom,
-    );
+    // 单首时保持原有文案不变；批量时提示数量。
+    final message = songs.length == 1 ? '已从歌单移除' : '已从歌单移除 ${songs.length} 首歌曲';
+
+    KohaneToast.success(context, message, position: KohaneToastPosition.bottom);
   }
 
   /// 使用 Lyrico 编辑歌曲的标签 / 歌词 / 封面。
@@ -376,14 +640,32 @@ class SongActionSheet {
     );
   }
 
+  // ============================================================
+  // 从音乐库移除 / 删除文件
+  //
+  // 确认框只弹一次（文案带数量），
+  // 通过后循环调用同一 repository 方法。
+  // ============================================================
+
   static Future<void> _confirmRemoveFromLibrary({
     required BuildContext context,
     required SongModel song,
+  }) {
+    return _confirmRemoveSongsFromLibrary(context: context, songs: [song]);
+  }
+
+  static Future<void> _confirmRemoveSongsFromLibrary({
+    required BuildContext context,
+    required List<SongModel> songs,
   }) async {
+    final subtitle = songs.length == 1
+        ? '将移除「${_songTitle(songs.first)}」，并删除封面和关联数据。音频文件会保留。'
+        : '将移除选中的 ${songs.length} 首歌曲，并删除封面和关联数据。音频文件会保留。';
+
     final confirmed = await AppConfirmDialog.show(
       context: context,
       title: '从音乐库移除',
-      subtitle: '将移除「${_songTitle(song)}」，并删除封面和关联数据。音频文件会保留。',
+      subtitle: subtitle,
       topIcon: Icons.remove_circle_outline_rounded,
       confirmText: '移除',
       isDestructive: true,
@@ -396,7 +678,9 @@ class SongActionSheet {
     final repository = MusicRepository();
 
     try {
-      await repository.removeFromLibrary(song);
+      for (final song in songs) {
+        await repository.removeFromLibrary(song);
+      }
     } catch (_) {
       if (!context.mounted) {
         return;
@@ -410,23 +694,38 @@ class SongActionSheet {
       return;
     }
 
-    _invalidateLibraryProviders(context, song.id);
-
-    KohaneToast.success(
+    _invalidateLibraryProvidersForSongs(
       context,
-      '已从音乐库移除',
-      position: KohaneToastPosition.bottom,
+      songs.map((e) => e.id).toList(),
     );
+
+    // 单首时保持原有文案不变；批量时提示数量。
+    final message = songs.length == 1
+        ? '已从音乐库移除'
+        : '已从音乐库移除 ${songs.length} 首歌曲';
+
+    KohaneToast.success(context, message, position: KohaneToastPosition.bottom);
   }
 
   static Future<void> _confirmDeleteLibraryFile({
     required BuildContext context,
     required SongModel song,
+  }) {
+    return _confirmDeleteSongsFiles(context: context, songs: [song]);
+  }
+
+  static Future<void> _confirmDeleteSongsFiles({
+    required BuildContext context,
+    required List<SongModel> songs,
   }) async {
+    final subtitle = songs.length == 1
+        ? '将删除「${_songTitle(songs.first)}」的音频文件，并移除音乐库记录、封面和关联数据。'
+        : '将删除选中的 ${songs.length} 首歌曲的音频文件，并移除音乐库记录、封面和关联数据。';
+
     final confirmed = await AppConfirmDialog.show(
       context: context,
       title: '⚠️ 删除文件',
-      subtitle: '将删除「${_songTitle(song)}」的音频文件，并移除音乐库记录、封面和关联数据。',
+      subtitle: subtitle,
       topIcon: Icons.delete_outline_rounded,
       confirmText: '删除',
       isDestructive: true,
@@ -437,10 +736,18 @@ class SongActionSheet {
     }
 
     final repository = MusicRepository();
-    final bool fileDeleted;
+
+    /// 删除失败的文件数量。
+    var failedFileCount = 0;
 
     try {
-      fileDeleted = await repository.deleteSongFile(song);
+      for (final song in songs) {
+        final fileDeleted = await repository.deleteSongFile(song);
+
+        if (!fileDeleted) {
+          failedFileCount++;
+        }
+      }
     } catch (_) {
       if (!context.mounted) {
         return;
@@ -454,43 +761,70 @@ class SongActionSheet {
       return;
     }
 
-    _invalidateLibraryProviders(context, song.id);
+    _invalidateLibraryProvidersForSongs(
+      context,
+      songs.map((e) => e.id).toList(),
+    );
 
-    if (!fileDeleted) {
-      KohaneToast.error(
-        context,
-        '音乐库已移除，但音频文件删除失败',
-        position: KohaneToastPosition.bottom,
-      );
+    if (failedFileCount > 0) {
+      // 单首时保持原有文案不变；批量时提示数量。
+      final message = songs.length == 1
+          ? '音乐库已移除，但音频文件删除失败'
+          : '音乐库已移除，但有 $failedFileCount 个音频文件删除失败';
+
+      KohaneToast.error(context, message, position: KohaneToastPosition.bottom);
       return;
     }
 
-    KohaneToast.success(context, '已删除文件', position: KohaneToastPosition.bottom);
+    // 单首时保持原有文案不变；批量时提示数量。
+    final message = songs.length == 1 ? '已删除文件' : '已删除 ${songs.length} 个文件';
+
+    KohaneToast.success(context, message, position: KohaneToastPosition.bottom);
   }
 
   static void _invalidateLibraryProviders(BuildContext context, String songId) {
+    _invalidateLibraryProvidersForSongs(context, [songId]);
+  }
+
+  static void _invalidateLibraryProvidersForSongs(
+    BuildContext context,
+    List<String> songIds,
+  ) {
     final container = ProviderScope.containerOf(context);
 
     container.invalidate(songsProvider);
     container.invalidate(favoriteSongsProvider);
     container.invalidate(favoriteCountProvider);
-    container.invalidate(favoriteStatusProvider(songId));
+
+    for (final songId in songIds) {
+      container.invalidate(favoriteStatusProvider(songId));
+    }
+
     container.invalidate(playlistsProvider);
     container.invalidate(playlistProvider);
     container.invalidate(playlistSongsProvider);
     container.invalidate(playlistSongIdsProvider);
   }
 
+  // ============================================================
+  // 添加到歌单
+  //
+  // 批量语义（复用单条语义）：
+  //   勾选状态 = 选中的所有歌曲都在歌单里；
+  //   点击时：不是全部在里面 → 把缺失的加入；
+  //           已全部在里面 → 全部移除。
+  // ============================================================
+
   static Future<void> _showPlaylistSelectionSheet({
     required BuildContext context,
-    required SongModel song,
+    required List<SongModel> songs,
   }) async {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (context) {
-        return _PlaylistSelectionSheet(song: song);
+        return _PlaylistSelectionSheet(songs: songs);
       },
     );
   }
@@ -556,9 +890,13 @@ class SongActionSheet {
 // ============================================================================
 
 class _PlaylistSelectionSheet extends StatefulWidget {
-  const _PlaylistSelectionSheet({required this.song});
+  const _PlaylistSelectionSheet({required this.songs});
 
-  final SongModel song;
+  /// 要添加的歌曲。
+  ///
+  /// 单首操作时传 [song]，
+  /// 批量操作时传选中的全部歌曲。
+  final List<SongModel> songs;
 
   @override
   State<_PlaylistSelectionSheet> createState() =>
@@ -573,6 +911,8 @@ class _PlaylistSelectionSheetState extends State<_PlaylistSelectionSheet> {
   bool _loading = true;
 
   /// 保留原有状态。
+  ///
+  /// 语义：全部歌曲都已收藏。
   bool _favoriteSelected = false;
 
   List<PlaylistModel> _playlists = const [];
@@ -582,6 +922,8 @@ class _PlaylistSelectionSheetState extends State<_PlaylistSelectionSheet> {
   /// 用于判断：
   /// - 原本已存在 → 灰色
   /// - 本次新增 → 蓝色
+  ///
+  /// 语义：选中的所有歌曲都已在里面。
   final Map<String, bool> _initiallySelected = {};
 
   /// 当前实时选择状态。
@@ -611,11 +953,20 @@ class _PlaylistSelectionSheetState extends State<_PlaylistSelectionSheet> {
   }
 
   Future<void> _loadData() async {
-    final favoriteFuture = _favoriteRepository.isFavorite(widget.song.id);
+    // ============================================================
+    // 我的收藏
+    //
+    // 勾选状态 = 选中的所有歌曲都已收藏。
+    // ============================================================
+
+    final favoriteStatuses = await Future.wait(
+      widget.songs.map((s) => _favoriteRepository.isFavorite(s.id)),
+    );
+
+    final allFavorite = favoriteStatuses.every((v) => v);
 
     final playlistsFuture = _playlistRepository.getAllPlaylists();
 
-    final favoriteSelected = await favoriteFuture;
     final playlists = await playlistsFuture;
 
     if (!mounted) {
@@ -625,24 +976,22 @@ class _PlaylistSelectionSheetState extends State<_PlaylistSelectionSheet> {
     final selectedKeys = <String>{};
     final initiallySelected = <String, bool>{};
 
-    // ============================================================
-    // 我的收藏
-    // ============================================================
+    initiallySelected['favorite'] = allFavorite;
 
-    initiallySelected['favorite'] = favoriteSelected;
-
-    if (favoriteSelected) {
+    if (allFavorite) {
       selectedKeys.add('favorite');
     }
 
     // ============================================================
     // 歌单
+    //
+    // 勾选状态 = 选中的所有歌曲都在该歌单里。
     // ============================================================
 
     for (final playlist in playlists) {
       final songIds = await _playlistRepository.getPlaylistSongIds(playlist.id);
 
-      final contains = songIds.contains(widget.song.id);
+      final contains = widget.songs.every((s) => songIds.contains(s.id));
 
       initiallySelected[playlist.id] = contains;
 
@@ -686,7 +1035,7 @@ class _PlaylistSelectionSheetState extends State<_PlaylistSelectionSheet> {
     ];
 
     setState(() {
-      _favoriteSelected = favoriteSelected;
+      _favoriteSelected = allFavorite;
 
       _playlists = playlists;
 
@@ -706,13 +1055,19 @@ class _PlaylistSelectionSheetState extends State<_PlaylistSelectionSheet> {
 
   // ============================================================
   // 收藏
+  //
+  // 批量语义（复用单条语义）：
+  //   全部已收藏 → 全部取消；
+  //   否则把未收藏的全部加入。
   // ============================================================
 
   Future<void> _toggleFavorite() async {
     final isSelected = _selectedKeys.contains('favorite');
 
     if (isSelected) {
-      await _favoriteRepository.removeFavorite(widget.song.id);
+      for (final song in widget.songs) {
+        await _favoriteRepository.removeFavorite(song.id);
+      }
 
       if (!mounted) {
         return;
@@ -723,7 +1078,13 @@ class _PlaylistSelectionSheetState extends State<_PlaylistSelectionSheet> {
         _favoriteSelected = false;
       });
     } else {
-      await _favoriteRepository.addFavorite(widget.song.id);
+      for (final song in widget.songs) {
+        final isFavorite = await _favoriteRepository.isFavorite(song.id);
+
+        if (!isFavorite) {
+          await _favoriteRepository.addFavorite(song.id);
+        }
+      }
 
       if (!mounted) {
         return;
@@ -740,16 +1101,22 @@ class _PlaylistSelectionSheetState extends State<_PlaylistSelectionSheet> {
 
   // ============================================================
   // 歌单
+  //
+  // 批量语义（复用单条语义）：
+  //   全部歌曲都在歌单里 → 全部移除；
+  //   否则把缺失的歌曲加入（已在里面的保持不变）。
   // ============================================================
 
   Future<void> _togglePlaylist(PlaylistModel playlist) async {
     final isSelected = _selectedKeys.contains(playlist.id);
 
     if (isSelected) {
-      await _playlistRepository.removeSongFromPlaylist(
-        playlistId: playlist.id,
-        songId: widget.song.id,
-      );
+      for (final song in widget.songs) {
+        await _playlistRepository.removeSongFromPlaylist(
+          playlistId: playlist.id,
+          songId: song.id,
+        );
+      }
 
       if (!mounted) {
         return;
@@ -767,10 +1134,16 @@ class _PlaylistSelectionSheetState extends State<_PlaylistSelectionSheet> {
         _selectedKeys.remove(playlist.id);
       });
     } else {
-      await _playlistRepository.addSongToPlaylist(
-        playlistId: playlist.id,
-        songId: widget.song.id,
-      );
+      final songIds = await _playlistRepository.getPlaylistSongIds(playlist.id);
+
+      for (final song in widget.songs) {
+        if (!songIds.contains(song.id)) {
+          await _playlistRepository.addSongToPlaylist(
+            playlistId: playlist.id,
+            songId: song.id,
+          );
+        }
+      }
 
       if (!mounted) {
         return;
@@ -801,7 +1174,10 @@ class _PlaylistSelectionSheetState extends State<_PlaylistSelectionSheet> {
 
     container.invalidate(favoriteSongsProvider);
     container.invalidate(favoriteCountProvider);
-    container.invalidate(favoriteStatusProvider(widget.song.id));
+
+    for (final song in widget.songs) {
+      container.invalidate(favoriteStatusProvider(song.id));
+    }
   }
 
   // ============================================================
@@ -810,11 +1186,18 @@ class _PlaylistSelectionSheetState extends State<_PlaylistSelectionSheet> {
 
   @override
   Widget build(BuildContext context) {
+    // 单首时保持原有副标题（歌曲名）不变；批量时显示数量。
+    final subtitle = widget.songs.length == 1
+        ? SongActionSheet._songTitle(widget.songs.first)
+        : '已选 ${widget.songs.length} 首歌曲';
+
     if (_loading) {
       return CustomActionSheet(
-        headerLeading: SongActionSheet._buildSongCover(widget.song),
+        headerLeading: widget.songs.length == 1
+            ? SongActionSheet._buildSongCover(widget.songs.first)
+            : SongActionSheet._buildBatchHeaderIcon(widget.songs.length),
         title: '添加到歌单',
-        subtitle: SongActionSheet._songTitle(widget.song),
+        subtitle: subtitle,
         content: Container(
           decoration: BoxDecoration(
             color: Colors.white,
@@ -831,9 +1214,11 @@ class _PlaylistSelectionSheetState extends State<_PlaylistSelectionSheet> {
     final maxHeight = MediaQuery.of(context).size.height * 0.72;
 
     return CustomActionSheet(
-      headerLeading: SongActionSheet._buildSongCover(widget.song),
+      headerLeading: widget.songs.length == 1
+          ? SongActionSheet._buildSongCover(widget.songs.first)
+          : SongActionSheet._buildBatchHeaderIcon(widget.songs.length),
       title: '添加到歌单',
-      subtitle: SongActionSheet._songTitle(widget.song),
+      subtitle: subtitle,
       content: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: maxHeight),
         child: Container(

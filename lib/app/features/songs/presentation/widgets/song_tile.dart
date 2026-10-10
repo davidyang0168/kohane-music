@@ -19,6 +19,15 @@ class SongTile extends StatelessWidget {
   final SongTileTheme theme;
   final SongTileColors? colors;
 
+  /// 批量编辑模式：为 true 时左侧序号 / 播放图标替换为复选框。
+  final bool showCheckbox;
+
+  /// 批量编辑模式：当前项是否选中。
+  final bool isSelected;
+
+  /// 批量编辑模式：复选框变化回调。
+  final ValueChanged<bool?>? onCheckboxChanged;
+
   const SongTile({
     super.key,
     required this.song,
@@ -31,6 +40,9 @@ class SongTile extends StatelessWidget {
     this.isShowMoreIcon = true,
     this.theme = SongTileTheme.black,
     this.colors,
+    this.showCheckbox = false,
+    this.isSelected = false,
+    this.onCheckboxChanged,
   });
 
   @override
@@ -60,8 +72,36 @@ class SongTile extends StatelessWidget {
           ),
           child: Row(
             children: [
-              // 1. 左侧数字序号 / 播放动画图标
-              if (index != null) ...[
+              // 1. 左侧：批量编辑模式显示复选框，否则显示数字序号 / 播放动画图标
+              if (showCheckbox) ...[
+                SizedBox(
+                  width: 28.w,
+                  child: Center(
+                    child: SizedBox(
+                      width: 22.w,
+                      height: 22.w,
+                      child: Checkbox(
+                        value: isSelected,
+                        onChanged: onCheckboxChanged,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        visualDensity: VisualDensity.compact,
+                        activeColor: resolvedColors.active,
+                        checkColor: Colors.white,
+                        side: BorderSide(
+                          color: resolvedColors.secondary.withValues(
+                            alpha: 0.5,
+                          ),
+                          width: 1.5,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(5.r),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                SizedBox(width: 6.w),
+              ] else if (index != null) ...[
                 SizedBox(
                   width: 28.w,
                   child: Center(
