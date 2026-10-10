@@ -49,7 +49,11 @@ class SongTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final resolvedColors = colors ?? SongTileColors.fromTheme(theme, song);
     final hasPlaybackState = isPlaying || isPaused;
-    final paddingRight = isShowMoreIcon ? 16.w : 0.w;
+
+    // 批量编辑模式下虽然没有「三个点」，
+    // 仍保留合适的右侧 padding，
+    // 避免歌曲文字顶到列表右边缘。
+    final paddingRight = isShowMoreIcon ? 16.w : 12.w;
 
     return Material(
       color: Colors.transparent,
@@ -216,7 +220,7 @@ class SongTile extends StatelessWidget {
       ),
     );
   }
-
+  
   Widget _buildCover(SongTileColors colors) {
     final coverPath = song.coverThumbnailPath ?? song.coverOriginalPath;
 

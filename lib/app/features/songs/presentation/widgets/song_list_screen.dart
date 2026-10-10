@@ -617,6 +617,8 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
           //
           // 普通模式：
           //   保持原有按钮 + 新增「批量编辑」入口。
+          //
+          // 右侧图标统一 21.sp、间距统一 14.w、往右对齐等距排列。
           // ============================================================
           if (_isBatchMode) ...[
             // 批量操作按钮：
@@ -640,14 +642,14 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
                 ),
               ),
             ),
-            SizedBox(width: 12.w),
+            SizedBox(width: 14.w),
             IconButton(
               constraints: const BoxConstraints(),
               padding: EdgeInsets.zero,
               icon: Icon(
                 Icons.close_rounded,
                 color: const Color(0xFF636E72),
-                size: 22.sp,
+                size: 21.sp,
               ),
               tooltip: '关闭',
               onPressed: _exitBatchMode,
@@ -673,12 +675,10 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
                 icon: Icon(
                   Icons.sort_rounded,
                   color: const Color(0xFF636E72),
-                  size: 20.sp,
+                  size: 21.sp,
                 ),
                 onPressed: widget.onSortPressed,
               ),
-
-            SizedBox(width: 14.w),
 
             // 批量编辑入口。
             IconButton(
@@ -697,6 +697,7 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
       ),
     );
   }
+
   // ============================================================
   // 批量编辑模式
   // ============================================================
@@ -744,18 +745,31 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
         .where((song) => _selectedSongIds.contains(song.id))
         .toList();
 
+    // 标记是否真正执行了某个批量操作。
+    //
+    // 用于区分：
+    // - 点击空白区域关闭弹窗 → 不退出批量编辑模式
+    // - 点击某个操作项并执行 → 退出批量编辑模式
+    var actionExecuted = false;
+
     await SongActionSheet.showBatch(
       context: context,
       songs: selectedSongs,
       source: widget.source,
+      onActionExecuted: () => actionExecuted = true,
     );
 
     if (!mounted) {
       return;
     }
 
-    // 批量操作完成后直接退出批量编辑模式。
-    _exitBatchMode();
+    // 只有真正执行了批量操作才退出批量编辑模式。
+    //
+    // 点击空白区域关闭弹窗时 actionExecuted 为 false，
+    // 保持批量编辑模式，已选歌曲不清空。
+    if (actionExecuted) {
+      _exitBatchMode();
+    }
   }
 
   void _songTileOnTap({required int index}) async {

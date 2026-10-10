@@ -167,6 +167,13 @@ class SongActionSheet {
     required BuildContext context,
     required List<SongModel> songs,
     required SongSource source,
+
+    /// 任意一个批量操作真正执行后回调。
+    ///
+    /// 用于区分：
+    /// - 点击空白区域关闭弹窗（不回调）
+    /// - 点击某个操作项并真正执行（回调）
+    VoidCallback? onActionExecuted,
   }) async {
     final items = <ActionSheetItem>[
       ActionSheetItem(
@@ -174,6 +181,7 @@ class SongActionSheet {
         icon: Icons.queue_play_next_rounded,
         title: '下一首播放',
         onTap: () {
+          onActionExecuted?.call();
           unawaited(
             _playNextSongs(context: context, songs: songs, source: source),
           );
@@ -184,6 +192,7 @@ class SongActionSheet {
         icon: Icons.favorite_border_rounded,
         title: '收藏',
         onTap: () {
+          onActionExecuted?.call();
           unawaited(_toggleFavorites(context: context, songs: songs));
         },
       ),
@@ -192,6 +201,7 @@ class SongActionSheet {
         icon: Icons.playlist_play_rounded,
         title: '加入播放队列',
         onTap: () {
+          onActionExecuted?.call();
           unawaited(
             _addSongsToQueue(context: context, songs: songs, source: source),
           );
@@ -207,6 +217,7 @@ class SongActionSheet {
         ),
         closeOnTap: false,
         onTap: () {
+          onActionExecuted?.call();
           unawaited(
             _showPlaylistSelectionSheet(context: context, songs: songs),
           );
@@ -219,6 +230,7 @@ class SongActionSheet {
           title: '移除',
           isDestructive: true,
           onTap: () {
+            onActionExecuted?.call();
             unawaited(
               _removeSongsFromPlaylist(
                 context: context,
@@ -241,7 +253,15 @@ class SongActionSheet {
               }
 
               unawaited(
-                _confirmRemoveSongsFromLibrary(context: context, songs: songs),
+                _confirmRemoveSongsFromLibrary(
+                  context: context,
+                  songs: songs,
+                ).then((executed) {
+                  // 只有用户在确认框里点了「移除」才算真正执行。
+                  if (executed) {
+                    onActionExecuted?.call();
+                  }
+                }),
               );
             });
           },
@@ -258,7 +278,14 @@ class SongActionSheet {
               }
 
               unawaited(
-                _confirmDeleteSongsFiles(context: context, songs: songs),
+                _confirmDeleteSongsFiles(context: context, songs: songs).then((
+                  executed,
+                ) {
+                  // 只有用户在确认框里点了「删除」才算真正执行。
+                  if (executed) {
+                    onActionExecuted?.call();
+                  }
+                }),
               );
             });
           },
@@ -274,7 +301,7 @@ class SongActionSheet {
       items: items,
     );
   }
-
+  
   /// 批量操作弹窗的头部图标（替代单首歌曲封面）。
   static Widget _buildBatchHeaderIcon(int count) {
     return Container(
@@ -647,14 +674,14 @@ class SongActionSheet {
   // 通过后循环调用同一 repository 方法。
   // ============================================================
 
-  static Future<void> _confirmRemoveFromLibrary({
+  static Future<bool> _confirmRemoveFromLibrary({
     required BuildContext context,
     required SongModel song,
   }) {
     return _confirmRemoveSongsFromLibrary(context: context, songs: [song]);
   }
 
-  static Future<void> _confirmRemoveSongsFromLibrary({
+  static Future<bool> _confirmRemoveSongsFromLibrary({
     required BuildContext context,
     required List<SongModel> songs,
   }) async {
@@ -672,7 +699,7 @@ class SongActionSheet {
     );
 
     if (!confirmed || !context.mounted) {
-      return;
+      return false;
     }
 
     final repository = MusicRepository();
@@ -683,15 +710,15 @@ class SongActionSheet {
       }
     } catch (_) {
       if (!context.mounted) {
-        return;
+        return false;
       }
 
       KohaneToast.error(context, '移除失败', position: KohaneToastPosition.bottom);
-      return;
+      return false;
     }
 
     if (!context.mounted) {
-      return;
+      return false;
     }
 
     _invalidateLibraryProvidersForSongs(
@@ -705,16 +732,18 @@ class SongActionSheet {
         : '已从音乐库移除 ${songs.length} 首歌曲';
 
     KohaneToast.success(context, message, position: KohaneToastPosition.bottom);
+
+    return true;
   }
 
-  static Future<void> _confirmDeleteLibraryFile({
+  static Future<bool> _confirmDeleteLibraryFile({
     required BuildContext context,
     required SongModel song,
   }) {
     return _confirmDeleteSongsFiles(context: context, songs: [song]);
   }
 
-  static Future<void> _confirmDeleteSongsFiles({
+  static Future<bool> _confirmDeleteSongsFiles({
     required BuildContext context,
     required List<SongModel> songs,
   }) async {
@@ -732,7 +761,7 @@ class SongActionSheet {
     );
 
     if (!confirmed || !context.mounted) {
-      return;
+      return false;
     }
 
     final repository = MusicRepository();
@@ -750,15 +779,15 @@ class SongActionSheet {
       }
     } catch (_) {
       if (!context.mounted) {
-        return;
+        return false;
       }
 
       KohaneToast.error(context, '删除失败', position: KohaneToastPosition.bottom);
-      return;
+      return false;
     }
 
     if (!context.mounted) {
-      return;
+      return false;
     }
 
     _invalidateLibraryProvidersForSongs(
@@ -773,13 +802,15 @@ class SongActionSheet {
           : '音乐库已移除，但有 $failedFileCount 个音频文件删除失败';
 
       KohaneToast.error(context, message, position: KohaneToastPosition.bottom);
-      return;
+      return true;
     }
 
     // 单首时保持原有文案不变；批量时提示数量。
     final message = songs.length == 1 ? '已删除文件' : '已删除 ${songs.length} 个文件';
 
     KohaneToast.success(context, message, position: KohaneToastPosition.bottom);
+
+    return true;
   }
 
   static void _invalidateLibraryProviders(BuildContext context, String songId) {
