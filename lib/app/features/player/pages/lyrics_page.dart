@@ -541,6 +541,9 @@ class _LyricsPageState extends State<LyricsPage>
   // 💡 lockToPortrait=false 时：记录"是否已按横屏隐藏状态栏"，
   // 防止 build 每帧重复调用 SystemChrome（状态翻转时才调用一次）
   bool _landscapeStatusBarHidden = false;
+  // 💡 锁定状态下锁图标当前是否可见：锁定后显示 1 秒自动隐藏，点击页面任意位置重新显示
+  bool _lockIconVisible = true;
+  Timer? _lockHideTimer;
 
   @override
   void initState() {
@@ -648,8 +651,7 @@ class _LyricsPageState extends State<LyricsPage>
 
   @override
   void dispose() {
-    // 💡 仅在进入页面时真正固定过方向的情况下才恢复全部方向，
-    // 交还系统/宿主 App 控制；未固定（lockToPortrait=false）则不干预
+    // 💡 退出歌词页恢复全部方向，交还系统/宿主 App 控制
     if (_lockedOrientation) {
       SystemChrome.setPreferredOrientations(const [
         DeviceOrientation.portraitUp,
@@ -660,6 +662,7 @@ class _LyricsPageState extends State<LyricsPage>
     }
     // 💡 恢复系统栏显示（edgeToEdge 为 Android 15+/现代默认模式）
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    _lockHideTimer?.cancel();
     _meshAnimationController.dispose();
     super.dispose();
   }
@@ -788,6 +791,23 @@ class _LyricsPageState extends State<LyricsPage>
     } else {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     }
+  }
+
+  // 💡 锁定状态下唤起锁图标：立即显示并重置 1 秒隐藏计时；
+  // 点击页面任意位置（歌词区经 CanvasLyricView.onLockedTap、其余区域经外层 GestureDetector）触发
+  void _revealLockIconTemporarily() {
+    _lockHideTimer?.cancel();
+    if (!mounted) return;
+    setState(() {
+      _lockIconVisible = true;
+    });
+    _lockHideTimer = Timer(const Duration(seconds: 1), () {
+      if (mounted && _isLocked) {
+        setState(() {
+          _lockIconVisible = false;
+        });
+      }
+    });
   }
 
   Future<void> _loadLyricsForCurrentSong() async {
@@ -1104,105 +1124,116 @@ class _LyricsPageState extends State<LyricsPage>
       }
     }
 
-    Widget body = Scaffold(
-      backgroundColor: Colors.black,
-      body: Stack(
-        children: [
-          Positioned.fill(
-            child: _blurArtworkBytes != null
-                ? AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 600),
-                    child: Image.memory(
-                      _blurArtworkBytes!,
-                      key: ValueKey(_currentLoadingSongId),
-                      fit: BoxFit.cover,
-                      width: double.infinity,
-                      height: double.infinity,
-                    ),
-                  )
-                : Container(color: const Color(0xFF121212)),
-          ),
+    // 💡 外层点击监听：锁定状态下点击 Header 等歌词区之外的任意位置时唤起锁图标
+    //（歌词区域内的点击由 CanvasLyricView.onLockedTap 上报，见 _handleTapUp）
+    Widget body = GestureDetector(
+      onTap: () {
+        if (_isLocked) _revealLockIconTemporarily();
+      },
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: Stack(
+          children: [
+            Positioned.fill(
+              child: _blurArtworkBytes != null
+                  ? AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 600),
+                      child: Image.memory(
+                        _blurArtworkBytes!,
+                        key: ValueKey(_currentLoadingSongId),
+                        fit: BoxFit.cover,
+                        width: double.infinity,
+                        height: double.infinity,
+                      ),
+                    )
+                  : Container(color: const Color(0xFF121212)),
+            ),
 
-          Positioned.fill(
-            child: ClipRect(
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
-                child: Container(color: Colors.black.withOpacity(0.2)),
+            Positioned.fill(
+              child: ClipRect(
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
+                  child: Container(color: Colors.black.withOpacity(0.2)),
+                ),
               ),
             ),
-          ),
 
-          // 💡 网格渐变背景：按配置决定动/静渲染；
-          // 关闭动效时取进度 0.5 的一帧做静态渲染（动画控制器已停止，无额外开销）
-          Positioned.fill(
-            child: _meshAnimationDisabled
-                ? Opacity(
-                    opacity: 0.65,
-                    child: MeshGradient(
-                      points: _buildMeshPoints(0.5),
-                      options: MeshGradientOptions(blend: 4.0),
+            // 💡 网格渐变背景：按配置决定动/静渲染；
+            // 关闭动效时取进度 0.5 的一帧做静态渲染（动画控制器已停止，无额外开销）
+            Positioned.fill(
+              child: _meshAnimationDisabled
+                  ? Opacity(
+                      opacity: 0.65,
+                      child: MeshGradient(
+                        points: _buildMeshPoints(0.5),
+                        options: MeshGradientOptions(blend: 4.0),
+                      ),
+                    )
+                  : AnimatedBuilder(
+                      animation: _meshAnimationController,
+                      builder: (context, child) {
+                        final progress = _meshAnimationController.value;
+                        return Opacity(
+                          opacity: 0.65,
+                          child: MeshGradient(
+                            points: _buildMeshPoints(progress),
+                            options: MeshGradientOptions(blend: 4.0),
+                          ),
+                        );
+                      },
                     ),
-                  )
-                : AnimatedBuilder(
-                    animation: _meshAnimationController,
-                    builder: (context, child) {
-                      final progress = _meshAnimationController.value;
-                      return Opacity(
-                        opacity: 0.65,
-                        child: MeshGradient(
-                          points: _buildMeshPoints(progress),
-                          options: MeshGradientOptions(blend: 4.0),
-                        ),
-                      );
-                    },
-                  ),
-          ),
-
-          Positioned.fill(
-            child: Container(color: Colors.black.withOpacity(0.25)),
-          ),
-
-          // 💡 方式B：用计算出的 contentPadding 替代 SafeArea，
-          // 保证旋转后内容避开状态栏/挖孔区，且方向随旋转角度正确变化
-          Padding(
-            padding: contentPadding,
-            child: Column(
-              children: [
-                _buildHeader(widget.currentSong),
-
-                Expanded(
-                  child: _isLoadingLyrics
-                      ? const Center(
-                          child: CircularProgressIndicator(
-                            color: Colors.white54,
-                          ),
-                        )
-                      : _lyricLines.isEmpty
-                      ? const Center(
-                          child: Text(
-                            "暂无歌词",
-                            style: TextStyle(
-                              color: Colors.white54,
-                              fontSize: 16,
-                            ),
-                          ),
-                        )
-                      : CanvasLyricView(
-                          lyricLines: _lyricLines,
-                          currentIndex: _currentLyricIndex,
-                          isLocked: _isLocked,
-                          displayOrder: widget.displayOrder,
-                          styleConfig: effectiveConfig, // 💡 当前方向对应的配置
-                          position: widget.position, // 💡 传入播放进度，用于卡拉OK逐字高亮
-                          onLyricTap: (time) {
-                            widget.onSeek?.call(time);
-                          },
-                        ),
-                ),
-              ],
             ),
-          ),
-        ],
+
+            Positioned.fill(
+              child: Container(color: Colors.black.withOpacity(0.25)),
+            ),
+
+            // 💡 方式B：用计算出的 contentPadding 替代 SafeArea，
+            // 保证旋转后内容避开状态栏/挖孔区，且方向随旋转角度正确变化
+            Padding(
+              padding: contentPadding,
+              child: Column(
+                children: [
+                  _buildHeader(widget.currentSong),
+
+                  Expanded(
+                    child: _isLoadingLyrics
+                        ? const Center(
+                            child: CircularProgressIndicator(
+                              color: Colors.white54,
+                            ),
+                          )
+                        : _lyricLines.isEmpty
+                        ? const Center(
+                            child: Text(
+                              "暂无歌词",
+                              style: TextStyle(
+                                color: Colors.white54,
+                                fontSize: 16,
+                              ),
+                            ),
+                          )
+                        : CanvasLyricView(
+                            lyricLines: _lyricLines,
+                            currentIndex: _currentLyricIndex,
+                            isLocked: _isLocked,
+                            displayOrder: widget.displayOrder,
+                            styleConfig: effectiveConfig, // 💡 当前方向对应的配置
+                            position: widget.position, // 💡 传入播放进度，用于卡拉OK逐字高亮
+                            onLyricTap: (time) {
+                              widget.onSeek?.call(time);
+                            },
+                            // 💡 锁定状态下点击歌词区域：唤起锁图标（不触发 seek）
+                            onLockedTap: () {
+                              if (_isLocked) _revealLockIconTemporarily();
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
 
@@ -1332,18 +1363,35 @@ class _LyricsPageState extends State<LyricsPage>
               ),
             ),
 
-          IconButton(
-            icon: Icon(
-              _isLocked ? Icons.lock : Icons.lock_open,
-              color: _isLocked ? Colors.white : Colors.white54,
-              size: 22,
+          // 💡 锁定按钮：未锁定时常显；锁定后 1 秒无操作自动隐藏
+          //（Visibility 保持占位，隐藏时不引起布局抖动），
+          // 点击页面任意位置重新显示并重置计时
+          Visibility(
+            maintainSize: true,
+            maintainAnimation: true,
+            maintainState: true,
+            visible: !_isLocked || _lockIconVisible,
+            child: IconButton(
+              icon: Icon(
+                _isLocked ? Icons.lock : Icons.lock_open,
+                color: _isLocked ? Colors.white : Colors.white54,
+                size: 22,
+              ),
+              onPressed: () {
+                setState(() {
+                  _isLocked = !_isLocked;
+                });
+                widget.onLockChanged?.call(_isLocked);
+                if (_isLocked) {
+                  // 💡 刚锁定时：显示锁图标并启动 1 秒自动隐藏
+                  _revealLockIconTemporarily();
+                } else {
+                  // 💡 解锁时：取消隐藏计时，恢复常显
+                  _lockHideTimer?.cancel();
+                  _lockIconVisible = true;
+                }
+              },
             ),
-            onPressed: () {
-              setState(() {
-                _isLocked = !_isLocked;
-              });
-              widget.onLockChanged?.call(_isLocked);
-            },
           ),
         ],
       ),
@@ -1360,15 +1408,19 @@ class CanvasLyricView extends StatefulWidget {
   final Duration position; // 💡 当前播放进度（卡拉OK逐字高亮用）
   final Function(Duration time)? onLyricTap;
 
+  /// 💡 锁定状态下点击歌词区域的回调（用于唤起锁图标，不触发 seek）
+  final VoidCallback? onLockedTap;
+
   const CanvasLyricView({
     super.key,
     required this.lyricLines,
     required this.currentIndex,
     required this.styleConfig,
-    required this.position, // 💡 新增
+    required this.position,
     this.isLocked = false,
     this.displayOrder = LyricDisplayOrder.translationFirst,
     this.onLyricTap,
+    this.onLockedTap, // 💡 新增
   });
 
   @override
@@ -1389,6 +1441,9 @@ class _CanvasLyricViewState extends State<CanvasLyricView>
   Timer? _resumeTimer;
 
   Size? _lastMeasuredSize; // 💡 最近一次测量时的布局尺寸（用于检测宽高变化后重新测量）
+  // 💡 字体适配缩放系数（0.5 ~ 1.0）：由最长歌词行的原始宽度决定，
+  // 超长行自动缩小全局字号，保证每行歌词在屏幕内完整显示
+  double _fontFitScale = 1.0;
 
   @override
   void initState() {
@@ -1450,6 +1505,43 @@ class _CanvasLyricViewState extends State<CanvasLyricView>
     final isOriginalFirst =
         widget.displayOrder == LyricDisplayOrder.originalFirst;
 
+    // 💡 字体适配：逐行测量完整文本的原始宽度（主行按主字号、副行按副字号），
+    // 若某行超过可用宽度，按比例缩小全局字号，保证每行歌词不换行、完整显示
+    double requiredScale = 1.0;
+    for (var line in widget.lyricLines) {
+      final rawPrimary = isOriginalFirst ? line.text : line.translation;
+      final rawSecondary = isOriginalFirst ? line.translation : line.text;
+
+      final String? topText = (rawPrimary != null && rawPrimary.isNotEmpty)
+          ? rawPrimary
+          : rawSecondary;
+      final String? bottomText = (rawPrimary != null && rawPrimary.isNotEmpty)
+          ? rawSecondary
+          : null;
+
+      if (topText != null && topText.isNotEmpty) {
+        final double w = _textWidthUnbounded(
+          topText,
+          widget.styleConfig.activePrimaryFontSize,
+        );
+        if (w > maxTextWidth) {
+          requiredScale = math.min(requiredScale, maxTextWidth / w);
+        }
+      }
+      if (bottomText != null && bottomText.isNotEmpty) {
+        final double w = _textWidthUnbounded(
+          bottomText,
+          widget.styleConfig.activeSecondaryFontSize,
+        );
+        if (w > maxTextWidth) {
+          requiredScale = math.min(requiredScale, maxTextWidth / w);
+        }
+      }
+    }
+    // 💡 最小缩到 50%：极端长句宁可换行也不缩到不可读；
+    // 如需"保证绝对完整显示"可将下限 0.5 改小
+    _fontFitScale = requiredScale.clamp(0.5, 1.0);
+
     for (var line in widget.lyricLines) {
       double itemHeight = 0;
 
@@ -1468,7 +1560,9 @@ class _CanvasLyricViewState extends State<CanvasLyricView>
           text: TextSpan(
             text: topText,
             style: TextStyle(
-              fontSize: widget.styleConfig.activePrimaryFontSize,
+              // 💡 应用字体适配缩放后的字号测量高度
+              fontSize:
+                  widget.styleConfig.activePrimaryFontSize * _fontFitScale,
               fontWeight: FontWeight.bold,
               height: 1.25,
             ),
@@ -1484,7 +1578,9 @@ class _CanvasLyricViewState extends State<CanvasLyricView>
           text: TextSpan(
             text: bottomText,
             style: TextStyle(
-              fontSize: widget.styleConfig.activeSecondaryFontSize,
+              // 💡 应用字体适配缩放后的字号测量高度
+              fontSize:
+                  widget.styleConfig.activeSecondaryFontSize * _fontFitScale,
               fontWeight: FontWeight.w600,
               height: 1.2,
             ),
@@ -1506,6 +1602,19 @@ class _CanvasLyricViewState extends State<CanvasLyricView>
     _lastMeasuredSize = renderBox?.size;
     _animateToCurrentIndex();
   }
+
+  // 💡 测量文本在无宽度限制下的原始宽度（用于字体适配缩放计算）
+  double _textWidthUnbounded(String text, double fontSize) {
+    final tp = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: TextStyle(fontSize: fontSize, fontWeight: FontWeight.bold),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    return tp.width;
+  }
+  
 
   void _animateToCurrentIndex() {
     if (_lineOffsets.isEmpty) return;
@@ -1589,7 +1698,12 @@ class _CanvasLyricViewState extends State<CanvasLyricView>
   }
 
   void _handleTapUp(TapUpDetails details) {
-    if (widget.isLocked || widget.onLyricTap == null) return;
+    // 💡 锁定状态下点击歌词区域：不触发 seek，改为通知父级唤起锁图标
+    if (widget.isLocked) {
+      widget.onLockedTap?.call();
+      return;
+    }
+    if (widget.onLyricTap == null) return;
 
     final clickY = details.localPosition.dy + _currentOffsetY;
 
@@ -1611,7 +1725,7 @@ class _CanvasLyricViewState extends State<CanvasLyricView>
     }
 
     // 💡 检测自身布局尺寸变化（如 App 内部旋转 90°/270° 后宽高互换），变化后重新测量，
-    // 保证横屏配置（字体、间距等）在旋转后立即生效
+    // 保证横屏配置（字体、间距等）在旋转后立即生效，同时重算字体适配缩放
     if (_lineHeights.isNotEmpty) {
       final renderBox = context.findRenderObject() as RenderBox?;
       final Size? currentSize = renderBox?.size;
@@ -1640,6 +1754,7 @@ class _CanvasLyricViewState extends State<CanvasLyricView>
           offsetY: _currentOffsetY,
           isUserDragging: _isUserDragging, // 💡 传给绘制层
           currentPosition: widget.position, // 💡 传给绘制层，用于卡拉OK逐字高亮
+          fontScale: _fontFitScale, // 💡 传给绘制层，超长歌词行自动缩小的系数
         ),
       ),
     );
@@ -1656,6 +1771,7 @@ class LyricPainter extends CustomPainter {
   final double offsetY;
   final bool isUserDragging; // 💡 是否处于手势滑动状态
   final Duration currentPosition; // 💡 当前播放进度（卡拉OK逐字高亮用）
+  final double fontScale; // 💡 字体适配缩放系数：最长歌词行超宽时自动缩小，保证完整显示
 
   LyricPainter({
     required this.lyricLines,
@@ -1666,7 +1782,8 @@ class LyricPainter extends CustomPainter {
     required this.lineHeights,
     required this.offsetY,
     required this.isUserDragging,
-    required this.currentPosition, // 💡 新增
+    required this.currentPosition,
+    required this.fontScale, // 💡 新增
   });
 
   @override
@@ -1774,6 +1891,10 @@ class LyricPainter extends CustomPainter {
                 );
         }
       }
+
+      // 💡 应用字体适配缩放：超长歌词行自动缩小字号，保证在屏幕内完整显示
+      primaryFontSize *= fontScale;
+      secondaryFontSize *= fontScale;
 
       final Color primaryColor = Colors.white.withOpacity(primaryOpacity);
       final Color secondaryColor = Colors.white.withOpacity(secondaryOpacity);
@@ -2056,6 +2177,7 @@ class LyricPainter extends CustomPainter {
         oldDelegate.styleConfig != styleConfig ||
         oldDelegate.lyricLines != lyricLines ||
         oldDelegate.isUserDragging != isUserDragging ||
-        oldDelegate.currentPosition != currentPosition; // 💡 播放进度变化需重绘
+        oldDelegate.currentPosition != currentPosition || // 💡 播放进度变化需重绘
+        oldDelegate.fontScale != fontScale; // 💡 字体适配缩放变化需重绘
   }
 }
