@@ -1,5 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
+// ignore: depend_on_referenced_packages
+import 'package:sqflite_dev/sqflite_dev.dart';
 
 class AppDatabase {
   AppDatabase._();
@@ -38,6 +41,16 @@ class AppDatabase {
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
+
+    // 仅在 Debug 模式下开启网页工作台
+    // 配合：adb forward tcp:7777 tcp:7777
+    // 然后在电脑浏览器访问 localhost:7777
+    if (!kReleaseMode) {
+      _db?.enableWorkbench(
+        webDebug: true,
+        webDebugPort: 7777, // 默认端口
+      );
+    }
 
     return _db!;
   }
