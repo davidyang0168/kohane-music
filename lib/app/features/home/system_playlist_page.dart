@@ -212,7 +212,7 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
   /// - 智能推荐（默认第一位）
   /// - 最近播放
   /// - 最近添加
-  /// - 最常播放
+  /// - 最多播放
   /// - 最少播放
   Widget _buildQuickAccessGrid(BuildContext context) {
     final items = [
@@ -241,7 +241,7 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
         'sourceType': SongSourceType.systemRecentAdded,
       },
       {
-        'title': '最常播放',
+        'title': '最多播放',
         'subtitle': '播放排行',
         'colors': [const Color(0xFFD1FAE5), const Color(0xFFA7F3D0)],
         'icon': Icons.bar_chart,

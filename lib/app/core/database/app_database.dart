@@ -327,8 +327,8 @@ class AppDatabase {
     await db.insert('app_settings', {
       'key': 'home_count_mostPlayed',
       'value': '20',
-      'short_description': '最常播放展示数量',
-      'full_description': '首页系统歌单中“最常播放”规则允许生成的最大歌曲数量。',
+      'short_description': '最多播放展示数量',
+      'full_description': '首页系统歌单中“最多播放”规则允许生成的最大歌曲数量。',
     });
 
     await db.insert('app_settings', {

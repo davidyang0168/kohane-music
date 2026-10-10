@@ -86,7 +86,7 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
     {'label': '智能推荐', 'color': const Color(0xFF7C3AED)},
     {'label': '最近播放', 'color': const Color(0xFFD97706)},
     {'label': '最近添加', 'color': const Color(0xFF059669)},
-    {'label': '最常播放', 'color': const Color(0xFFDB2777)},
+    {'label': '最多播放', 'color': const Color(0xFFDB2777)},
     {'label': '最少播放', 'color': const Color(0xFF2563EB)},
   ];
 
@@ -264,7 +264,7 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
     }
   }
 
-Future<void> _toggleAudioPlayPause(String modeType) async {
+  Future<void> _toggleAudioPlayPause(String modeType) async {
     final isPlaying = _isModePlaying(ref, modeType);
 
     if (isPlaying) {

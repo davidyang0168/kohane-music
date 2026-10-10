@@ -45,7 +45,7 @@ enum SongSourceType {
   /// 首页“最近添加”。
   systemRecentAdded,
 
-  /// 首页“最常播放”。
+  /// 首页“最多播放”。
   systemMostPlayed,
 
   /// 首页“最少播放”。
@@ -135,7 +135,7 @@ class SongSource {
       case SongSourceType.systemRecentAdded:
         return '最近添加';
       case SongSourceType.systemMostPlayed:
-        return '最常播放';
+        return '最多播放';
       case SongSourceType.systemLeastPlayed:
         return '最少播放';
       case SongSourceType.playlist:

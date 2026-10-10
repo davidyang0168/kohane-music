@@ -59,7 +59,7 @@ class MusicRepository {
   ///
   /// 新歌曲：
   /// - addedAt = 当前时间
-  /// - sortOrder = 0
+  /// - sortOrder = 当前音乐库最大值 + 1（排在最后）
   /// - fileCreatedAt = null
   ///
   /// 注意：
@@ -77,6 +77,15 @@ class MusicRepository {
     };
 
     // ============================================================
+    // 新增歌曲的 sort_order 从当前最大值 + 1 开始递增。
+    //
+    // 保证新歌曲稳定地排在已有歌曲之后，
+    // 不会插入到用户已保存顺序的中间。
+    // ============================================================
+
+    var nextSortOrder = _maxSortOrder(oldSongs) + 1;
+
+    // ============================================================
     // 2. 根据扫描结果生成新的 SongModel
     // ============================================================
 
@@ -91,7 +100,7 @@ class MusicRepository {
         final song = await _buildSong(
           file,
           addedAt: oldSong?.addedAt,
-          sortOrder: oldSong?.sortOrder,
+          sortOrder: oldSong?.sortOrder ?? nextSortOrder++,
           fileCreatedAt: oldSong?.fileCreatedAt,
         );
 
@@ -112,7 +121,6 @@ class MusicRepository {
       await _database.insertSongs(txn, songs);
     });
   }
-
 
   /// 清空音乐库。
   ///
@@ -368,6 +376,15 @@ class MusicRepository {
     };
 
     // ============================================================
+    // 新增歌曲的 sort_order 从当前最大值 + 1 开始递增。
+    //
+    // 保证新歌曲稳定地排在已有歌曲之后，
+    // 不会插入到用户已保存顺序的中间。
+    // ============================================================
+
+    var nextSortOrder = _maxSortOrder(oldSongs) + 1;
+
+    // ============================================================
     // 2. 对比签名，分离出「未变更 / 新增 / 变更」三类
     // ============================================================
 
@@ -396,7 +413,7 @@ class MusicRepository {
         final song = await _buildSong(
           file,
           addedAt: oldSong?.addedAt,
-          sortOrder: oldSong?.sortOrder,
+          sortOrder: oldSong?.sortOrder ?? nextSortOrder++,
           fileCreatedAt: oldSong?.fileCreatedAt,
         );
 
@@ -713,8 +730,74 @@ class MusicRepository {
   }
 
   /// 获取全部歌曲。
-  Future<List<SongModel>> getSongs() {
-    return _database.getAllSongs();
+  ///
+  /// 按照 sort_order 升序返回（数值越小越靠前）。
+  ///
+  /// 排序说明：
+  /// - 使用稳定排序，sort_order 相同的歌曲
+  ///   保持数据库原有相对顺序，不会被打乱。
+  Future<List<SongModel>> getSongs() async {
+    final songs = await _database.getAllSongs();
+
+    // ============================================================
+    // 稳定排序：
+    //
+    // Dart 的 List.sort 不保证稳定，
+    // 因此额外用原始下标打破平局，
+    // 避免打乱 sort_order 相同歌曲的相对顺序。
+    // ============================================================
+
+    final indexed = <(int, SongModel)>[
+      for (var i = 0; i < songs.length; i++) (i, songs[i]),
+    ];
+
+    indexed.sort((a, b) {
+      final bySortOrder = a.$2.sortOrder.compareTo(b.$2.sortOrder);
+
+      if (bySortOrder != 0) {
+        return bySortOrder;
+      }
+
+      return a.$1.compareTo(b.$1);
+    });
+
+    return [for (final entry in indexed) entry.$2];
+  }
+
+  /// 保存全部歌曲的排序结果。
+  ///
+  /// 与歌单的 reorderSongs 对应：
+  /// 把 sort_order 按传入的 ID 顺序依次写入数据库，
+  /// 退出页面、重新扫描后仍然保持该顺序。
+  ///
+  /// 已存在歌曲的 sortOrder 在重建 / 增量同步时会被保留，
+  /// 因此这里写入的顺序可以长期生效。
+  Future<void> reorderLibrarySongs(List<String> songIds) async {
+    final db = await _database.database;
+
+    await db.transaction((txn) async {
+      for (var i = 0; i < songIds.length; i++) {
+        await txn.update(
+          'songs',
+          {'sort_order': i},
+          where: 'id = ?',
+          whereArgs: [songIds[i]],
+        );
+      }
+    });
+  }
+
+  /// 一组歌曲中最大的 sort_order。
+  int _maxSortOrder(List<SongModel> songs) {
+    var maxSortOrder = 0;
+
+    for (final song in songs) {
+      if (song.sortOrder > maxSortOrder) {
+        maxSortOrder = song.sortOrder;
+      }
+    }
+
+    return maxSortOrder;
   }
 
   /// 根据 ID 获取歌曲。

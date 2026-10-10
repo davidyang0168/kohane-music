@@ -9,7 +9,7 @@ import '../../songs/data/models/song_model.dart';
 /// - 首页规则数量
 /// - 最近播放
 /// - 最近添加
-/// - 最常播放
+/// - 最多播放
 /// - 最少播放
 /// - 智能推荐
 /// - 今日雷达
@@ -35,7 +35,7 @@ class HomeRepository {
     '智能推荐': 'smartRecommend',
     '最近播放': 'recentPlayed',
     '最近添加': 'recentAdded',
-    '最常播放': 'mostPlayed',
+    '最多播放': 'mostPlayed',
     '最少播放': 'leastPlayed',
   };
 
@@ -43,7 +43,7 @@ class HomeRepository {
     'smartRecommend': '智能推荐',
     'recentPlayed': '最近播放',
     'recentAdded': '最近添加',
-    'mostPlayed': '最常播放',
+    'mostPlayed': '最多播放',
     'leastPlayed': '最少播放',
   };
 
@@ -164,7 +164,7 @@ class HomeRepository {
   /// 5. 时间窗口仍不足时，依次从以下规则补齐（全程去重）：
   ///    - 最近添加
   ///    - 最近播放
-  ///    - 最常播放
+  ///    - 最多播放
   /// 6. 跨午夜时小时按 24 取模（例如 1 点第 3 次窗口含 23、0、1、2、3 点）。
   Future<List<SongModel>> getSmartRecommend(int count) async {
     if (count <= 0) {
@@ -198,7 +198,7 @@ class HomeRepository {
     }
 
     // ------------------------------------------------------------
-    // 2. 时间窗口不足时，依次用「最近添加 → 最近播放 → 最常播放」补齐
+    // 2. 时间窗口不足时，依次用「最近添加 → 最近播放 → 最多播放」补齐
     // ------------------------------------------------------------
 
     final existingIds = songs.map((song) => song.id).toSet();
@@ -335,7 +335,7 @@ class HomeRepository {
     return rows.map((row) => SongModel.fromMap(row)).toList();
   }
 
-  /// 最常播放：按 play_hourly_stats 汇总总播放次数。
+  /// 最多播放：按 play_hourly_stats 汇总总播放次数。
   ///
   /// 每首歌曲在统计结果中只有一条，因此天然去重。
   Future<List<SongModel>> getMostPlayed(int count) async {
