@@ -95,18 +95,6 @@ class LyricStyleConfig {
   /// 推荐值: false
   final bool karaokeTranslationEnabled;
 
-  /// 💡 内部旋转状态下的额外安全区偏移 - 水平方向 (px)，作用于内容的左/右两边；
-  /// 用于在系统 inset 之外手动微调内容左右两侧与状态栏/挖孔/屏幕边缘的距离，
-  /// 仅在手动旋转（90°/180°/270°）时生效，竖屏(0°)不追加
-  /// 推荐值: 8.0，取值范围: [0.0 ~ 24.0]
-  final double rotatedExtraPaddingHorizontal;
-
-  /// 💡 内部旋转状态下的额外安全区偏移 - 垂直方向 (px)，作用于内容的上/下两边；
-  /// 用途同上，针对上下边缘的微调（如状态栏转到了内容上/下方时），
-  /// 仅在手动旋转（90°/180°/270°）时生效，竖屏(0°)不追加
-  /// 推荐值: 8.0，取值范围: [0.0 ~ 24.0]
-  final double rotatedExtraPaddingVertical;
-
   /// 💡 是否隐藏歌曲信息（封面图片 + 标题/歌手文字，即歌词页顶部 Header 的左半部分）；
   /// 开启后 Header 只保留右侧操作按钮（旋转/锁定），
   /// 适合横屏沉浸式场景或歌词优先的极简显示
@@ -125,12 +113,13 @@ class LyricStyleConfig {
   /// true（默认）：
   ///   进入页面即固定竖屏，横竖切换完全由旋转按钮内部控制，
   ///   无论系统方向锁开没开，行为都一致（唯一在所有系统状态下表现一致的选项）。
+  ///   此模式下横屏时状态栏的显隐由旋转按钮控制（转 90°/270° 自动隐藏状态栏），
+  ///   内容安全区微调用下方 rotatedExtraPadding* 三个字段。
   ///
   /// false：
-  ///   完全不干预系统方向——系统没锁时跟手物理旋转（横竖配置随系统自动切换），
-  ///   旋转按钮仅作为"系统给不了的 180° 翻转"补充存在；
-  ///   ⚠️ 系统方向锁开启时使用按钮旋转，会出现手势拖拽方向
-  ///      与视觉方向不一致的问题（界面坐标系没转）。
+  ///   不固定方向——旋转按钮隐藏（交由系统物理旋转）；系统没锁时跟手旋转，
+  ///   横屏时自动隐藏状态栏，Header 的位置微调用下方 headerXxxWhenStatusBarHidden
+  ///   三个字段。
   ///
   /// ⚠️ 开启本开关（true）后带来的问题，务必知悉：
   ///   1. SystemChrome 是【全局】设置：歌词页打开期间，被固定的
@@ -139,11 +128,56 @@ class LyricStyleConfig {
   ///   2. 若宿主 App 的其他页面有自己设置的方向偏好（比如某个页面
   ///      只允许横屏），会被本开关覆盖，需要在退出歌词页后重新设置；
   ///   3. 该值【只在基础配置（LyricStyleConfig）中读取】：
-  ///      LandscapeLyricStyleConfig 里不写此字段，即使横屏配置
-  ///      继承了其他值也不会生效，横竖屏共用同一个方向锁定行为。
+  ///      LandscapeLyricStyleConfig 里不写此字段，横竖屏共用同一行为。
   ///
   /// 推荐值: true（固定竖屏，行为可预期）
   final bool lockToPortrait;
+
+  // ─────────────────────────────────────────────────────────────
+  // 安全区/边距微调（两套，按 lockToPortrait 二选一生效）
+  // ─────────────────────────────────────────────────────────────
+
+  /// 【lockToPortrait=false 专用】状态栏隐藏时 Header 的顶部内边距 (px)，
+  /// 仅"未固定方向 + 横屏（状态栏已被自动隐藏）"时生效，其他状态 Header
+  /// 顶部固定为 12.0（沿用原有布局）。
+  /// 背景：横屏时状态栏被隐藏，原本"状态栏高度 + 12"撑出的顶部空间消失，
+  /// 若仍保留 12 的顶距，锁图标/歌曲信息会显得离顶过远、上部大片空白；
+  /// 用此值把 Header 上移到贴近屏幕顶缘的位置
+  /// 推荐值: 4.0 ~ 8.0（过小会贴近挖孔/圆角），横屏默认见 LandscapeLyricStyleConfig
+  final double headerTopPaddingWhenStatusBarHidden;
+
+  /// 【lockToPortrait=false 专用】状态栏隐藏时 Header 的底部内边距 (px)，
+  /// 与上面字段同一生效条件。用于在 Header 与歌词列表之间额外撑开/收紧距离；
+  /// 原布局 Header 无底部内边距，默认给 0.0 不改变现有间距，
+  /// 觉得横屏下 Header 与歌词贴得太近时可调大
+  /// 推荐值: 0.0 ~ 12.0
+  final double headerBottomPaddingWhenStatusBarHidden;
+
+  /// 【lockToPortrait=false 专用】状态栏隐藏时 Header 的左右内边距 (px)，
+  /// 与上面字段同一生效条件；其他状态沿用原有 20.0。
+  /// 原布局左右边距就是 20.0，默认给 20.0 不改变现有间距，
+  /// 横屏行宽富余时可配合加大，让 Header 内容更聚拢居中
+  /// 推荐值: 16.0 ~ 32.0
+  final double headerHorizontalPaddingWhenStatusBarHidden;
+
+  /// 【lockToPortrait=true 专用】内部旋转状态下的额外安全区偏移 - 上 (px)，
+  /// 作用于内容的上边缘；用于在系统 inset 之外手动微调内容与状态栏/
+  /// 挖孔/屏幕边缘的距离（如旋转后状态栏转到了内容上方时），
+  /// 仅在手动旋转（90°/180°/270°）时生效，0° 竖屏不追加
+  /// 推荐值: 8.0，取值范围: [0.0 ~ 24.0]
+  final double rotatedExtraPaddingTop;
+
+  /// 【lockToPortrait=true 专用】内部旋转状态下的额外安全区偏移 - 下 (px)，
+  /// 作用于内容的下边缘（如导航手势区转到了内容下方时），
+  /// 生效条件同上
+  /// 推荐值: 8.0，取值范围: [0.0 ~ 24.0]
+  final double rotatedExtraPaddingBottom;
+
+  /// 【lockToPortrait=true 专用】内部旋转状态下的额外安全区偏移 - 水平 (px)，
+  /// 同时作用于内容的左/右两边（横屏时状态栏/挖孔正落在内容左/右边缘，
+  /// 这是最主要需要微调的方向），生效条件同上
+  /// 推荐值: 8.0，取值范围: [0.0 ~ 24.0]
+  final double rotatedExtraPaddingHorizontal;
 
   const LyricStyleConfig({
     this.activePrimaryFontSize = 26.0,
@@ -167,81 +201,221 @@ class LyricStyleConfig {
     this.karaokeHighlightColor = const Color(0xFFFFD54F),
     this.karaokeHighlightFontWeight = FontWeight.bold,
     this.karaokeTranslationEnabled = false,
-    this.rotatedExtraPaddingHorizontal =
-        8.0, // 💡 竖屏默认，横屏默认见 LandscapeLyricStyleConfig
-    this.rotatedExtraPaddingVertical =
-        8.0, // 💡 竖屏默认，横屏默认见 LandscapeLyricStyleConfig
     this.hideSongInfo = false, // 💡 默认显示歌曲信息
     this.disableMeshAnimation = false, // 💡 默认开启动态网格效果
     this.lockToPortrait = false, // 💡 默认固定竖屏，旋转按钮为唯一方向控制
+    this.headerTopPaddingWhenStatusBarHidden =
+        6.0, // 💡 兜底默认值，横屏默认见 LandscapeLyricStyleConfig
+    this.headerBottomPaddingWhenStatusBarHidden = 0.0, // 💡 默认不改变 Header 底部间距
+    this.headerHorizontalPaddingWhenStatusBarHidden = 20.0, // 💡 与原布局左右边距一致
+    this.rotatedExtraPaddingTop =
+        8.0, // 💡 竖屏默认，横屏默认见 LandscapeLyricStyleConfig
+    this.rotatedExtraPaddingBottom =
+        8.0, // 💡 竖屏默认，横屏默认见 LandscapeLyricStyleConfig
+    this.rotatedExtraPaddingHorizontal =
+        8.0, // 💡 竖屏默认，横屏默认见 LandscapeLyricStyleConfig
   });
 }
 
 /// 💡 横屏专属默认配置（独立默认值，不复用竖屏默认）。
 ///
-/// 适用场景：手机系统级横屏、以及 App 内部旋转 90°/270° 后的横屏状态。
+/// 适用场景：
+/// - 手机系统级横屏（lockToPortrait=false 时系统跟手旋转进入横屏）；
+/// - App 内部旋转 90° / 270° 后的横屏状态（lockToPortrait=true 时旋转按钮进入横屏）。
 ///
-/// 与竖屏默认值的差异 rationale：
-/// - 横屏可用"高度"远小于竖屏（长行变扁），观看距离通常也更远，
-///   因此主/副/未选中字号整体上调（26→30 / 16→18 / 15→16 / 12→13）；
-/// - 横屏行宽富余，左右边距加大（28→48），避免歌词一行铺得过宽、视觉疲劳；
-/// - 横屏纵向空间紧张，歌词块间距收紧（24→20），同屏显示更多行；
-/// - 可视高度小，当前行焦点位置上移（0.40→0.45），歌词整体偏上，留底给操作区；
-/// - 横屏状态栏/挖孔位于屏幕短边（内容的左/右边缘），水平方向额外偏移加大
-///   （8→16），垂直方向保持 8.0；
-/// - 歌曲信息默认与竖屏一致（显示）：横屏空间充足，默认仍展示封面与标题；
-///   若追求横屏沉浸感可继承改为 true；
-/// - 网格动效默认与竖屏一致（开启）：横屏屏幕大、动效更出效果，
-///   若横屏长时间停留担心耗电发热，可继承改为 true 关闭；
-/// - 其余开关类默认值与竖屏保持一致（卡拉OK开、译文逐字关、元数据过滤开等）。
+/// 设计理念（与竖屏默认配置 [LyricStyleConfig] 逐项独立取值）：
+/// 横屏的物理特征与竖屏完全不同——可用"高度"远小于竖屏（歌词行变扁、
+/// 同屏行数少），行宽富余（一行能放更多字），观看距离通常更远
+/// （手机横放会拿远一些），状态栏/挖孔位于屏幕短边（内容需要让出更多边距）。
+/// 因此字号整体上调、左右边距加大、块间距收紧、焦点位置上移、
+/// 水平方向旋转额外偏移加倍；其余开关类默认值与竖屏保持一致。
 ///
-/// 用法：landscapeStyleConfig: const LandscapeLyricStyleConfig()，
-/// 也可继承后覆盖任意字段来自定义横屏样式。
+/// 注意：lockToPortrait 是页面级行为开关，【不在本类中声明】，
+/// 永远只读基础配置（LyricStyleConfig）中的值，横竖屏共用同一行为。
+///
+/// 用法：
+///   LyricsPage(
+///     styleConfig: const LyricStyleConfig(),                    // 竖屏配置
+///     landscapeStyleConfig: const LandscapeLyricStyleConfig(),  // 横屏配置（本类）
+///   )
+///
+/// 也可继承后只覆盖部分字段来自定义横屏样式：
+///   class MyLandscapeConfig extends LandscapeLyricStyleConfig {
+///     const MyLandscapeConfig({super.activePrimaryFontSize = 34.0});
+///   }
 class LandscapeLyricStyleConfig extends LyricStyleConfig {
   const LandscapeLyricStyleConfig({
-    // 主歌词（第一行）字号：横屏观看距离更远，默认比竖屏(26.0)更大
+    // ═══════════════════════════════════════════════════════════
+    // 字号类：横屏观看距离更远、行宽富余，整体比竖屏默认更大
+    // ═══════════════════════════════════════════════════════════
+
+    /// 选中的主歌词（第一行）字号
+    /// 横屏默认: 30.0（竖屏默认 26.0，+4.0）
+    /// 取值范围: [16.0 ~ 32.0]
+    /// 理由: 横屏持机距离通常更远，主歌词需要更大字号保持可读性
     super.activePrimaryFontSize = 30.0,
-    // 副歌词（第二行）字号：跟随主歌词同比例上调
+
+    /// 选中的副歌词（第二行，翻译或原文）字号
+    /// 横屏默认: 18.0（竖屏默认 16.0，+2.0）
+    /// 取值范围: [12.0 ~ 24.0]
+    /// 理由: 跟随主歌词同比例上调，保持主副字号的视觉层次比例
     super.activeSecondaryFontSize = 18.0,
-    // 未选中主歌词最小字号：同比例上调，保证远处可读
+
+    /// 未选中歌词的最小主字号（距离当前行越远字号缩到越小，此为下限）
+    /// 横屏默认: 16.0（竖屏默认 15.0，+1.0）
+    /// 取值范围: [10.0 ~ 18.0]
+    /// 理由: 横屏行高方向空间紧张，缩小幅度不宜过大，下限相应抬高
     super.inactiveMinPrimaryFontSize = 16.0,
-    // 未选中副歌词最小字号：同比例上调
+
+    /// 未选中歌词的最小副字号
+    /// 横屏默认: 13.0（竖屏默认 12.0，+1.0）
+    /// 取值范围: [8.0 ~ 14.0]
+    /// 理由: 跟随未选中主字号同比例上调
     super.inactiveMinSecondaryFontSize = 13.0,
-    // 主副歌词垂直间距：与竖屏一致
+
+    // ═══════════════════════════════════════════════════════════
+    // 间距类：横屏高度紧张、行宽富余，纵向收紧、横向放宽
+    // ═══════════════════════════════════════════════════════════
+
+    /// 主副歌词之间的垂直间距 (px)
+    /// 横屏默认: 8.0（与竖屏一致）
+    /// 取值范围: [2.0 ~ 16.0]
+    /// 理由: 主副歌词属于同一语义组，间距与方向无关，保持竖屏手感
     super.lineSpacing = 8.0,
-    // 歌词块间距：横屏高度紧张，较竖屏(24.0)收紧
+
+    /// 每组歌词块（单句）之间的上下垂直 Padding 间距 (px)
+    /// 横屏默认: 20.0（竖屏默认 24.0，-4.0）
+    /// 取值范围: [12.0 ~ 40.0]
+    /// 理由: 横屏可视高度小，收紧块间距让同屏能显示更多歌词行
     super.blockPadding = 20.0,
-    // 左右边距：横屏行宽富余，较竖屏(28.0)加大
+
+    /// 歌词左右两侧的边距 Padding (px)
+    /// 横屏默认: 48.0（竖屏默认 28.0，+20.0）
+    /// 取值范围: [16.0 ~ 48.0]
+    /// 理由: 横屏行宽富余，若边距过小歌词一行铺得太宽，阅读时视线追踪
+    ///       距离过长易疲劳；加大边距把行长控制在舒适范围
     super.horizontalPadding = 48.0,
-    // 以下透明度/动画/过滤/卡拉OK默认值与竖屏保持一致
+
+    // ═══════════════════════════════════════════════════════════
+    // 透明度类：与竖屏默认完全一致（阅读亮度感受与方向无关）
+    // ═══════════════════════════════════════════════════════════
+
+    /// 选中行歌词的透明度 (0.0 ~ 1.0)
+    /// 横屏默认: 1.0（与竖屏一致）
     super.activeOpacity = 1.0,
+
+    /// 选中行副歌词的透明度 (0.0 ~ 1.0)
+    /// 横屏默认: 0.6（与竖屏一致）
     super.activeSecondaryOpacity = 0.6,
+
+    /// 非选中歌词基础透明度 (0.0 ~ 1.0)
+    /// 横屏默认: 0.15（与竖屏一致）
     super.inactiveBaseOpacity = 0.15,
+
+    /// 未选中歌词随距离衰减的系数 (每远离一行减少的透明度)
+    /// 横屏默认: 0.03（与竖屏一致）
+    /// 取值范围: [0.03 ~ 0.20]
     super.opacityDecayFactor = 0.03,
+
+    // ═══════════════════════════════════════════════════════════
+    // 动画与焦点类：动画时长与方向无关，焦点位置上移
+    // ═══════════════════════════════════════════════════════════
+
+    /// 滚动动画持续时长 (毫秒)
+    /// 横屏默认: 380（与竖屏一致）
+    /// 取值范围: [200 ~ 800]
     super.animationDurationMs = 380,
-    // 当前行焦点高度比例：横屏可视高度小，较竖屏(0.40)上移
+
+    /// 选中歌词处于屏幕高度的比例 (0.0 ~ 1.0，0.5 为正中央)
+    /// 横屏默认: 0.45（竖屏默认 0.40，+0.05）
+    /// 理由: 横屏可视高度小，且底部通常有操作按钮区域，
+    ///       当前行焦点上移可让更多下文歌词可见、避免贴底
     super.viewportFocusRatio = 0.45,
+
+    // ═══════════════════════════════════════════════════════════
+    // 解析过滤类：与竖屏默认完全一致
+    // ═══════════════════════════════════════════════════════════
+
+    /// 是否自动过滤开头的制作人员/元数据信息
+    /// 横屏默认: true（与竖屏一致）
     super.filterHeaderMetadata = true,
+
+    /// 自定义过滤关键字列表，以 "|" 分隔
+    /// 横屏默认: 与竖屏一致（作词|作曲|... 完整关键字串）
+    /// 注意: 修改后需要重新加载歌词才会生效
     super.customMetadataKeywords =
         '作词|作曲|填词|谱曲|编曲|词曲|制作人|监制|录音|混音|母带|吉他|贝斯|鼓|钢琴|和声|弦乐|企划|文案|出品|发行|提供|人声|编辑|民乐|戏剧|念白|演唱|OP|SP|Lyricist|Composer|Arranger|Producer|Mixing|Mastering|Guitar|Bass|Drums',
+
+    /// 歌词对齐方式
+    /// 横屏默认: TextAlign.center（与竖屏一致，横屏仍推荐居中）
     super.lyricAlignment = TextAlign.center,
-    super.karaokeEnabled = true,
+
+    // ═══════════════════════════════════════════════════════════
+    // 卡拉OK逐字类：与竖屏默认完全一致
+    // ═══════════════════════════════════════════════════════════
+
+    /// 是否启用卡拉OK逐字歌词高亮（需要歌词原文行带逐字时间轴）
+    /// 横屏默认: false
+    super.karaokeEnabled = false,
+
+    /// 卡拉OK逐字歌词"已唱部分"的高亮颜色
+    /// 横屏默认: Color(0xFFFFD54F) 暖黄色（与竖屏一致）
     super.karaokeHighlightColor = const Color(0xFFFFD54F),
+
+    /// 卡拉OK逐字歌词"已唱部分"的字重
+    /// 横屏默认: FontWeight.bold（与竖屏一致）
     super.karaokeHighlightFontWeight = FontWeight.bold,
+
+    /// 译文行是否也启用逐字高亮（译文行同样需要带逐字时间轴）
+    /// 横屏默认: false（与竖屏一致）
     super.karaokeTranslationEnabled = false,
-    // 💡 内部旋转额外安全区偏移（水平）：横屏状态栏/挖孔在内容的左/右边缘，
-    //    且横屏字号更大，较竖屏默认(8.0)加倍
+
+    // ═══════════════════════════════════════════════════════════
+    // 边距微调类：两套三字段，按 lockToPortrait 模式二选一生效
+    // ═══════════════════════════════════════════════════════════
+
+    /// 【lockToPortrait=false 专用】状态栏隐藏时 Header 的顶部内边距 (px)
+    /// 横屏默认: 4.0（基础默认 6.0，-2.0）
+    /// 取值范围: [0.0 ~ 12.0]
+    /// 理由: lockToPortrait=false 系统级横屏时状态栏自动隐藏，
+    ///       较基础默认进一步收紧，把锁图标/歌曲信息上移到贴近屏幕顶缘，
+    ///       消除状态栏隐藏后顶部大片空白；过小会贴近挖孔/圆角
+    super.headerTopPaddingWhenStatusBarHidden = 4.0,
+
+    /// 【lockToPortrait=false 专用】状态栏隐藏时 Header 的底部内边距 (px)
+    /// 横屏默认: 0.0（与基础默认一致）
+    /// 取值范围: [0.0 ~ 12.0]
+    /// 理由: 横屏高度紧张，Header 与歌词贴近反而显紧凑，
+    ///       不额外撑开；觉得贴得太近时可调大
+    super.headerBottomPaddingWhenStatusBarHidden = 0.0,
+
+    /// 【lockToPortrait=false 专用】状态栏隐藏时 Header 的左右内边距 (px)
+    /// 横屏默认: 20.0（与原布局左右边距一致）
+    /// 取值范围: [16.0 ~ 32.0]
+    /// 理由: 保持与原布局一致不改变现有视觉效果；
+    ///       横屏行宽富余，如需 Header 内容更聚拢居中可加大
+    super.headerHorizontalPaddingWhenStatusBarHidden = 20.0,
+
+    /// 【lockToPortrait=true 专用】内部旋转状态下的额外安全区偏移 - 上 (px)
+    /// 横屏默认: 8.0（与竖屏一致）
+    /// 取值范围: [0.0 ~ 24.0]
+    /// 理由: 横屏上下边缘的系统 inset 压力与竖屏相当，保持竖屏默认即可；
+    ///       仅在手动旋转（90°/180°/270°）时生效，0° 不追加
+    super.rotatedExtraPaddingTop = 8.0,
+
+    /// 【lockToPortrait=true 专用】内部旋转状态下的额外安全区偏移 - 下 (px)
+    /// 横屏默认: 8.0（与竖屏一致）
+    /// 取值范围: [0.0 ~ 24.0]
+    /// 理由: 同上；如发现旋转后内容底部贴导航手势区再调大
+    super.rotatedExtraPaddingBottom = 8.0,
+
+    /// 【lockToPortrait=true 专用】内部旋转状态下的额外安全区偏移 - 水平 (px)
+    /// 横屏默认: 16.0（竖屏默认 8.0，×2）
+    /// 取值范围: [0.0 ~ 24.0]
+    /// 理由: 横屏时状态栏/挖孔位于屏幕短边，正好对应内容的左/右边缘，
+    ///       且横屏字号更大，内容左右两侧需要留出更多呼吸空间；
+    ///       这是三个方向中最需要微调的一个
     super.rotatedExtraPaddingHorizontal = 16.0,
-    // 💡 内部旋转额外安全区偏移（垂直）：上下边缘压力与竖屏相当，保持 8.0
-    super.rotatedExtraPaddingVertical = 8.0,
-    // 💡 是否隐藏歌曲信息：横屏默认 false（与竖屏一致，仍显示封面/标题/歌手）；
-    //    横屏行宽富余，Header 占用很小，无隐藏必要；
-    //    若做横屏沉浸模式可继承改为 true
-    super.hideSongInfo = true,
-    // 💡 是否关闭网格动效：横屏默认 false（与竖屏一致，开启动效）；
-    //    横屏画面大、动效更出效果；若长时间横屏停留担心耗电发热，
-    //    可继承改为 true 关闭动画（背景仍为静态渐变）
-    super.disableMeshAnimation = true,
   });
 }
 
@@ -353,6 +527,9 @@ class _LyricsPageState extends State<LyricsPage>
   // 💡 进入页面时是否执行了"固定竖屏"（来自基础配置的 lockToPortrait）；
   // dispose 时按此标记决定是否恢复全部方向，避免未固定却调用恢复、误改宿主 App 设置
   bool _lockedOrientation = false;
+  // 💡 lockToPortrait=false 时：记录"是否已按横屏隐藏状态栏"，
+  // 防止 build 每帧重复调用 SystemChrome（状态翻转时才调用一次）
+  bool _landscapeStatusBarHidden = false;
 
   @override
   void initState() {
@@ -389,6 +566,32 @@ class _LyricsPageState extends State<LyricsPage>
   @override
   void didUpdateWidget(covariant LyricsPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+
+    // 💡 lockToPortrait 运行时切换（如设置页改了配置）：
+    // true -> false 立即恢复全部方向交还系统，否则之前 initState 施加的
+    // 固定会一直残留，"设置成 false 无效"；false -> true 立即补固定
+    if (widget.styleConfig.lockToPortrait !=
+        oldWidget.styleConfig.lockToPortrait) {
+      _lockedOrientation = widget.styleConfig.lockToPortrait;
+      if (_lockedOrientation) {
+        // 补固定前先把手动旋转归零，避免带着残留角度进入固定模式
+        if (_manualQuarterTurns != 0) {
+          setState(() {
+            _manualQuarterTurns = 0;
+          });
+        }
+        SystemChrome.setPreferredOrientations(const [
+          DeviceOrientation.portraitUp,
+        ]);
+      } else {
+        SystemChrome.setPreferredOrientations(const [
+          DeviceOrientation.portraitUp,
+          DeviceOrientation.portraitDown,
+          DeviceOrientation.landscapeLeft,
+          DeviceOrientation.landscapeRight,
+        ]);
+      }
+    }
 
     // 💡 网格动效开关变化（横竖屏配置切换也算）：即时启停动画控制器
     final bool newMeshDisabled = _effectiveStyleConfig.disableMeshAnimation;
@@ -477,7 +680,7 @@ class _LyricsPageState extends State<LyricsPage>
   //   180°：      界面顶 -> 内容底、界面右 -> 内容左、界面底 -> 内容上、界面左 -> 内容右
   //   顺时针 270°：界面顶 -> 内容右、界面右 -> 内容底、界面底 -> 内容左、界面左 -> 内容上
   // 每次 build 都会随旋转角度重新计算；系统安全区变化（如来电状态栏）也会触发重建自动重算。
-  // 内部旋转状态下会额外追加当前生效配置中的水平/垂直偏移
+  // 内部旋转状态下会额外追加当前生效配置中的上/下/水平三个偏移
   EdgeInsets _computeContentPadding(int turns) {
     final EdgeInsets systemPadding = MediaQuery.of(context).padding;
     final int t = turns % 4;
@@ -518,14 +721,16 @@ class _LyricsPageState extends State<LyricsPage>
     }
 
     // 💡 内部旋转状态下追加配置的额外安全区偏移（横屏用横屏配置的默认值）：
-    // 水平方向作用于内容左/右，垂直方向作用于内容上/下
+    // 上/下/水平三个方向分别控制
     if (t != 0) {
       final LyricStyleConfig config = _effectiveStyleConfig;
       result =
           result +
-          EdgeInsets.symmetric(
-            horizontal: config.rotatedExtraPaddingHorizontal,
-            vertical: config.rotatedExtraPaddingVertical,
+          EdgeInsets.only(
+            left: config.rotatedExtraPaddingHorizontal,
+            right: config.rotatedExtraPaddingHorizontal,
+            top: config.rotatedExtraPaddingTop,
+            bottom: config.rotatedExtraPaddingBottom,
           );
     }
 
@@ -869,6 +1074,25 @@ class _LyricsPageState extends State<LyricsPage>
       _manualQuarterTurns,
     );
 
+    // 💡 lockToPortrait=false 专属：系统级旋转进入横屏时自动隐藏状态栏，
+    // 回竖屏时恢复 edgeToEdge。带状态守卫，只在横/竖状态翻转时调用一次 SystemChrome；
+    // 与 lockToPortrait=true 的按钮旋转逻辑（_applySystemUiMode）完全独立、互不影响
+    if (!widget.styleConfig.lockToPortrait) {
+      final bool isLandscape =
+          MediaQuery.of(context).orientation == Orientation.landscape;
+      if (isLandscape != _landscapeStatusBarHidden) {
+        _landscapeStatusBarHidden = isLandscape;
+        if (isLandscape) {
+          SystemChrome.setEnabledSystemUIMode(
+            SystemUiMode.manual,
+            overlays: const [SystemUiOverlay.bottom],
+          );
+        } else {
+          SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+        }
+      }
+    }
+
     Widget body = Scaffold(
       backgroundColor: Colors.black,
       body: Stack(
@@ -996,11 +1220,32 @@ class _LyricsPageState extends State<LyricsPage>
   }
 
   Widget _buildHeader(LyricSongInfo? song) {
-    // 💡 按当前生效方向读取配置：横屏/竖屏可独立控制是否隐藏歌曲信息
+    // 💡 按当前生效方向读取配置：横屏/竖屏可独立控制是否隐藏歌曲信息、Header 边距等
     final LyricStyleConfig config = _effectiveStyleConfig;
 
+    // 💡 lockToPortrait=false 且横屏：状态栏已被 build 中的逻辑自动隐藏，
+    // Header 改用配置的三个边距值（默认整体收紧），消除状态栏隐藏后的顶部空白；
+    // 其他情况沿用原有布局：顶 12.0 / 底 0.0 / 左右 20.0
+    final bool statusBarHidden =
+        !widget.styleConfig.lockToPortrait &&
+        MediaQuery.of(context).orientation == Orientation.landscape;
+    final double headerTop = statusBarHidden
+        ? config.headerTopPaddingWhenStatusBarHidden
+        : 12.0;
+    final double headerBottom = statusBarHidden
+        ? config.headerBottomPaddingWhenStatusBarHidden
+        : 0.0;
+    final double headerHorizontal = statusBarHidden
+        ? config.headerHorizontalPaddingWhenStatusBarHidden
+        : 20.0;
+
     return Padding(
-      padding: const EdgeInsets.only(left: 20, right: 20, top: 12),
+      padding: EdgeInsets.only(
+        left: headerHorizontal,
+        right: headerHorizontal,
+        top: headerTop,
+        bottom: headerBottom,
+      ),
       child: Row(
         children: [
           // 💡 歌曲信息（封面 + 标题/歌手）：受 hideSongInfo 控制
@@ -1044,15 +1289,15 @@ class _LyricsPageState extends State<LyricsPage>
           ] else ...[
             // 💡 隐藏歌曲信息时用等宽 Expanded 占位：
             // 与显示时的封面(44) + 间距(12) + 文字区(Expanded) 占据完全相同的宽度，
-            // 保证右侧旋转/锁定按钮位置不随隐藏而移动
+            // 保证右侧按钮位置不随隐藏而移动
             const SizedBox(width: 44 + 12),
             const Expanded(child: SizedBox.shrink()),
           ],
 
-          // 💡 手动旋转按钮：页面未锁定时始终显示；
-          // 单击每次顺时针旋转 90°（0→90→180→270→0 循环）；
-          // 长按复位回到 0°（竖屏）
-          if (!_isLocked)
+          // 💡 手动旋转按钮：仅 lockToPortrait=true（固定竖屏）且页面未锁定时显示；
+          // lockToPortrait=false 时隐藏（方向交由系统物理旋转控制）；
+          // 单击每次顺时针旋转 90°（0→90→180→270→0 循环）；长按复位回到 0°（竖屏）
+          if (widget.styleConfig.lockToPortrait && !_isLocked)
             GestureDetector(
               onLongPress: () {
                 if (_manualQuarterTurns == 0) return;
