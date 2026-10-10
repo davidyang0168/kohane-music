@@ -1,26 +1,22 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:mesh_gradient/mesh_gradient.dart';
 import 'package:palette_generator/palette_generator.dart';
-import 'package:taglib_dart/taglib_dart.dart';
 
 /// 通用歌词歌曲信息接口模型
 class LyricSongInfo {
   final String id;
   final String title;
   final String artist;
-  final String? filePath;
   final String? rawLyrics;
 
   const LyricSongInfo({
     required this.id,
     required this.title,
     required this.artist,
-    this.filePath,
     this.rawLyrics,
   });
 }
@@ -121,29 +117,6 @@ class LyricStyleConfig {
     this.karaokeHighlightFontWeight = FontWeight.bold,
     this.karaokeTranslationEnabled = false,
   });
-}
-
-enum AudioFormatType { mp3, flac, unknown }
-
-AudioFormatType detectAudioFormat(Uint8List bytes) {
-  if (bytes.length < 4) return AudioFormatType.unknown;
-
-  if (bytes[0] == 0x66 &&
-      bytes[1] == 0x4C &&
-      bytes[2] == 0x61 &&
-      bytes[3] == 0x43) {
-    return AudioFormatType.flac;
-  }
-
-  if (bytes[0] == 0x49 && bytes[1] == 0x44 && bytes[2] == 0x33) {
-    return AudioFormatType.mp3;
-  }
-
-  if (bytes[0] == 0xFF && (bytes[1] & 0xE0) == 0xE0) {
-    return AudioFormatType.mp3;
-  }
-
-  return AudioFormatType.unknown;
 }
 
 enum LyricDisplayOrder {
@@ -329,47 +302,13 @@ class _LyricsPageState extends State<LyricsPage>
     }
 
     try {
+      // 💡 歌词完全依赖外部传入的 rawLyrics（由上层经 AudioMetadataReader 读取），
+      // 本页面不再直接读取音频文件
       final String? directLyrics = currentSong.rawLyrics;
 
       if (directLyrics != null && directLyrics.trim().isNotEmpty) {
         if (_currentLoadingSongId == songId) {
           _parseLrc(directLyrics);
-        }
-      } else {
-        final String filePath = currentSong.filePath ?? '';
-
-        if (filePath.isNotEmpty) {
-          final file = File(filePath);
-          if (file.existsSync()) {
-            final Uint8List bytes = file.readAsBytesSync();
-            final AudioFormatType formatType = detectAudioFormat(bytes);
-
-            AudioFile? audioFile;
-
-            switch (formatType) {
-              case AudioFormatType.flac:
-                audioFile = AudioFile(bytes, Format.flac);
-                break;
-              case AudioFormatType.mp3:
-                audioFile = AudioFile(bytes, Format.mp3);
-                break;
-              case AudioFormatType.unknown:
-                if (filePath.toLowerCase().endsWith('.flac')) {
-                  audioFile = AudioFile(bytes, Format.flac);
-                } else if (filePath.toLowerCase().endsWith('.mp3')) {
-                  audioFile = AudioFile(bytes, Format.mp3);
-                }
-                break;
-            }
-
-            if (audioFile != null && _currentLoadingSongId == songId) {
-              final String? rawLyrics = audioFile.getLyric();
-
-              if (rawLyrics != null && rawLyrics.trim().isNotEmpty) {
-                _parseLrc(rawLyrics);
-              }
-            }
-          }
         }
       }
     } catch (e) {

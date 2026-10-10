@@ -191,7 +191,6 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
                       title: currentSong.title ?? '未知标题',
                       artist: currentSong.artist ?? '未知艺术家',
                       rawLyrics: currentSong.lyrics,
-                      filePath: currentSong.path,
                     ),
 
               // -------------------------------------------------------
