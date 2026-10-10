@@ -87,7 +87,9 @@ class SettingPage extends ConsumerWidget {
                     icon: Icons.subtitles_outlined,
                     iconBgColor: const Color(0xFF6C5CE7),
                     title: '歌词设置',
-                    onTap: () {},
+                    onTap: () {
+                      context.push('/setting/lyrics');
+                    },
                   ),
                   _buildDivider(),
                   _buildListTile(

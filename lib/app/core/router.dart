@@ -11,6 +11,7 @@ import 'package:kohane/app/features/songs/presentation/widgets/song_list_screen.
 import '../features/bottom_navigation_bar/page.dart';
 import '../features/playlist/playlist_detail_page.dart';
 import '../features/playlist/playlist_screen.dart';
+import '../features/setting/lyrics/lyric_settings_page.dart';
 import '../features/setting/music_library_management/repair_index_page.dart';
 import '../features/setting/music_library_management/scan_directories_page.dart';
 import '../features/setting/page.dart';
@@ -164,6 +165,11 @@ List<StatefulShellBranch> _branchesRoutes = [
           GoRoute(
             path: 'repair_index',
             builder: (context, state) => const RepairIndexPage(),
+          ),
+          //歌词设置
+          GoRoute(
+            path: 'lyrics',
+            builder: (context, state) => const LyricSettingsPage(),
           ),
         ],
       ),

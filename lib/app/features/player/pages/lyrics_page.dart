@@ -253,7 +253,7 @@ class LandscapeLyricStyleConfig extends LyricStyleConfig {
     /// 横屏默认: 30.0（竖屏默认 26.0，+4.0）
     /// 取值范围: [16.0 ~ 32.0]
     /// 理由: 横屏持机距离通常更远，主歌词需要更大字号保持可读性
-    super.activePrimaryFontSize = 30.0,
+    super.activePrimaryFontSize = 130.0,
 
     /// 选中的副歌词（第二行，翻译或原文）字号
     /// 横屏默认: 18.0（竖屏默认 16.0，+2.0）
@@ -332,6 +332,11 @@ class LandscapeLyricStyleConfig extends LyricStyleConfig {
     ///       当前行焦点上移可让更多下文歌词可见、避免贴底
     super.viewportFocusRatio = 0.45,
 
+    /// 是否关闭 mesh_gradient 网格渐变背景的动态效果
+    /// 横屏默认: false（与竖屏一致，开启动效）；
+    /// 横屏画面大、动效更出效果；若长时间横屏停留担心耗电发热，
+    /// 可继承改为 true 关闭动画（背景仍为静态渐变）
+    super.disableMeshAnimation = false,
     // ═══════════════════════════════════════════════════════════
     // 解析过滤类：与竖屏默认完全一致
     // ═══════════════════════════════════════════════════════════
@@ -416,6 +421,12 @@ class LandscapeLyricStyleConfig extends LyricStyleConfig {
     ///       且横屏字号更大，内容左右两侧需要留出更多呼吸空间；
     ///       这是三个方向中最需要微调的一个
     super.rotatedExtraPaddingHorizontal = 16.0,
+
+    /// 是否隐藏歌曲信息（封面图片 + 标题/歌手文字，即 Header 左半部分）
+    /// 横屏默认: true（与竖屏一致，仍显示封面/标题/歌手）；
+    /// 横屏行宽富余，Header 占用很小，无隐藏必要；
+    /// 若做横屏沉浸模式可继承改为 true
+    super.hideSongInfo = true,
   });
 }
 
