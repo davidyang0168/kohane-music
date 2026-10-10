@@ -82,6 +82,22 @@ class LyricStyleConfig {
   final String customMetadataKeywords; // 自定义过滤关键字列表，以 "|" 分隔
   final TextAlign lyricAlignment; // 歌词对齐方式（默认居中）
 
+  /// 是否启用卡拉OK逐字歌词高亮（需要歌词原文行带逐字时间轴）
+  /// 推荐值: true
+  final bool karaokeEnabled;
+
+  /// 卡拉OK逐字歌词"已唱部分"的高亮颜色
+  /// 推荐值: Color(0xFFFFD54F) 暖黄色
+  final Color karaokeHighlightColor;
+
+  /// 卡拉OK逐字歌词"已唱部分"的字重
+  /// 推荐值: FontWeight.bold
+  final FontWeight karaokeHighlightFontWeight;
+
+  /// 译文行是否也启用逐字高亮（译文行同样需要带逐字时间轴）
+  /// 推荐值: false
+  final bool karaokeTranslationEnabled;
+
   const LyricStyleConfig({
     this.activePrimaryFontSize = 26.0,
     this.activeSecondaryFontSize = 16.0,
@@ -100,6 +116,10 @@ class LyricStyleConfig {
     this.customMetadataKeywords =
         '作词|作曲|填词|谱曲|编曲|词曲|制作人|监制|录音|混音|母带|吉他|贝斯|鼓|钢琴|和声|弦乐|企划|文案|出品|发行|提供|人声|编辑|民乐|戏剧|念白|演唱|OP|SP|Lyricist|Composer|Arranger|Producer|Mixing|Mastering|Guitar|Bass|Drums',
     this.lyricAlignment = TextAlign.center, // 默认居中
+    this.karaokeEnabled = true,
+    this.karaokeHighlightColor = const Color(0xFFFFD54F),
+    this.karaokeHighlightFontWeight = FontWeight.bold,
+    this.karaokeTranslationEnabled = false,
   });
 }
 
@@ -131,18 +151,42 @@ enum LyricDisplayOrder {
   translationFirst, // 译文在上，原文在下
 }
 
+/// 卡拉OK逐字歌词单元：单个字/词及其开始时间
+class LyricWord {
+  final Duration start; // 该字/词的开始时间
+  final String text; // 该字/词的文本
+
+  const LyricWord({required this.start, required this.text});
+}
+
 class LyricLine {
   final Duration time;
   final String text; // 原文
   final String? translation; // 译文
+  final List<LyricWord>? words; // 💡 原文逐字时间轴（卡拉OK逐字歌词）
+  final List<LyricWord>? translationWords; // 💡 译文逐字时间轴（卡拉OK逐字歌词）
 
-  LyricLine({required this.time, required this.text, this.translation});
+  LyricLine({
+    required this.time,
+    required this.text,
+    this.translation,
+    this.words,
+    this.translationWords,
+  });
 
-  LyricLine copyWith({Duration? time, String? text, String? translation}) {
+  LyricLine copyWith({
+    Duration? time,
+    String? text,
+    String? translation,
+    List<LyricWord>? words,
+    List<LyricWord>? translationWords,
+  }) {
     return LyricLine(
       time: time ?? this.time,
       text: text ?? this.text,
       translation: translation ?? this.translation,
+      words: words ?? this.words,
+      translationWords: translationWords ?? this.translationWords,
     );
   }
 }
@@ -411,6 +455,32 @@ class _LyricsPageState extends State<LyricsPage>
       caseSensitive: false,
     );
 
+    // 💡 解析卡拉OK逐字文本片段，返回逐字时间轴；
+    // 时间标签不足两个时视为普通文本，返回 null
+    List<LyricWord>? parseKaraokeWords(String content) {
+      final tagMatches = timeRegExp.allMatches(content).toList();
+      if (tagMatches.length < 2) return null;
+
+      final List<LyricWord> parsedWords = [];
+      for (int i = 0; i < tagMatches.length; i++) {
+        final int minutes = int.parse(tagMatches[i].group(1)!);
+        final int seconds = int.parse(tagMatches[i].group(2)!);
+        final String millisecondsStr = tagMatches[i].group(3)!;
+        final int milliseconds = int.parse(millisecondsStr.padRight(3, '0'));
+        final start = Duration(
+          minutes: minutes,
+          seconds: seconds,
+          milliseconds: milliseconds,
+        );
+        final wordText = (i + 1 < tagMatches.length)
+            ? content.substring(tagMatches[i].end, tagMatches[i + 1].start)
+            : content.substring(tagMatches[i].end);
+        if (wordText.isEmpty) continue;
+        parsedWords.add(LyricWord(start: start, text: wordText));
+      }
+      return parsedWords.length >= 2 ? parsedWords : null;
+    }
+
     for (var line in lines) {
       final trimmedLine = line.trim();
       if (trimmedLine.isEmpty) continue;
@@ -420,8 +490,51 @@ class _LyricsPageState extends State<LyricsPage>
         continue;
       }
 
-      final matches = timeRegExp.allMatches(line);
+      final matches = timeRegExp.allMatches(line).toList();
       if (matches.isNotEmpty) {
+        // 💡 判断是否为卡拉OK逐字行：首尾时间标签之间夹有非标签文本（如 [t1]祝[t2]你）；
+        // 普通重复整行标签（如 [t1][t2]同一句）标签之间为空，仍走原整行逻辑不变
+        bool isKaraokeLine = false;
+        if (matches.length >= 2) {
+          final String betweenText = line
+              .substring(matches.first.end, matches.last.start)
+              .replaceAll(timeRegExp, '');
+          isKaraokeLine = betweenText.trim().isNotEmpty;
+        }
+
+        if (isKaraokeLine) {
+          final words = parseKaraokeWords(line.substring(matches.first.start));
+          if (words != null) {
+            final time = words.first.start;
+            final mainText = words.map((w) => w.text).join();
+
+            if (_isHeaderMetadataLine(mainText, time)) {
+              continue;
+            }
+
+            if (lyricMap.containsKey(time)) {
+              final existing = lyricMap[time]!;
+              if (existing.words != null) {
+                // 💡 同一时间点已存在原文逐字行：本条视为译文逐字行
+                lyricMap[time] = existing.copyWith(
+                  translation: existing.translation ?? mainText,
+                  translationWords: existing.translationWords ?? words,
+                );
+              } else {
+                lyricMap[time] = existing.copyWith(translation: mainText);
+              }
+            } else {
+              lyricMap[time] = LyricLine(
+                time: time,
+                text: mainText,
+                words: words,
+              );
+            }
+            continue;
+          }
+        }
+
+        // —— 以下为原有整行解析逻辑，保持不变 ——
         final lastMatch = matches.last;
         final String rawText = line.substring(lastMatch.end).trim();
 
@@ -604,6 +717,7 @@ class _LyricsPageState extends State<LyricsPage>
                             isLocked: _isLocked,
                             displayOrder: widget.displayOrder,
                             styleConfig: widget.styleConfig,
+                            position: widget.position, // 💡 传入播放进度，用于卡拉OK逐字高亮
                             onLyricTap: (time) {
                               widget.onSeek?.call(time);
                             },
@@ -685,6 +799,7 @@ class CanvasLyricView extends StatefulWidget {
   final bool isLocked;
   final LyricDisplayOrder displayOrder;
   final LyricStyleConfig styleConfig;
+  final Duration position; // 💡 当前播放进度（卡拉OK逐字高亮用）
   final Function(Duration time)? onLyricTap;
 
   const CanvasLyricView({
@@ -692,6 +807,7 @@ class CanvasLyricView extends StatefulWidget {
     required this.lyricLines,
     required this.currentIndex,
     required this.styleConfig,
+    required this.position, // 💡 新增
     this.isLocked = false,
     this.displayOrder = LyricDisplayOrder.translationFirst,
     this.onLyricTap,
@@ -752,6 +868,11 @@ class _CanvasLyricViewState extends State<CanvasLyricView>
       if (!_isUserDragging) {
         _animateToCurrentIndex();
       }
+    }
+
+    // 💡 播放进度变化时刷新重绘（卡拉OK逐字高亮需要随进度逐帧更新）
+    if (oldWidget.position != widget.position) {
+      setState(() {});
     }
   }
 
@@ -942,6 +1063,7 @@ class _CanvasLyricViewState extends State<CanvasLyricView>
           lineHeights: _lineHeights,
           offsetY: _currentOffsetY,
           isUserDragging: _isUserDragging, // 💡 传给绘制层
+          currentPosition: widget.position, // 💡 传给绘制层，用于卡拉OK逐字高亮
         ),
       ),
     );
@@ -957,6 +1079,7 @@ class LyricPainter extends CustomPainter {
   final List<double> lineHeights;
   final double offsetY;
   final bool isUserDragging; // 💡 是否处于手势滑动状态
+  final Duration currentPosition; // 💡 当前播放进度（卡拉OK逐字高亮用）
 
   LyricPainter({
     required this.lyricLines,
@@ -967,6 +1090,7 @@ class LyricPainter extends CustomPainter {
     required this.lineHeights,
     required this.offsetY,
     required this.isUserDragging,
+    required this.currentPosition, // 💡 新增
   });
 
   @override
@@ -1081,6 +1205,11 @@ class LyricPainter extends CustomPainter {
       final line = lyricLines[i];
       double currentDrawY = lineY + (styleConfig.blockPadding / 2);
 
+      // 💡 下一行开始时间：用于计算逐行最后一个字的结束时间
+      final Duration? nextLineTime = (i + 1 < lyricLines.length)
+          ? lyricLines[i + 1].time
+          : null;
+
       final rawPrimary = isOriginalFirst ? line.text : line.translation;
       final rawSecondary = isOriginalFirst ? line.translation : line.text;
 
@@ -1092,10 +1221,26 @@ class LyricPainter extends CustomPainter {
           : null;
 
       if (topText != null && topText.isNotEmpty) {
-        final tpTop = TextPainter(
-          text: TextSpan(
-            text: topText,
-            style: TextStyle(
+        final List<LyricWord>? karaokeWords = styleConfig.karaokeEnabled
+            ? line.words
+            : null;
+
+        // 💡 只有"当前正在播放"的行（进度落在该行时间范围内）才显示逐字高亮；
+        // 已播放完的行走下方普通绘制分支，样式与非选中行规则完全一致
+        final bool isLinePlaying =
+            karaokeWords != null &&
+            karaokeWords.isNotEmpty &&
+            currentPosition >= line.time &&
+            currentPosition < _karaokeLineEnd(karaokeWords, nextLineTime);
+
+        if (isLinePlaying) {
+          final double paintedHeight = _paintKaraokeText(
+            canvas: canvas,
+            words: karaokeWords,
+            drawY: currentDrawY,
+            maxTextWidth: maxTextWidth,
+            canvasWidth: size.width,
+            baseStyle: TextStyle(
               fontSize: primaryFontSize,
               fontWeight: (isSelected || isUserDragging)
                   ? FontWeight.bold
@@ -1103,27 +1248,67 @@ class LyricPainter extends CustomPainter {
               color: primaryColor,
               height: 1.25,
             ),
-          ),
-          textAlign: styleConfig.lyricAlignment,
-          textDirection: TextDirection.ltr,
-        )..layout(maxWidth: maxTextWidth);
+            highlightStyle: TextStyle(
+              fontSize: primaryFontSize,
+              fontWeight: styleConfig.karaokeHighlightFontWeight,
+              color: styleConfig.karaokeHighlightColor,
+              height: 1.25,
+            ),
+            position: currentPosition,
+            nextLineTime: nextLineTime,
+          );
+          currentDrawY += paintedHeight + styleConfig.lineSpacing;
+        } else {
+          final tpTop = TextPainter(
+            text: TextSpan(
+              text: topText,
+              style: TextStyle(
+                fontSize: primaryFontSize,
+                fontWeight: (isSelected || isUserDragging)
+                    ? FontWeight.bold
+                    : FontWeight.w500,
+                color: primaryColor,
+                height: 1.25,
+              ),
+            ),
+            textAlign: styleConfig.lyricAlignment,
+            textDirection: TextDirection.ltr,
+          )..layout(maxWidth: maxTextWidth);
 
-        double drawXTop = styleConfig.horizontalPadding;
-        if (styleConfig.lyricAlignment == TextAlign.center) {
-          drawXTop = (size.width - tpTop.width) / 2;
-        } else if (styleConfig.lyricAlignment == TextAlign.right) {
-          drawXTop = size.width - styleConfig.horizontalPadding - tpTop.width;
+          double drawXTop = styleConfig.horizontalPadding;
+          if (styleConfig.lyricAlignment == TextAlign.center) {
+            drawXTop = (size.width - tpTop.width) / 2;
+          } else if (styleConfig.lyricAlignment == TextAlign.right) {
+            drawXTop = size.width - styleConfig.horizontalPadding - tpTop.width;
+          }
+
+          tpTop.paint(canvas, Offset(drawXTop, currentDrawY));
+          currentDrawY += tpTop.height + styleConfig.lineSpacing;
         }
-
-        tpTop.paint(canvas, Offset(drawXTop, currentDrawY));
-        currentDrawY += tpTop.height + styleConfig.lineSpacing;
       }
 
       if (bottomText != null && bottomText.isNotEmpty) {
-        final tpBottom = TextPainter(
-          text: TextSpan(
-            text: bottomText,
-            style: TextStyle(
+        final List<LyricWord>? karaokeTransWords =
+            (styleConfig.karaokeEnabled &&
+                styleConfig.karaokeTranslationEnabled)
+            ? line.translationWords
+            : null;
+
+        // 💡 译文行同样：仅当前正在播放时逐字高亮，已播完则按普通样式绘制
+        final bool isTransLinePlaying =
+            karaokeTransWords != null &&
+            karaokeTransWords.isNotEmpty &&
+            currentPosition >= line.time &&
+            currentPosition < _karaokeLineEnd(karaokeTransWords, nextLineTime);
+
+        if (isTransLinePlaying) {
+          _paintKaraokeText(
+            canvas: canvas,
+            words: karaokeTransWords,
+            drawY: currentDrawY,
+            maxTextWidth: maxTextWidth,
+            canvasWidth: size.width,
+            baseStyle: TextStyle(
               fontSize: secondaryFontSize,
               fontWeight: (isSelected || isUserDragging)
                   ? FontWeight.w600
@@ -1131,24 +1316,160 @@ class LyricPainter extends CustomPainter {
               color: secondaryColor,
               height: 1.2,
             ),
-          ),
-          textAlign: styleConfig.lyricAlignment,
-          textDirection: TextDirection.ltr,
-        )..layout(maxWidth: maxTextWidth);
+            highlightStyle: TextStyle(
+              fontSize: secondaryFontSize,
+              fontWeight: styleConfig.karaokeHighlightFontWeight,
+              color: styleConfig.karaokeHighlightColor,
+              height: 1.2,
+            ),
+            position: currentPosition,
+            nextLineTime: nextLineTime,
+          );
+        } else {
+          final tpBottom = TextPainter(
+            text: TextSpan(
+              text: bottomText,
+              style: TextStyle(
+                fontSize: secondaryFontSize,
+                fontWeight: (isSelected || isUserDragging)
+                    ? FontWeight.w600
+                    : FontWeight.w400,
+                color: secondaryColor,
+                height: 1.2,
+              ),
+            ),
+            textAlign: styleConfig.lyricAlignment,
+            textDirection: TextDirection.ltr,
+          )..layout(maxWidth: maxTextWidth);
 
-        double drawXBottom = styleConfig.horizontalPadding;
-        if (styleConfig.lyricAlignment == TextAlign.center) {
-          drawXBottom = (size.width - tpBottom.width) / 2;
-        } else if (styleConfig.lyricAlignment == TextAlign.right) {
-          drawXBottom =
-              size.width - styleConfig.horizontalPadding - tpBottom.width;
+          double drawXBottom = styleConfig.horizontalPadding;
+          if (styleConfig.lyricAlignment == TextAlign.center) {
+            drawXBottom = (size.width - tpBottom.width) / 2;
+          } else if (styleConfig.lyricAlignment == TextAlign.right) {
+            drawXBottom =
+                size.width - styleConfig.horizontalPadding - tpBottom.width;
+          }
+
+          tpBottom.paint(canvas, Offset(drawXBottom, currentDrawY));
         }
-
-        tpBottom.paint(canvas, Offset(drawXBottom, currentDrawY));
       }
     }
 
     canvas.restore();
+  }
+
+  // 💡 计算逐行最后一个字的结束时间（用于判定该行是否已播放完）
+  Duration _karaokeLineEnd(List<LyricWord> words, Duration? nextLineTime) {
+    final LyricWord lastWord = words.last;
+    if (nextLineTime != null && nextLineTime > lastWord.start) {
+      return nextLineTime;
+    }
+    return lastWord.start + _fallbackWordDuration(words, words.length - 1);
+  }
+
+  // 💡 绘制一行卡拉OK逐字歌词：先用基础样式整行绘制，
+  // 再按播放进度裁剪绘制"已唱部分"的高亮样式，返回该行文本高度
+  double _paintKaraokeText({
+    required Canvas canvas,
+    required List<LyricWord> words,
+    required double drawY,
+    required double maxTextWidth,
+    required double canvasWidth,
+    required TextStyle baseStyle,
+    required TextStyle highlightStyle,
+    required Duration position,
+    required Duration? nextLineTime,
+  }) {
+    final String fullText = words.map((w) => w.text).join();
+
+    // 每个字的结束时间：默认取下一个字的开始时间；
+    // 最后一个字取下一行开始时间，取不到时用前序字间隔均值兜底
+    final List<Duration> wordEnds = List.generate(words.length, (index) {
+      if (index + 1 < words.length) return words[index + 1].start;
+      if (nextLineTime != null && nextLineTime > words[index].start) {
+        return nextLineTime;
+      }
+      return words[index].start + _fallbackWordDuration(words, index);
+    });
+
+    TextPainter buildPainter(TextStyle style) {
+      return TextPainter(
+        text: TextSpan(text: fullText, style: style),
+        textAlign: styleConfig.lyricAlignment,
+        textDirection: TextDirection.ltr,
+      )..layout(maxWidth: maxTextWidth);
+    }
+
+    final baseTp = buildPainter(baseStyle);
+
+    double drawX = styleConfig.horizontalPadding;
+    if (styleConfig.lyricAlignment == TextAlign.center) {
+      drawX = (canvasWidth - baseTp.width) / 2;
+    } else if (styleConfig.lyricAlignment == TextAlign.right) {
+      drawX = canvasWidth - styleConfig.horizontalPadding - baseTp.width;
+    }
+
+    baseTp.paint(canvas, Offset(drawX, drawY));
+
+    // 播放进度未到本行第一个字：不高亮
+    if (position < words.first.start) {
+      return baseTp.height;
+    }
+
+    // 计算"已唱截止"位置（相对文本左边缘的 x 偏移），默认视为整行已唱完
+    double prefixWidth = 0;
+    double highlightX = baseTp.width;
+    for (int i = 0; i < words.length; i++) {
+      final int wordMs =
+          wordEnds[i].inMilliseconds - words[i].start.inMilliseconds;
+      if (position < wordEnds[i]) {
+        final double wordWidth = _measureTextWidth(words[i].text, baseStyle);
+        final double fraction = wordMs <= 0
+            ? 1.0
+            : ((position.inMilliseconds - words[i].start.inMilliseconds) /
+                      wordMs)
+                  .clamp(0.0, 1.0);
+        highlightX = prefixWidth + wordWidth * fraction;
+        break;
+      }
+      prefixWidth += _measureTextWidth(words[i].text, baseStyle);
+    }
+
+    // 裁剪绘制高亮部分
+    canvas.save();
+    canvas.clipRect(
+      Rect.fromLTRB(
+        drawX,
+        drawY - 2,
+        drawX + highlightX,
+        drawY + baseTp.height + 2,
+      ),
+    );
+    final highlightTp = buildPainter(highlightStyle);
+    highlightTp.paint(canvas, Offset(drawX, drawY));
+    canvas.restore();
+
+    return baseTp.height;
+  }
+
+  // 💡 测量一段文本的宽度（用于计算逐字高亮的裁剪位置）
+  double _measureTextWidth(String text, TextStyle style) {
+    if (text.isEmpty) return 0;
+    final tp = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    return tp.width;
+  }
+
+  // 💡 逐行最后一个字取不到结束时间时，用前序字间隔的均值兜底
+  Duration _fallbackWordDuration(List<LyricWord> words, int index) {
+    if (index <= 0) return const Duration(milliseconds: 300);
+    int sumMs = 0;
+    for (int i = 0; i < index; i++) {
+      sumMs += (words[i + 1].start - words[i].start).inMilliseconds;
+    }
+    return Duration(milliseconds: (sumMs / index).round());
   }
 
   @override
@@ -1158,6 +1479,7 @@ class LyricPainter extends CustomPainter {
         oldDelegate.displayOrder != displayOrder ||
         oldDelegate.styleConfig != styleConfig ||
         oldDelegate.lyricLines != lyricLines ||
-        oldDelegate.isUserDragging != isUserDragging;
+        oldDelegate.isUserDragging != isUserDragging ||
+        oldDelegate.currentPosition != currentPosition; // 💡 播放进度变化需重绘
   }
 }
