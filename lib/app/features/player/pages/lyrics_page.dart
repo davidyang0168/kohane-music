@@ -7,6 +7,11 @@ import 'package:flutter/services.dart';
 import 'package:mesh_gradient/mesh_gradient.dart';
 import 'package:palette_generator/palette_generator.dart';
 
+// 💡 横屏"锁定后防熄屏"功能依赖 wakelock_plus 插件，
+// 需在 pubspec.yaml 中添加依赖：wakelock_plus: ^1.3.1
+// （如不需要该功能，可删除本 import 及 _updateWakeLock/dispose 中的相关调用）
+import 'package:wakelock_plus/wakelock_plus.dart';
+
 /// 通用歌词歌曲信息接口模型
 class LyricSongInfo {
   final String id;
@@ -78,6 +83,12 @@ class LyricStyleConfig {
   final bool filterHeaderMetadata; // 是否自动过滤开头的制作人员/元数据信息
   final String customMetadataKeywords; // 自定义过滤关键字列表，以 "|" 分隔
   final TextAlign lyricAlignment; // 歌词对齐方式（默认居中）
+
+  /// 💡 歌词显示顺序：原文在上 还是 译文在上
+  /// 推荐值: LyricDisplayOrder.translationFirst（译文在上）
+  /// 注：LyricsPage 不再提供 displayOrder 参数，横竖屏统一从各自配置读取；
+  ///    横屏的显示顺序由 LandscapeLyricStyleConfig.displayOrder 独立控制
+  final LyricDisplayOrder displayOrder;
 
   /// 是否启用卡拉OK逐字歌词高亮（需要歌词原文行带逐字时间轴）
   /// 推荐值: true
@@ -180,7 +191,7 @@ class LyricStyleConfig {
   final double rotatedExtraPaddingHorizontal;
 
   const LyricStyleConfig({
-    this.activePrimaryFontSize = 26.0,
+    this.activePrimaryFontSize = 56.0,
     this.activeSecondaryFontSize = 16.0,
     this.inactiveMinPrimaryFontSize = 15.0,
     this.inactiveMinSecondaryFontSize = 12.0,
@@ -197,6 +208,7 @@ class LyricStyleConfig {
     this.customMetadataKeywords =
         '作词|作曲|填词|谱曲|编曲|词曲|制作人|监制|录音|混音|母带|吉他|贝斯|鼓|钢琴|和声|弦乐|企划|文案|出品|发行|提供|人声|编辑|民乐|戏剧|念白|演唱|OP|SP|Lyricist|Composer|Arranger|Producer|Mixing|Mastering|Guitar|Bass|Drums',
     this.lyricAlignment = TextAlign.center, // 默认居中
+    this.displayOrder = LyricDisplayOrder.originalFirst, // 💡 默认译文在上
     this.karaokeEnabled = true,
     this.karaokeHighlightColor = const Color(0xFFFFD54F),
     this.karaokeHighlightFontWeight = FontWeight.bold,
@@ -217,6 +229,34 @@ class LyricStyleConfig {
   });
 }
 
+/// 💡 横屏歌词位置四向微调参数集：
+/// 歌词在"扣除四向内缩后的剩余盒子"内居中，因此——
+/// - left/top 调大 → 歌词整体往右/往下移动
+/// - right/bottom 调大 → 歌词整体往左/往上移动
+///
+/// 四值组合可把歌词调到屏幕（安全区内）任意位置；
+/// 只影响歌词位置，不影响 Header。
+class LandscapeLyricPosition {
+  const LandscapeLyricPosition({
+    this.left = 0.0,
+    this.top = 0.0,
+    this.right = 0.0,
+    this.bottom = 0.0,
+  });
+
+  /// 左侧内缩 (px)：撑大后歌词整体右移
+  final double left;
+
+  /// 顶部内缩 (px)：撑大后歌词整体下移
+  final double top;
+
+  /// 右侧内缩 (px)：撑大后歌词整体左移
+  final double right;
+
+  /// 底部内缩 (px)：撑大后歌词整体上移
+  final double bottom;
+}
+
 /// 💡 横屏专属配置（独立配置类，不再继承 LyricStyleConfig）。
 ///
 /// 适用场景：
@@ -226,9 +266,14 @@ class LyricStyleConfig {
 /// 设计理念（横屏重构版）：
 /// 横屏歌词渲染已重构为"只显示当前播放行"的单行视图：
 /// - 无副歌词：主歌词用 ScreenTextFontSizer 在整块可用区域内自适应字号填满，直接渲染；
-/// - 有副歌词：副歌词按 [activeSecondaryFontSize] 固定字号，
+/// - 有副歌词：副歌词按配置固定字号（activeSecondaryFontSize），
 ///   剩余空间全部留给主歌词继续自适应（主歌词不限上限、能放多大放多大）；
-/// - 播放下一句时，新行从底部滑入、旧行向上滑出淡出（动画时长取 [animationDurationMs]）。
+/// - 播放下一句时，新行从底部滑入、旧行向上滑出淡出（动画时长取 [animationDurationMs]）；
+/// - 支持卡拉OK逐字高亮：按"顶行实际显示的文本"选时间轴
+///   （译文在上且无译文时顶行回退原文、仍用原文逐字），仅正在播放的行高亮，与竖屏同一套规则；
+/// - 歌词位置可用 [manualRotationPosition] / [systemRotationPosition] 四向微调
+///   （按 lockToPortrait 两种模式各一套），调试范围覆盖整个屏幕；
+/// - 横屏锁定时可按 [keepScreenOnWhenLocked] 保持屏幕常亮（防熄屏）。
 ///
 /// 因此竖屏那套"非选中行"相关配置（未选中字号/透明度、距离衰减系数、
 /// 焦点比例、块间距等）在横屏已无用武之地，本类【不再提供】；
@@ -237,12 +282,11 @@ class LyricStyleConfig {
 /// 注意：
 /// 1. lockToPortrait 是页面级行为开关，【仍在基础配置 LyricStyleConfig 中声明与读取】，
 ///    横竖屏共用同一行为；
-/// 2. 歌词解析过滤（filterHeaderMetadata / customMetadataKeywords）与
-///    卡拉OK逐字（karaokeXxx）只在竖屏渲染中生效：
-///    横屏解析统一读基础配置，横屏渲染为纯文本（单行自适应排版下不做逐字裁剪），
-///    本类均不提供对应字段；
+/// 2. 歌词解析过滤（filterHeaderMetadata / customMetadataKeywords）只在解析层生效，
+///    横屏解析统一读基础配置，本类不提供对应字段；
 /// 3. Header 的三个"状态栏隐藏时边距"字段与 rotatedExtraPadding* 三个字段
-///    横屏仍在使用（Header 位置微调与手动旋转后的安全区微调）。
+///    横屏仍在使用（Header 位置微调与手动旋转后的安全区微调，作用于整个内容含 Header，
+///    与只调歌词位置的 manualRotationPosition / systemRotationPosition 互不冲突）。
 ///
 /// 用法：
 ///   LyricsPage(
@@ -315,11 +359,58 @@ class LandscapeLyricStyleConfig {
     /// 横屏默认: TextAlign.center（横屏仍推荐居中）
     this.lyricAlignment = TextAlign.center,
 
+    /// 歌词原文/译文的显示顺序：横屏独立配置（默认译文在上），
+    /// LyricsPage 不再提供 displayOrder 参数，横屏统一读本字段
+    this.displayOrder = LyricDisplayOrder.originalFirst,
+
     /// 是否关闭 mesh_gradient 网格渐变背景的动态效果
     /// 横屏默认: false（开启动效）；横屏画面大、动效更出效果；
     /// 若长时间横屏停留担心耗电发热，可继承改为 true 关闭动画
     /// （背景仍为静态渐变）
     this.disableMeshAnimation = false,
+
+    // ═══════════════════════════════════════════════════════════
+    // 卡拉OK逐字类：横屏同样支持（仅正在播放的行逐字高亮），
+    // 与竖屏 LyricStyleConfig 同名字段一一对应
+    // ═══════════════════════════════════════════════════════════
+
+    /// 是否启用卡拉OK逐字歌词高亮（需要歌词原文行带逐字时间轴）
+    /// 横屏默认: true（与竖屏一致）
+    this.karaokeEnabled = true,
+
+    /// 卡拉OK逐字歌词"已唱部分"的高亮颜色
+    /// 横屏默认: Color(0xFFFFD54F) 暖黄色（与竖屏一致）
+    this.karaokeHighlightColor = const Color(0xFFFFD54F),
+
+    /// 卡拉OK逐字歌词"已唱部分"的字重
+    /// 横屏默认: FontWeight.bold（与竖屏一致）
+    this.karaokeHighlightFontWeight = FontWeight.bold,
+
+    /// 译文行是否也启用逐字高亮（译文行同样需要带逐字时间轴）
+    /// 横屏默认: false（与竖屏一致）
+    this.karaokeTranslationEnabled = false,
+
+    // ═══════════════════════════════════════════════════════════
+    // 歌词位置微调类：四向内缩，按 lockToPortrait 两种模式各一套；
+    // 只移动歌词、不影响 Header；调试范围覆盖整个屏幕
+    // ═══════════════════════════════════════════════════════════
+
+    /// 【lockToPortrait=true 专用】手动旋转（旋转按钮转 90°/270°）进入横屏时的
+    /// 歌词位置四向微调：left/top 越大歌词越靠右下，right/bottom 越大越靠左上
+    this.manualRotationPosition = const LandscapeLyricPosition(),
+
+    /// 【lockToPortrait=false 专用】系统物理旋转进入横屏时的歌词位置四向微调，
+    /// 语义与上一字段一致
+    this.systemRotationPosition = const LandscapeLyricPosition(),
+
+    // ═══════════════════════════════════════════════════════════
+    // 其他：横屏锁定防熄屏
+    // ═══════════════════════════════════════════════════════════
+
+    /// 💡 横屏下点击锁"锁定"后保持屏幕常亮（系统不自动熄屏）：
+    /// true 时锁定且当前为横屏则持有唤醒锁，解锁或回到竖屏后释放
+    /// ⚠️ 依赖 wakelock_plus 插件（pubspec.yaml 添加 wakelock_plus 依赖后生效）
+    this.keepScreenOnWhenLocked = true,
 
     // ═══════════════════════════════════════════════════════════
     // 边距微调类：两套三字段，按 lockToPortrait 模式二选一生效
@@ -396,8 +487,32 @@ class LandscapeLyricStyleConfig {
   /// 歌词对齐方式
   final TextAlign lyricAlignment;
 
+  /// 歌词原文/译文的显示顺序（横屏独立配置）
+  final LyricDisplayOrder displayOrder;
+
   /// 是否关闭 mesh_gradient 网格渐变背景的动态效果
   final bool disableMeshAnimation;
+
+  /// 是否启用卡拉OK逐字歌词高亮（横屏单行渲染下，仅当前正在播放的行逐字高亮）
+  final bool karaokeEnabled;
+
+  /// 卡拉OK逐字歌词"已唱部分"的高亮颜色
+  final Color karaokeHighlightColor;
+
+  /// 卡拉OK逐字歌词"已唱部分"的字重
+  final FontWeight karaokeHighlightFontWeight;
+
+  /// 译文行是否也启用逐字高亮（译文行需要带逐字时间轴）
+  final bool karaokeTranslationEnabled;
+
+  /// 【lockToPortrait=true 专用】手动旋转进入横屏时的歌词位置四向微调
+  final LandscapeLyricPosition manualRotationPosition;
+
+  /// 【lockToPortrait=false 专用】系统物理旋转进入横屏时的歌词位置四向微调
+  final LandscapeLyricPosition systemRotationPosition;
+
+  /// 💡 横屏锁定后保持屏幕常亮（依赖 wakelock_plus 插件）
+  final bool keepScreenOnWhenLocked;
 
   /// 【lockToPortrait=false 专用】状态栏隐藏时 Header 的顶部内边距 (px)
   final double headerTopPaddingWhenStatusBarHidden;
@@ -589,7 +704,6 @@ class LyricsPage extends StatefulWidget {
   final LyricSongInfo? currentSong;
   final Duration position;
   final bool isPlaying;
-  final LyricDisplayOrder displayOrder;
   final LyricStyleConfig styleConfig;
 
   /// 💡 横屏专属配置；不传时横屏使用 [LandscapeLyricStyleConfig] 横屏默认配置
@@ -603,7 +717,6 @@ class LyricsPage extends StatefulWidget {
     required this.currentSong,
     required this.position,
     required this.isPlaying,
-    this.displayOrder = LyricDisplayOrder.translationFirst,
     this.styleConfig = const LyricStyleConfig(),
     this.landscapeStyleConfig, // 💡 新增
     this.fetchArtworkBytes,
@@ -651,6 +764,18 @@ class _LyricsPageState extends State<LyricsPage>
   // 💡 lockToPortrait=false 时：记录"是否已按横屏隐藏状态栏"，
   // 防止 build 每帧重复调用 SystemChrome（状态翻转时才调用一次）
   bool _landscapeStatusBarHidden = false;
+
+  // 💡 横屏 Header 自动隐藏状态：横屏【锁定后】1 秒自动隐藏（未锁定不隐藏、保持常显），
+  // 锁定状态下点击屏幕任意处重新显示（以便解锁）
+  bool _landscapeHeaderVisible = true;
+  Timer? _landscapeHeaderHideTimer;
+  // 💡 记录上一次 build 时的生效方向，用于检测进入/离开横屏
+  // （setState 不会触发 didUpdateWidget，故方向切换的检测放在 build 中）
+  bool? _lastLandscapeForHeader;
+  // 💡 横屏锁定防熄屏：是否已持有 wakelock_plus 唤醒锁（避免重复开关）
+  bool _wakeLockActive = false;
+
+  static const Duration _landscapeHeaderHideDelay = Duration(seconds: 1);
 
   @override
   void initState() {
@@ -773,6 +898,13 @@ class _LyricsPageState extends State<LyricsPage>
     }
     // 💡 恢复系统栏显示（edgeToEdge 为 Android 15+/现代默认模式）
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    // 💡 取消横屏 Header 自动隐藏的倒计时
+    _landscapeHeaderHideTimer?.cancel();
+    // 💡 退出页面时若仍持有防熄屏唤醒锁则释放
+    if (_wakeLockActive) {
+      _wakeLockActive = false;
+      WakelockPlus.disable();
+    }
     _meshAnimationController.dispose();
     super.dispose();
   }
@@ -792,6 +924,47 @@ class _LyricsPageState extends State<LyricsPage>
     return uiOrientation == Orientation.portrait
         ? Orientation.landscape
         : Orientation.portrait;
+  }
+
+  // 💡 横屏 Header 自动隐藏：显示后 1 秒倒计时隐藏。
+  // 仅"横屏 + 已锁定"时真正隐藏——未锁定状态下两个图标常显，不隐藏
+  void _armLandscapeHeaderHide() {
+    _landscapeHeaderHideTimer?.cancel();
+    _landscapeHeaderHideTimer = Timer(_landscapeHeaderHideDelay, () {
+      if (!mounted) return;
+      if (_effectiveOrientation != Orientation.landscape) return;
+      if (!_isLocked) return; // 💡 未锁定：锁/旋转两个图标保持常显
+      setState(() {
+        _landscapeHeaderVisible = false;
+      });
+    });
+  }
+
+  // 💡 点击屏幕任意处：重新显示横屏 Header，并重新倒计时 1 秒
+  void _revealLandscapeHeader() {
+    if (!mounted) return;
+    if (!_landscapeHeaderVisible) {
+      setState(() {
+        _landscapeHeaderVisible = true;
+      });
+    }
+    _armLandscapeHeaderHide();
+  }
+
+  // 💡 横屏锁定防熄屏：锁定且当前为横屏时持有唤醒锁保持屏幕常亮，
+  // 解锁/回竖屏/退出页面时释放（依赖 wakelock_plus 插件）
+  void _updateWakeLock() {
+    final bool shouldStayAwake =
+        _effectiveLandscapeConfig.keepScreenOnWhenLocked &&
+        _isLocked &&
+        _effectiveOrientation == Orientation.landscape;
+    if (shouldStayAwake && !_wakeLockActive) {
+      _wakeLockActive = true;
+      WakelockPlus.enable();
+    } else if (!shouldStayAwake && _wakeLockActive) {
+      _wakeLockActive = false;
+      WakelockPlus.disable();
+    }
   }
 
   // 💡 方式B：按内部旋转角度手动计算内容安全区（替代 SafeArea）。
@@ -1198,6 +1371,20 @@ class _LyricsPageState extends State<LyricsPage>
     // 💡 当前生效方向：横屏走重构后的单行歌词视图，竖屏沿用原有滚动列表
     final bool isLandscape = _effectiveOrientation == Orientation.landscape;
 
+    // 💡 横屏 Header 显隐管理：进入横屏→显示；横屏下锁定后倒计时 1 秒自动隐藏
+    // （未锁定不隐藏、保持常显）；回竖屏→取消倒计时并恢复常显。
+    // 注意：setState 不触发 didUpdateWidget，方向切换的检测放在 build 中进行
+    if (isLandscape != _lastLandscapeForHeader) {
+      _lastLandscapeForHeader = isLandscape;
+      if (isLandscape) {
+        _landscapeHeaderVisible = true;
+        _armLandscapeHeaderHide();
+      } else {
+        _landscapeHeaderHideTimer?.cancel();
+        _landscapeHeaderVisible = true;
+      }
+    }
+
     // 💡 方式B：手动计算当前旋转角度下内容应有的安全区内边距（每次 build 重新计算）
     final EdgeInsets contentPadding = _computeContentPadding(
       _manualQuarterTurns,
@@ -1284,54 +1471,44 @@ class _LyricsPageState extends State<LyricsPage>
           // 保证旋转后内容避开状态栏/挖孔区，且方向随旋转角度正确变化
           Padding(
             padding: contentPadding,
-            child: Column(
-              children: [
-                _buildHeader(widget.currentSong),
-
-                Expanded(
-                  child: _isLoadingLyrics
-                      ? const Center(
-                          child: CircularProgressIndicator(
-                            color: Colors.white54,
+            child: isLandscape
+                ? Stack(
+                    children: [
+                      // 💡 横屏歌词层：占满安全区内全屏，四向微调内缩后歌词在其中居中；
+                      // 点击屏幕任意处仅用于重新显示 Header（横屏纯展示，不触发 Seek）
+                      Positioned.fill(
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: _revealLandscapeHeader,
+                          child: LayoutBuilder(
+                            builder: (context, constraints) {
+                              return Padding(
+                                padding: _landscapeLyricPositionInsets(
+                                  constraints.biggest,
+                                ),
+                                child: _buildLyricArea(isLandscape: true),
+                              );
+                            },
                           ),
-                        )
-                      : _lyricLines.isEmpty
-                      ? const Center(
-                          child: Text(
-                            "暂无歌词",
-                            style: TextStyle(
-                              color: Colors.white54,
-                              fontSize: 16,
-                            ),
-                          ),
-                        )
-                      // 💡 横屏：只渲染当前播放行（新行从底部滑入）；
-                      //    竖屏：沿用原有整列滚动列表，二者互不影响
-                      : isLandscape
-                      ? LandscapeLyricView(
-                          lyricLines: _lyricLines,
-                          currentIndex: _currentLyricIndex,
-                          isLocked: _isLocked,
-                          displayOrder: widget.displayOrder,
-                          styleConfig: _effectiveLandscapeConfig,
-                          onLyricTap: (time) {
-                            widget.onSeek?.call(time);
-                          },
-                        )
-                      : CanvasLyricView(
-                          lyricLines: _lyricLines,
-                          currentIndex: _currentLyricIndex,
-                          isLocked: _isLocked,
-                          displayOrder: widget.displayOrder,
-                          styleConfig: widget.styleConfig,
-                          position: widget.position, // 💡 传入播放进度，用于卡拉OK逐字高亮
-                          onLyricTap: (time) {
-                            widget.onSeek?.call(time);
-                          },
                         ),
-                ),
-              ],
-            ),
+                      ),
+                      // 💡 横屏 Header 浮动在歌词层上方；横屏锁定后（或锁定状态点击屏幕后）
+                      // 1 秒自动整体隐藏；未锁定时常显
+                      if (_landscapeHeaderVisible)
+                        Positioned(
+                          top: 0,
+                          left: 0,
+                          right: 0,
+                          child: _buildHeader(widget.currentSong),
+                        ),
+                    ],
+                  )
+                : Column(
+                    children: [
+                      _buildHeader(widget.currentSong),
+                      Expanded(child: _buildLyricArea(isLandscape: false)),
+                    ],
+                  ),
           ),
         ],
       ),
@@ -1352,6 +1529,9 @@ class _LyricsPageState extends State<LyricsPage>
       );
     }
 
+    // 💡 横屏锁定防熄屏状态同步（幂等：仅在"应持有/应释放"状态翻转时调用插件）
+    _updateWakeLock();
+
     return PopScope(
       canPop: !_isLocked,
       onPopInvokedWithResult: (didPop, result) {
@@ -1359,6 +1539,70 @@ class _LyricsPageState extends State<LyricsPage>
       },
       child: body,
     );
+  }
+
+  // 💡 歌词区域（加载中 / 暂无歌词 / 横屏单行视图 / 竖屏滚动列表），横竖屏共用
+  Widget _buildLyricArea({required bool isLandscape}) {
+    if (_isLoadingLyrics) {
+      return const Center(
+        child: CircularProgressIndicator(color: Colors.white54),
+      );
+    }
+    if (_lyricLines.isEmpty) {
+      return const Center(
+        child: Text(
+          "暂无歌词",
+          style: TextStyle(color: Colors.white54, fontSize: 16),
+        ),
+      );
+    }
+    if (isLandscape) {
+      // 💡 横屏：只渲染当前播放行（新行从底部滑入）；支持卡拉OK逐字；点击不触发 Seek
+      return LandscapeLyricView(
+        lyricLines: _lyricLines,
+        currentIndex: _currentLyricIndex,
+        displayOrder: _effectiveLandscapeConfig.displayOrder,
+        styleConfig: _effectiveLandscapeConfig,
+        position: widget.position, // 💡 播放进度（卡拉OK逐字高亮）
+        onTap: _revealLandscapeHeader, // 💡 点击屏幕重新显示横屏 Header
+      );
+    }
+    return CanvasLyricView(
+      lyricLines: _lyricLines,
+      currentIndex: _currentLyricIndex,
+      isLocked: _isLocked,
+      displayOrder: widget.styleConfig.displayOrder,
+      styleConfig: widget.styleConfig,
+      position: widget.position, // 💡 传入播放进度，用于卡拉OK逐字高亮
+      onLyricTap: (time) {
+        widget.onSeek?.call(time);
+      },
+    );
+  }
+
+  // 💡 横屏歌词位置微调：按 lockToPortrait 两种模式各选一套四向内缩参数
+  // （lockToPortrait=true 用 manualRotationPosition，false 用 systemRotationPosition），
+  // 歌词在"扣除内缩后的剩余盒子"内居中；内缩之和超过可用尺寸时按比例收敛，
+  // 保证歌词始终可见。调试范围覆盖整个屏幕（安全区内）。
+  EdgeInsets _landscapeLyricPositionInsets(Size area) {
+    final LandscapeLyricPosition p = widget.styleConfig.lockToPortrait
+        ? _effectiveLandscapeConfig.manualRotationPosition
+        : _effectiveLandscapeConfig.systemRotationPosition;
+    double left = p.left;
+    double top = p.top;
+    double right = p.right;
+    double bottom = p.bottom;
+    if (left + right > area.width - 8 && left + right > 0) {
+      final double f = (area.width - 8) / (left + right);
+      left *= f;
+      right *= f;
+    }
+    if (top + bottom > area.height - 8 && top + bottom > 0) {
+      final double f = (area.height - 8) / (top + bottom);
+      top *= f;
+      bottom *= f;
+    }
+    return EdgeInsets.only(left: left, top: top, right: right, bottom: bottom);
   }
 
   Widget _buildHeader(LyricSongInfo? song) {
@@ -1480,10 +1724,22 @@ class _LyricsPageState extends State<LyricsPage>
               size: 22,
             ),
             onPressed: () {
+              final bool nowLocked = !_isLocked;
               setState(() {
-                _isLocked = !_isLocked;
+                _isLocked = nowLocked;
+                if (!nowLocked) {
+                  // 💡 解锁：横屏 Header 恢复常显（配合下方取消隐藏倒计时）
+                  _landscapeHeaderVisible = true;
+                }
               });
-              widget.onLockChanged?.call(_isLocked);
+              widget.onLockChanged?.call(nowLocked);
+              if (nowLocked) {
+                // 💡 横屏下锁定后：Header（锁/旋转两个图标）1 秒自动隐藏；
+                // 未锁定状态下不隐藏，保持常显
+                _armLandscapeHeaderHide();
+              } else {
+                _landscapeHeaderHideTimer?.cancel();
+              }
             },
           ),
         ],
@@ -1937,9 +2193,24 @@ class LyricPainter extends CustomPainter {
           ? rawSecondary
           : null;
 
+      // 💡 卡拉OK逐字：顶/底行时间轴按"顶行实际显示的文本"选择（声明在分支外供两行共用）——
+      // ① 原文在上 → 顶行是原文，用原文逐字（words）；
+      // ② 译文在上且该行有译文 → 顶行是译文，用译文逐字（translationWords，
+      //    受 karaokeTranslationEnabled 控制），否则错用原文时间轴会导致
+      //    "顶行画出原文、与底行原文重复"（上下都显示原文）；
+      // ③ 译文在上但该行【无译文】→ 顶行回退显示原文，仍用原文逐字（words），
+      //    否则无译文的歌曲逐字高亮会整体失效
+      final bool lineHasTranslation =
+          line.translation != null && line.translation!.isNotEmpty;
+      final bool topIsOriginal = isOriginalFirst || !lineHasTranslation;
+
       if (topText != null && topText.isNotEmpty) {
         final List<LyricWord>? karaokeWords = styleConfig.karaokeEnabled
-            ? line.words
+            ? (topIsOriginal
+                  ? line.words
+                  : (styleConfig.karaokeTranslationEnabled
+                        ? line.translationWords
+                        : null))
             : null;
 
         // 💡 只有"当前正在播放"的行（进度落在该行时间范围内）才显示逐字高亮；
@@ -2005,23 +2276,29 @@ class LyricPainter extends CustomPainter {
       }
 
       if (bottomText != null && bottomText.isNotEmpty) {
-        final List<LyricWord>? karaokeTransWords =
-            (styleConfig.karaokeEnabled &&
-                styleConfig.karaokeTranslationEnabled)
-            ? line.translationWords
+        // 💡 底行逐字时间轴与顶行互补：顶行是原文时底行是译文
+        // （受 karaokeTranslationEnabled 控制，沿用原规则）；
+        // 顶行是译文（译文在上）时底行是原文，直接用原文逐字。
+        // 注意：无译文时 bottomText 为 null，不会进入本分支
+        final List<LyricWord>? karaokeBottomWords = styleConfig.karaokeEnabled
+            ? (topIsOriginal
+                  ? (styleConfig.karaokeTranslationEnabled
+                        ? line.translationWords
+                        : null)
+                  : line.words)
             : null;
 
         // 💡 译文行同样：仅当前正在播放时逐字高亮，已播完则按普通样式绘制
-        final bool isTransLinePlaying =
-            karaokeTransWords != null &&
-            karaokeTransWords.isNotEmpty &&
+        final bool isBottomLinePlaying =
+            karaokeBottomWords != null &&
+            karaokeBottomWords.isNotEmpty &&
             currentPosition >= line.time &&
-            currentPosition < _karaokeLineEnd(karaokeTransWords, nextLineTime);
+            currentPosition < _karaokeLineEnd(karaokeBottomWords, nextLineTime);
 
-        if (isTransLinePlaying) {
+        if (isBottomLinePlaying) {
           _paintKaraokeText(
             canvas: canvas,
-            words: karaokeTransWords,
+            words: karaokeBottomWords,
             drawY: currentDrawY,
             maxTextWidth: maxTextWidth,
             canvasWidth: size.width,
@@ -2211,25 +2488,26 @@ class LyricPainter extends CustomPainter {
 ///    剩余空间全部留给主歌词继续自适应；
 /// 3. 播放到下一句时：新行从底部滑入、旧行向上滑出淡出（与竖屏滚动一致的
 ///    "上移"观感），动画时长取横屏配置的 animationDurationMs；
-/// 4. 点击当前行 Seek、锁定后禁用点击，行为与竖屏一致；
-/// 5. 横屏为纯文本渲染，不做卡拉OK逐字高亮（单行自适应排版下逐字裁剪意义不大，
-///    且横屏默认配置本就不开卡拉OK）。
+/// 4. 支持卡拉OK逐字高亮：按"顶行实际显示的文本"选时间轴
+///    （译文在上且无译文时顶行回退原文、仍用原文逐字），
+///    仅正在播放的行高亮，与竖屏同一套规则；
+/// 5. 横屏纯展示：点击【不】触发 Seek，点击屏幕由上层用于重新显示 Header。
 class LandscapeLyricView extends StatefulWidget {
   final List<LyricLine> lyricLines;
   final int currentIndex;
-  final bool isLocked;
   final LyricDisplayOrder displayOrder;
   final LandscapeLyricStyleConfig styleConfig;
-  final Function(Duration time)? onLyricTap;
+  final Duration position; // 💡 当前播放进度（卡拉OK逐字高亮用）
+  final VoidCallback? onTap; // 💡 点击屏幕（上层用于重新显示横屏 Header；横屏不触发 Seek）
 
   const LandscapeLyricView({
     super.key,
     required this.lyricLines,
     required this.currentIndex,
     required this.styleConfig,
-    this.isLocked = false,
+    required this.position,
     this.displayOrder = LyricDisplayOrder.translationFirst,
-    this.onLyricTap,
+    this.onTap,
   });
 
   @override
@@ -2284,6 +2562,16 @@ class _LandscapeLyricViewState extends State<LandscapeLyricView>
       );
     }
 
+    // 💡 播放进度变化：刷新重绘（卡拉OK逐字高亮需要随进度逐帧更新）
+    if (oldWidget.position != widget.position) {
+      setState(() {});
+    }
+
+    // 💡 显示顺序热切换（配置改了 displayOrder）：立即重建行内容
+    if (oldWidget.displayOrder != widget.displayOrder) {
+      setState(() {});
+    }
+
     if (widget.currentIndex == oldWidget.currentIndex) return;
 
     // 💡 进度回到第一行之前（如用户拖动到开头）：旧行向上滑出，不显示新行
@@ -2311,14 +2599,6 @@ class _LandscapeLyricViewState extends State<LandscapeLyricView>
         _controller.value = 1.0;
       }
     }
-  }
-
-  void _handleTap() {
-    if (widget.isLocked || widget.onLyricTap == null) return;
-    if (_incomingIndex < 0 || _incomingIndex >= widget.lyricLines.length) {
-      return;
-    }
-    widget.onLyricTap!(widget.lyricLines[_incomingIndex].time);
   }
 
   @override
@@ -2353,11 +2633,7 @@ class _LandscapeLyricViewState extends State<LandscapeLyricView>
       );
     }
 
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: _handleTap,
-      child: Stack(children: children),
-    );
+    return Stack(children: children);
   }
 
   Widget _buildAnimatedLine({
@@ -2368,15 +2644,22 @@ class _LandscapeLyricViewState extends State<LandscapeLyricView>
     required double opacityTo,
   }) {
     final LyricLine line = widget.lyricLines[index];
+    // 💡 下一行开始时间：用于计算逐行最后一个字的结束时间（卡拉OK判定用）
+    final Duration? nextLineTime = (index + 1 < widget.lyricLines.length)
+        ? widget.lyricLines[index + 1].time
+        : null;
     return LayoutBuilder(
       builder: (context, constraints) {
         return AnimatedBuilder(
           animation: _controller,
-          // 💡 child（行内容）只构建一次，动画每帧只重算位移/透明度
+          // 💡 child（行内容）只构建一次，动画每帧只重算位移/透明度；
+          // 播放进度变化由父级 rebuild 传入新的 position/child
           child: _LandscapeLineContent(
             line: line,
             displayOrder: widget.displayOrder,
             styleConfig: widget.styleConfig,
+            position: widget.position,
+            nextLineTime: nextLineTime,
           ),
           builder: (context, child) {
             final double t = Curves.easeOutCubic.transform(_controller.value);
@@ -2396,21 +2679,144 @@ class _LandscapeLyricViewState extends State<LandscapeLyricView>
   }
 }
 
+/// 💡 横屏卡拉OK：计算"已唱部分"占整行文本宽度的比例（0.0 ~ 1.0）。
+/// 按字测量宽度（与竖屏 LyricPainter 同一套口径：字结束时间取下字开始时间，
+/// 末字取下一行开始时间，取不到用前序字间隔均值兜底）。
+double _karaokeSungFraction({
+  required List<LyricWord> words,
+  required Duration position,
+  required Duration? nextLineTime,
+  required TextStyle style,
+}) {
+  if (position < words.first.start) return 0.0;
+
+  final List<double> widths = [];
+  double totalWidth = 0;
+  for (final LyricWord w in words) {
+    final tp = TextPainter(
+      text: TextSpan(text: w.text, style: style),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    widths.add(tp.width);
+    totalWidth += tp.width;
+  }
+  if (totalWidth <= 0) return 1.0;
+
+  double prefixWidth = 0;
+  for (int i = 0; i < words.length; i++) {
+    final Duration wordEnd = (i + 1 < words.length)
+        ? words[i + 1].start
+        : ((nextLineTime != null && nextLineTime > words[i].start)
+              ? nextLineTime
+              : words[i].start + _karaokeFallbackWordDuration(words, i));
+    final int wordMs = wordEnd.inMilliseconds - words[i].start.inMilliseconds;
+    if (position < wordEnd) {
+      final double f = wordMs <= 0
+          ? 1.0
+          : ((position.inMilliseconds - words[i].start.inMilliseconds) / wordMs)
+                .clamp(0.0, 1.0);
+      return (prefixWidth + widths[i] * f) / totalWidth;
+    }
+    prefixWidth += widths[i];
+  }
+  return 1.0;
+}
+
+/// 💡 横屏卡拉OK：逐行最后一个字的结束时间（判定该行是否正在播放）
+Duration _karaokeEndTime(List<LyricWord> words, Duration? nextLineTime) {
+  final LyricWord lastWord = words.last;
+  if (nextLineTime != null && nextLineTime > lastWord.start) {
+    return nextLineTime;
+  }
+  return lastWord.start + _karaokeFallbackWordDuration(words, words.length - 1);
+}
+
+/// 💡 横屏卡拉OK：逐行最后一个字取不到结束时间时，用前序字间隔的均值兜底
+Duration _karaokeFallbackWordDuration(List<LyricWord> words, int index) {
+  if (index <= 0) return const Duration(milliseconds: 300);
+  int sumMs = 0;
+  for (int i = 0; i < index; i++) {
+    sumMs += (words[i + 1].start - words[i].start).inMilliseconds;
+  }
+  return Duration(milliseconds: (sumMs / index).round());
+}
+
+/// 💡 卡拉OK逐字高亮绘制层：child 负责绘制整行基础样式文本，
+/// 本 painter 在同一区域内按 sungFraction（已唱宽度占比）裁剪绘制高亮样式。
+/// ⚠️ 必须作为 CustomPaint 的 foregroundPainter 使用（画在文字上面）；
+/// 若用 painter 会画在文字底下，被不透明文字完全遮盖。
+/// 布局尺寸与 child 完全一致（CustomPaint 跟随 child 尺寸）。
+class _KaraokeHighlightPainter extends CustomPainter {
+  final String text;
+  final TextStyle highlightStyle;
+  final TextAlign textAlign;
+  final double sungFraction; // 💡 已唱部分占整行文本宽度的比例 0.0 ~ 1.0
+
+  _KaraokeHighlightPainter({
+    required this.text,
+    required this.highlightStyle,
+    required this.textAlign,
+    required this.sungFraction,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final double fraction = sungFraction.clamp(0.0, 1.0);
+    if (fraction <= 0 || text.isEmpty) return;
+
+    final tp = TextPainter(
+      text: TextSpan(text: text, style: highlightStyle),
+      textAlign: textAlign,
+      textDirection: TextDirection.ltr,
+    )..layout(maxWidth: size.width);
+
+    double drawX = 0;
+    if (textAlign == TextAlign.center) {
+      drawX = (size.width - tp.width) / 2;
+    } else if (textAlign == TextAlign.right) {
+      drawX = size.width - tp.width;
+    }
+
+    canvas.save();
+    canvas.clipRect(
+      Rect.fromLTRB(drawX, 0, drawX + tp.width * fraction, size.height),
+    );
+    tp.paint(canvas, Offset(drawX, 0));
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _KaraokeHighlightPainter oldDelegate) {
+    return oldDelegate.sungFraction != sungFraction ||
+        oldDelegate.text != text ||
+        oldDelegate.highlightStyle != highlightStyle ||
+        oldDelegate.textAlign != textAlign;
+  }
+}
+
 /// 💡 横屏单行歌词内容：
 /// - 无副歌词：主歌词用 ScreenTextFontSizer 在整块可用区域内自适应字号，直接渲染；
 /// - 有副歌词：副歌词按配置固定字号（activeSecondaryFontSize），先量出实际高度，
-///   主歌词在剩余空间内继续用 ScreenTextFontSizer 自适应（剩余空间全部给主歌词）。
+///   主歌词在剩余空间内继续用 ScreenTextFontSizer 自适应（剩余空间全部给主歌词）；
+/// - 卡拉OK逐字高亮：顶/底行时间轴按"顶行实际显示的文本"选择
+///   （译文在上且无译文时顶行回退原文、仍用原文逐字，避免"上下都显示原文"
+///   的同时保证无译文歌曲逐字高亮不失效），仅正在播放的行高亮；
+///   译文行是否逐字由 karaokeTranslationEnabled 控制。
 /// 测量与渲染共用同一份样式（inherit: false + 显式字体族），
 /// 避免 TextPainter 与 Text 因默认字体解析不同而"量窄画宽"。
 class _LandscapeLineContent extends StatelessWidget {
   final LyricLine line;
   final LyricDisplayOrder displayOrder;
   final LandscapeLyricStyleConfig styleConfig;
+  final Duration position; // 💡 当前播放进度（卡拉OK逐字高亮用）
+  final Duration? nextLineTime; // 💡 下一行开始时间（卡拉OK判定用）
 
   const _LandscapeLineContent({
     required this.line,
     required this.displayOrder,
     required this.styleConfig,
+    required this.position,
+    required this.nextLineTime,
   });
 
   @override
@@ -2466,6 +2872,78 @@ class _LandscapeLineContent extends StatelessWidget {
       height: 1.2,
     );
 
+    // 💡 卡拉OK逐字：顶/底行时间轴按"顶行实际显示的文本"选择，不能只看 displayOrder——
+    // ① 原文在上 → 顶行原文用 words；② 译文在上且该行有译文 → 顶行译文用
+    // translationWords（受 karaokeTranslationEnabled 控制，否则错用原文时间轴会导致
+    // 上下都显示原文）；③ 译文在上但该行【无译文】→ 顶行回退为原文，仍用 words，
+    // 否则无译文歌曲的逐字高亮会整体失效。底行与顶行互补（与竖屏规则一致）。
+    final bool lineHasTranslation =
+        line.translation != null && line.translation!.isNotEmpty;
+    final bool topIsOriginal = isOriginalFirst || !lineHasTranslation;
+    final List<LyricWord>? topWords = styleConfig.karaokeEnabled
+        ? (topIsOriginal
+              ? line.words
+              : (styleConfig.karaokeTranslationEnabled
+                    ? line.translationWords
+                    : null))
+        : null;
+    final List<LyricWord>? bottomWords = styleConfig.karaokeEnabled
+        ? (topIsOriginal
+              ? (styleConfig.karaokeTranslationEnabled
+                    ? line.translationWords
+                    : null)
+              : line.words)
+        : null;
+
+    // 💡 渲染一行文本：仅"正在播放"（进度落在该行时间范围内）且带逐字时间轴时
+    // 启用逐字高亮，否则按普通文本渲染（与竖屏规则一致）
+    Widget buildLineWidget(
+      String text,
+      TextStyle base,
+      double fontSize,
+      List<LyricWord>? words,
+    ) {
+      final TextStyle baseSized = base.copyWith(fontSize: fontSize);
+      final bool isPlaying =
+          words != null &&
+          words.isNotEmpty &&
+          position >= line.time &&
+          position < _karaokeEndTime(words, nextLineTime);
+      if (isPlaying) {
+        final double fraction = _karaokeSungFraction(
+          words: words,
+          position: position,
+          nextLineTime: nextLineTime,
+          style: baseSized,
+        );
+        final TextStyle highlightSized = baseSized.copyWith(
+          color: styleConfig.karaokeHighlightColor,
+          fontWeight: styleConfig.karaokeHighlightFontWeight,
+        );
+        // 💡 必须用 foregroundPainter：高亮绘制在 child 文本【之上】；
+        // 若用 painter 会画在文字底下，被不透明的主歌词（opacity 1.0）完全遮盖，
+        // 只有半透明的副歌词能透出一丝混色——这就是"有时逐字有效有时无效"的根因
+        return CustomPaint(
+          foregroundPainter: _KaraokeHighlightPainter(
+            text: text,
+            highlightStyle: highlightSized,
+            textAlign: styleConfig.lyricAlignment,
+            sungFraction: fraction,
+          ),
+          child: Text(
+            text,
+            textAlign: styleConfig.lyricAlignment,
+            style: baseSized,
+          ),
+        );
+      }
+      return Text(
+        text,
+        textAlign: styleConfig.lyricAlignment,
+        style: baseSized,
+      );
+    }
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final double maxTextWidth =
@@ -2488,10 +2966,11 @@ class _LandscapeLineContent extends StatelessWidget {
             textAlign: styleConfig.lyricAlignment,
           );
           return Center(
-            child: Text(
+            child: buildLineWidget(
               topText,
-              textAlign: styleConfig.lyricAlignment,
-              style: primaryBase.copyWith(fontSize: fit.fontSize),
+              primaryBase,
+              fit.fontSize,
+              topWords,
             ),
           );
         }
@@ -2533,18 +3012,13 @@ class _LandscapeLineContent extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                topText,
-                textAlign: styleConfig.lyricAlignment,
-                style: primaryBase.copyWith(fontSize: fit.fontSize),
-              ),
+              buildLineWidget(topText, primaryBase, fit.fontSize, topWords),
               SizedBox(height: styleConfig.lineSpacing),
-              Text(
+              buildLineWidget(
                 bottomText,
-                textAlign: styleConfig.lyricAlignment,
-                style: secondaryBase.copyWith(
-                  fontSize: styleConfig.activeSecondaryFontSize,
-                ),
+                secondaryBase,
+                styleConfig.activeSecondaryFontSize,
+                bottomWords,
               ),
             ],
           ),
