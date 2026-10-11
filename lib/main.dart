@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
+import 'app/core/audio/audio_service_initializer.dart';
 import 'app/core/init.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  await AudioServiceInitializer.init(); 
+
   runApp(MyApp());
 }
-

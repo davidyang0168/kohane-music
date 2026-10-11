@@ -9,12 +9,39 @@
     <!-- Android 11+ 全盘文件访问权限（全盘遍历目录必备） -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
 
+    <!-- 系统播放栏需要的前台服务和唤醒锁 -->
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <!-- Android 14+ 必须声明前台服务类型，否则崩溃 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+    <!-- Android 13+ 可选：没有它系统栏通知不显示，但播放和控制不受影响 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    
     <!-- Android 10 (API 29) 强制开启传统存储兼容requestLegacyExternalStorage -->
     <application
         android:label="kohane"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@mipmap/launcher_icon"
         android:requestLegacyExternalStorage="true">
+
+        <!-- audio_service 后台播放服务（系统播放栏、锁屏控制、耳机按键） -->
+        <service
+            android:name="com.ryanheise.audioservice.AudioService"
+            android:foregroundServiceType="mediaPlayback"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
+
+        <!-- 耳机按键/蓝牙控制 -->
+        <receiver
+            android:name="com.ryanheise.audioservice.MediaButtonReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
         <activity
             android:name=".MainActivity"
             android:exported="true"

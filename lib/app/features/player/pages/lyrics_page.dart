@@ -191,7 +191,7 @@ class LyricStyleConfig {
   final double rotatedExtraPaddingHorizontal;
 
   const LyricStyleConfig({
-    this.activePrimaryFontSize = 56.0,
+    this.activePrimaryFontSize = 26.0,
     this.activeSecondaryFontSize = 16.0,
     this.inactiveMinPrimaryFontSize = 15.0,
     this.inactiveMinSecondaryFontSize = 12.0,
@@ -208,7 +208,7 @@ class LyricStyleConfig {
     this.customMetadataKeywords =
         '作词|作曲|填词|谱曲|编曲|词曲|制作人|监制|录音|混音|母带|吉他|贝斯|鼓|钢琴|和声|弦乐|企划|文案|出品|发行|提供|人声|编辑|民乐|戏剧|念白|演唱|OP|SP|Lyricist|Composer|Arranger|Producer|Mixing|Mastering|Guitar|Bass|Drums',
     this.lyricAlignment = TextAlign.center, // 默认居中
-    this.displayOrder = LyricDisplayOrder.originalFirst, // 💡 默认译文在上
+    this.displayOrder = LyricDisplayOrder.translationFirst, // 💡 默认译文在上
     this.karaokeEnabled = true,
     this.karaokeHighlightColor = const Color(0xFFFFD54F),
     this.karaokeHighlightFontWeight = FontWeight.bold,
@@ -361,7 +361,7 @@ class LandscapeLyricStyleConfig {
 
     /// 歌词原文/译文的显示顺序：横屏独立配置（默认译文在上），
     /// LyricsPage 不再提供 displayOrder 参数，横屏统一读本字段
-    this.displayOrder = LyricDisplayOrder.originalFirst,
+    this.displayOrder = LyricDisplayOrder.translationFirst,
 
     /// 是否关闭 mesh_gradient 网格渐变背景的动态效果
     /// 横屏默认: false（开启动效）；横屏画面大、动效更出效果；
@@ -764,6 +764,12 @@ class _LyricsPageState extends State<LyricsPage>
   // 💡 lockToPortrait=false 时：记录"是否已按横屏隐藏状态栏"，
   // 防止 build 每帧重复调用 SystemChrome（状态翻转时才调用一次）
   bool _landscapeStatusBarHidden = false;
+  // 💡 状态栏永久防唤出：横屏期间周期重放"隐藏状态栏"命令的定时器。
+  // 依靠它而不是监听 insets——下滑唤出状态栏时系统不一定上报 inset 变化，
+  // 定时重放才能保证任何情况下唤出后 1 秒内重新隐藏
+  Timer? _statusBarKeepHiddenTimer;
+
+  static const Duration _statusBarKeepHiddenInterval = Duration(seconds: 1);
 
   // 💡 横屏 Header 自动隐藏状态：横屏【锁定后】1 秒自动隐藏（未锁定不隐藏、保持常显），
   // 锁定状态下点击屏幕任意处重新显示（以便解锁）
@@ -900,6 +906,8 @@ class _LyricsPageState extends State<LyricsPage>
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     // 💡 取消横屏 Header 自动隐藏的倒计时
     _landscapeHeaderHideTimer?.cancel();
+    // 💡 取消状态栏永久防唤出的周期定时器
+    _statusBarKeepHiddenTimer?.cancel();
     // 💡 退出页面时若仍持有防熄屏唤醒锁则释放
     if (_wakeLockActive) {
       _wakeLockActive = false;
@@ -1407,6 +1415,37 @@ class _LyricsPageState extends State<LyricsPage>
           SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
         }
       }
+    }
+
+    // 💡 状态栏永久防唤出：横屏（系统横屏 或 手动旋转 90°/180°/270°）期间启动
+    // 定时器，每 1 秒重放一次"隐藏状态栏"命令。用户从顶部下滑唤出的状态栏
+    // 会在 1 秒内重新隐藏；不再依赖 padding.top 检测（下滑唤出时很多机型
+    // 不上报 inset 变化，且一次性重放容易错过时序），定时重放对任何机型都稳定
+    final bool expectStatusBarHidden =
+        (!widget.styleConfig.lockToPortrait &&
+            MediaQuery.of(context).orientation == Orientation.landscape) ||
+        (widget.styleConfig.lockToPortrait && _manualQuarterTurns % 4 != 0);
+    if (expectStatusBarHidden) {
+      if (_statusBarKeepHiddenTimer == null) {
+        // 进入横屏：立即隐藏一次，并启动周期重放
+        SystemChrome.setEnabledSystemUIMode(
+          SystemUiMode.manual,
+          overlays: const [SystemUiOverlay.bottom],
+        );
+        _statusBarKeepHiddenTimer = Timer.periodic(
+          _statusBarKeepHiddenInterval,
+          (_) {
+            if (!mounted) return;
+            SystemChrome.setEnabledSystemUIMode(
+              SystemUiMode.manual,
+              overlays: const [SystemUiOverlay.bottom],
+            );
+          },
+        );
+      }
+    } else if (_statusBarKeepHiddenTimer != null) {
+      _statusBarKeepHiddenTimer!.cancel();
+      _statusBarKeepHiddenTimer = null;
     }
 
     Widget body = Scaffold(
@@ -2429,19 +2468,51 @@ class LyricPainter extends CustomPainter {
       prefixWidth += _measureTextWidth(words[i].text, baseStyle);
     }
 
-    // 裁剪绘制高亮部分
-    canvas.save();
-    canvas.clipRect(
-      Rect.fromLTRB(
-        drawX,
-        drawY - 2,
-        drawX + highlightX,
-        drawY + baseTp.height + 2,
-      ),
-    );
     final highlightTp = buildPainter(highlightStyle);
-    highlightTp.paint(canvas, Offset(drawX, drawY));
-    canvas.restore();
+
+    // 💡 多行换行处理：已唱宽度（按字测量累积）先换算成 0~1 比例，
+    // 再映射到实际排版的每一行——前面的行整行填满，正在唱的行按剩余量
+    // 从左向右部分填充，后面的行不填；不能用整段宽度做整高度的竖向裁剪，
+    // 否则多行换行时会一起高亮所有行的左侧（与横屏同一套修复）
+    double wordTotalWidth = 0;
+    for (final LyricWord w in words) {
+      wordTotalWidth += _measureTextWidth(w.text, baseStyle);
+    }
+    final metrics = baseTp.computeLineMetrics();
+    double totalLineWidth = 0;
+    for (final m in metrics) {
+      totalLineWidth += m.width;
+    }
+    if (wordTotalWidth > 0 && totalLineWidth > 0) {
+      final double sungFraction = (highlightX / wordTotalWidth).clamp(0.0, 1.0);
+      final double target = sungFraction * totalLineWidth;
+
+      final double alignFactor = styleConfig.lyricAlignment == TextAlign.center
+          ? 0.5
+          : (styleConfig.lyricAlignment == TextAlign.right ? 1.0 : 0.0);
+
+      double consumed = 0;
+      double yOff = 0;
+      for (final m in metrics) {
+        final double fill = (target - consumed).clamp(0.0, m.width);
+        if (fill > 0) {
+          final double lineX = drawX + (baseTp.width - m.width) * alignFactor;
+          canvas.save();
+          canvas.clipRect(
+            Rect.fromLTRB(
+              lineX,
+              drawY + yOff - 1,
+              lineX + fill,
+              drawY + yOff + m.height + 1,
+            ),
+          );
+          highlightTp.paint(canvas, Offset(drawX, drawY));
+          canvas.restore();
+        }
+        consumed += m.width;
+        yOff += m.height;
+      }
+    }
 
     return baseTp.height;
   }
@@ -2745,6 +2816,8 @@ Duration _karaokeFallbackWordDuration(List<LyricWord> words, int index) {
 /// 本 painter 在同一区域内按 sungFraction（已唱宽度占比）裁剪绘制高亮样式。
 /// ⚠️ 必须作为 CustomPaint 的 foregroundPainter 使用（画在文字上面）；
 /// 若用 painter 会画在文字底下，被不透明文字完全遮盖。
+/// 💡 多行换行时按"逐行填满"分配高亮：前面的行整行高亮，正在唱的行
+/// 部分高亮，后面的行不亮，不会出现多行左侧一起高亮的竖条问题。
 /// 布局尺寸与 child 完全一致（CustomPaint 跟随 child 尺寸）。
 class _KaraokeHighlightPainter extends CustomPainter {
   final String text;
@@ -2770,19 +2843,46 @@ class _KaraokeHighlightPainter extends CustomPainter {
       textDirection: TextDirection.ltr,
     )..layout(maxWidth: size.width);
 
-    double drawX = 0;
-    if (textAlign == TextAlign.center) {
-      drawX = (size.width - tp.width) / 2;
-    } else if (textAlign == TextAlign.right) {
-      drawX = size.width - tp.width;
-    }
+    final metrics = tp.computeLineMetrics();
+    if (metrics.isEmpty) return;
 
-    canvas.save();
-    canvas.clipRect(
-      Rect.fromLTRB(drawX, 0, drawX + tp.width * fraction, size.height),
-    );
-    tp.paint(canvas, Offset(drawX, 0));
-    canvas.restore();
+    // 💡 多行换行处理：把"已唱比例"映射到实际排版的每一行——
+    // 前面的行整行填满，正在唱的行按剩余量从左向右部分填充，后面的行不填；
+    // 不能用"整段宽度 × 比例"做整高度的竖向裁剪，否则多行换行时会一起
+    // 高亮所有行的左侧（每行因居中/右对齐起始 x 不同，需逐行计算）
+    double totalLineWidth = 0;
+    for (final m in metrics) {
+      totalLineWidth += m.width;
+    }
+    if (totalLineWidth <= 0) return;
+
+    final double target = fraction * totalLineWidth;
+
+    final double fullX = textAlign == TextAlign.center
+        ? (size.width - tp.width) / 2
+        : (textAlign == TextAlign.right ? size.width - tp.width : 0.0);
+
+    double consumed = 0;
+    double yOff = 0;
+    for (final m in metrics) {
+      final double fill = (target - consumed).clamp(0.0, m.width);
+      if (fill > 0) {
+        final double lineX =
+            fullX +
+            (tp.width - m.width) *
+                (textAlign == TextAlign.center
+                    ? 0.5
+                    : (textAlign == TextAlign.right ? 1.0 : 0.0));
+        canvas.save();
+        canvas.clipRect(
+          Rect.fromLTRB(lineX, yOff - 1, lineX + fill, yOff + m.height + 1),
+        );
+        tp.paint(canvas, Offset(fullX, 0));
+        canvas.restore();
+      }
+      consumed += m.width;
+      yOff += m.height;
+    }
   }
 
   @override

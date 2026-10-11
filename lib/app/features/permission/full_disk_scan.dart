@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../core/permission.dart';
+import '../../core/widget/kohane_toast.dart';
 
 class FullDiskScanPermission {
   Future<bool> handle(BuildContext context) async {
@@ -8,9 +9,7 @@ class FullDiskScanPermission {
 
     if (!hasPermission) {
       if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('读取文件权限被拒绝，无法扫描')));
+        KohaneToast.error(context, '读取文件权限被拒绝，无法扫描');
       }
       return false;
     }

@@ -6,6 +6,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
 import '../../core/widget/kohane_action_sheet_item.dart';
+import '../../core/widget/kohane_toast.dart';
 import '../songs/data/models/song_source.dart';
 import '../songs/data/models/song_model.dart';
 import '../songs/presentation/providers/song_list_provider.dart';
@@ -727,8 +728,7 @@ class _AddSongsSheetContentState extends State<_AddSongsSheetContent> {
         return;
       }
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(isSelected ? '移除歌曲失败：$error' : '添加歌曲失败：$error')),
+      KohaneToast.error(context, isSelected ? '移除歌曲失败：$error' : '添加歌曲失败：$error',
       );
     }
   }

@@ -69,20 +69,20 @@ class SettingPage extends ConsumerWidget {
                 _buildSectionHeader('应用设置'),
                 const SizedBox(height: 8),
                 _buildCardGroup([
-                  _buildListTile(
-                    icon: Icons.play_circle_outline_rounded,
-                    iconBgColor: const Color(0xFF0984E3),
-                    title: '播放设置',
-                    onTap: () {},
-                  ),
-                  _buildDivider(),
-                  _buildListTile(
-                    icon: Icons.color_lens_outlined,
-                    iconBgColor: const Color(0xFFFD79A8),
-                    title: '外观设置',
-                    onTap: () {},
-                  ),
-                  _buildDivider(),
+                  // _buildListTile(
+                  //   icon: Icons.play_circle_outline_rounded,
+                  //   iconBgColor: const Color(0xFF0984E3),
+                  //   title: '播放设置',
+                  //   onTap: () {},
+                  // ),
+                  // _buildDivider(),
+                  // _buildListTile(
+                  //   icon: Icons.color_lens_outlined,
+                  //   iconBgColor: const Color(0xFFFD79A8),
+                  //   title: '外观设置',
+                  //   onTap: () {},
+                  // ),
+                  // _buildDivider(),
                   _buildListTile(
                     icon: Icons.subtitles_outlined,
                     iconBgColor: const Color(0xFF6C5CE7),
@@ -91,30 +91,29 @@ class SettingPage extends ConsumerWidget {
                       context.push('/setting/lyrics');
                     },
                   ),
-                  _buildDivider(),
-                  _buildListTile(
-                    icon: Icons.equalizer_rounded,
-                    iconBgColor: const Color(0xFF00B894),
-                    title: '音频设置',
-                    onTap: () {},
-                  ),
-                  _buildDivider(),
-                  _buildListTile(
-                    icon: Icons.sd_storage_outlined,
-                    iconBgColor: const Color(0xFFFDCB6E),
-                    title: '存储管理',
-                    onTap: () {},
-                  ),
-                  _buildDivider(),
-                  _buildListTile(
-                    icon: Icons.security_rounded,
-                    iconBgColor: const Color(0xFFE84393),
-                    title: '权限管理',
-                    onTap: () {},
-                  ),
+                  // _buildDivider(),
+                  // _buildListTile(
+                  //   icon: Icons.equalizer_rounded,
+                  //   iconBgColor: const Color(0xFF00B894),
+                  //   title: '音频设置',
+                  //   onTap: () {},
+                  // ),
+                  // _buildDivider(),
+                  // _buildListTile(
+                  //   icon: Icons.sd_storage_outlined,
+                  //   iconBgColor: const Color(0xFFFDCB6E),
+                  //   title: '存储管理',
+                  //   onTap: () {},
+                  // ),
+                  // _buildDivider(),
+                  // _buildListTile(
+                  //   icon: Icons.security_rounded,
+                  //   iconBgColor: const Color(0xFFE84393),
+                  //   title: '权限管理',
+                  //   onTap: () {},
+                  // ),
                 ]),
                 const SizedBox(height: 20),
-
 
                 // 5. 音乐库管理
                 _buildSectionHeader('音乐库管理'),
@@ -161,7 +160,9 @@ class SettingPage extends ConsumerWidget {
                     iconBgColor: const Color(0xFFB2BEC3),
                     title: '关于',
                     trailingText: 'v1.0.0',
-                    onTap: () {},
+                    onTap: () {
+                      context.push('/setting/about');
+                    },
                   ),
                 ]),
 

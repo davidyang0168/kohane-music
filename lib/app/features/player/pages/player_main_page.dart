@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../setting/lyrics/lyric_settings_page.dart';
 import '../models/play_mode.dart';
 import '../player_provider.dart';
 import 'lyrics_page.dart';
@@ -25,6 +26,12 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
 
   // 记录当前 PageView 的索引。
   int _currentPageIndex = 1;
+
+  // 上次构建 LyricsPage 所用的歌词配置对象。
+  //
+  // 配置对象在 Provider 刷新后会变成新实例；
+  // 用 identical 对比检测"配置已变化"，以此同步锁定状态。
+  Object? _lastLyricSettings;
 
   @override
   void initState() {
@@ -82,6 +89,26 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
     final playMode = ref.watch(playModeProvider);
 
     // ===============================================================
+    // 歌词样式配置
+    //
+    // watch lyricSettingsProvider：
+    //   - 进入播放器时自动从数据库读取；
+    //   - 歌词设置页每次保存成功后会 invalidate 本 Provider，
+    //     这里自动重新读库，修改即时生效，无需重启播放器；
+    //   - 未保存过 / 读取失败时 valueOrNull 为 null，
+    //     LyricsPage 使用默认配置。
+    // ===============================================================
+
+    final lyricSettings = ref.watch(lyricSettingsProvider).value;
+    // 配置被重新加载（对象实例变化）说明 LyricsPage 即将被 key 重建，
+    // 其内部的锁定状态会回到初始值，这里同步重置本地记录，
+    // 否则 PageView 会一直保持禁止滑动、与实际状态不一致。
+    if (!identical(lyricSettings, _lastLyricSettings)) {
+      _lastLyricSettings = lyricSettings;
+      _isLyricsLocked = false;
+    }
+
+    // ===============================================================
     // 歌词页锁定
     // ===============================================================
 
@@ -111,7 +138,7 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
           physics: _isLyricsLocked
               ? const NeverScrollableScrollPhysics()
               : const PageScrollPhysics(parent: ClampingScrollPhysics()),
-              
+
           children: [
             // =========================================================
             // Index 0
@@ -180,6 +207,13 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
             // =========================================================
             LyricsPage(
               // -------------------------------------------------------
+              // key：配置对象变化时强制重建 LyricsPage，
+              // 使其在 initState 阶段读到最新的 styleConfig /
+              // landscapeStyleConfig，无需 LyricsPage 内部做任何
+              // 配置热更新逻辑。
+              // -------------------------------------------------------
+              key: ValueKey(lyricSettings),
+              // -------------------------------------------------------
               // 当前歌曲
               //
               // SongModel -> LyricSongInfo
@@ -202,6 +236,17 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
               // 播放状态
               // -------------------------------------------------------
               isPlaying: isPlaying,
+
+              // -------------------------------------------------------
+              // 歌词样式配置（数据库持久化的用户配置）
+              //
+              // 设置页保存后 Provider 刷新，这里随 build 自动更新，
+              // 修改即时生效。
+              // lockToPortrait 由 LyricsPage 从 styleConfig 中读取，
+              // 横竖屏共用同一个行为开关。
+              // -------------------------------------------------------
+              styleConfig: lyricSettings?.portrait ?? const LyricStyleConfig(),
+              landscapeStyleConfig: lyricSettings?.landscape,
 
               // -------------------------------------------------------
               // 歌词点击跳转

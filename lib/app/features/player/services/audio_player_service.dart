@@ -19,7 +19,10 @@ import 'package:just_audio/just_audio.dart';
 /// PlayerController 不直接操作 just_audio。
 /// 所有底层播放操作统一经过这个 Service。
 class AudioPlayerService {
-  AudioPlayerService() : _player = AudioPlayer();
+  /// [player] 由系统播放栏 Handler（KohaneAudioHandler）创建并传入，
+  /// 保证系统栏按钮和业务层操作同一个播放器。
+  /// 不传时保持原有行为，自己创建一个 AudioPlayer。
+  AudioPlayerService({AudioPlayer? player}) : _player = player ?? AudioPlayer();
 
   final AudioPlayer _player;
 

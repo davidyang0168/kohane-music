@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'package:audio_service/audio_service.dart' hide PlaybackState;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:kohane/app/core/audio/audio_service_initializer.dart';
 import 'package:kohane/app/features/songs/data/models/song_source.dart';
+import '../../core/audio/audio_handler.dart';
 import '../songs/data/models/song_model.dart';
 import '../songs/data/repositories/music_repository.dart';
 import 'data/player_database.dart';
@@ -90,7 +93,7 @@ class PlayerController extends Notifier<PlaybackState?> {
   /// 防止歌曲切换过程中重复处理 currentIndex。
   bool _ignoreIndexChange = false;
 
-    /// 防止切歌/重载播放列表过程中，playing 流把 isPlaying 打成 false 导致 UI 闪烁。
+  /// 防止切歌/重载播放列表过程中，playing 流把 isPlaying 打成 false 导致 UI 闪烁。
   bool _ignorePlayingChange = false;
 
   // =================================================================
@@ -137,7 +140,11 @@ class PlayerController extends Notifier<PlaybackState?> {
   PlaybackState? build() {
     _database = PlayerDatabase.instance;
 
-    _audioPlayer = AudioPlayerService();
+    // >>> 复用系统播放栏 Handler 内部的 AudioPlayer，
+    // >>> 保证系统栏按钮和业务层操作同一个播放器。
+    _audioPlayer = AudioPlayerService(
+      player: AudioServiceInitializer.handler.player,
+    );
 
     _playStatistics = PlayStatisticsService();
 
@@ -152,6 +159,22 @@ class PlayerController extends Notifier<PlaybackState?> {
     // ===============================================================
 
     _restore();
+
+    // ===============================================================
+    // 系统播放栏按钮 -> PlayerController
+    //
+    // 复用 App 现有的 resume / pause / seek / next / previous，
+    // 保证通知栏里的行为和 App 内完全一致。
+    // ===============================================================
+
+    final KohaneAudioHandler handler = AudioServiceInitializer.handler;
+
+    handler
+      ..onPlay = resume
+      ..onPause = pause
+      ..onSeek = seek
+      ..onSkipToNext = next
+      ..onSkipToPrevious = previous;
 
     // ===============================================================
     // Provider 销毁
@@ -376,8 +399,8 @@ class PlayerController extends Notifier<PlaybackState?> {
       // 播完（completed）后 just_audio 的 playing 仍是 true，
       // 但 App 已经停止（_stopAtEnd 置为 false），
       // 不能把 isPlaying 打回 true 造成播放按钮闪烁。
-      final completed = _audioPlayer.playerState.processingState ==
-          ProcessingState.completed;
+      final completed =
+          _audioPlayer.playerState.processingState == ProcessingState.completed;
 
       final isPlaying = (_ignorePlayingChange || completed)
           ? current.isPlaying
@@ -498,6 +521,7 @@ class PlayerController extends Notifier<PlaybackState?> {
       );
     });
   }
+
   // =================================================================
   // 恢复播放器
   // =================================================================
@@ -538,6 +562,9 @@ class PlayerController extends Notifier<PlaybackState?> {
         initialPosition: Duration(milliseconds: restoredState.positionMs),
       );
 
+      // >>> 同步系统播放栏队列。
+      unawaited(_syncSystemQueue(restoredState.queue));
+
       await _applyPlayMode(PlayMode.sequence, persist: false);
     } catch (e, stack) {
       debugPrint(
@@ -570,6 +597,77 @@ class PlayerController extends Notifier<PlaybackState?> {
     }
 
     return paths;
+  }
+
+  // =================================================================
+  // 系统播放栏队列同步
+  // =================================================================
+
+  /// 把歌曲 ID 列表转换成 MediaItem 列表，同步给系统播放栏。
+  ///
+  /// 只影响系统栏的标题 / 歌手 / 封面 / 队列显示，
+  /// 不参与音频播放逻辑，失败时仅打印日志，不影响播放。
+  Future<void> _syncSystemQueue(List<String> songIds) async {
+    final operationId = _operationId;
+
+    try {
+      final repository = MusicRepository();
+
+      final items = <MediaItem>[];
+
+      for (final songId in songIds) {
+        // 播放列表已被更新的操作覆盖，放弃这次同步。
+        if (operationId != _operationId) {
+          return;
+        }
+
+        final song = await repository.getSongById(songId);
+
+        if (song == null) {
+          continue;
+        }
+
+        items.add(_buildMediaItem(song));
+      }
+
+      if (operationId != _operationId) {
+        return;
+      }
+
+      AudioServiceInitializer.handler.syncQueue(items);
+    } catch (e) {
+      debugPrint('同步系统播放栏队列失败: $e');
+    }
+  }
+
+  /// SongModel -> 系统播放栏 MediaItem。
+  MediaItem _buildMediaItem(SongModel song) {
+    // song.duration 是 MusicFile.duration 的字符串形式，
+    // 按毫秒解析；解析失败时系统栏不显示时长，不影响播放
+    // （播放统计等逻辑使用的是播放器的真实时长）。
+    final durationMs = int.tryParse(song.duration);
+
+    final title = (song.title != null && song.title!.trim().isNotEmpty)
+        ? song.title!
+        : song.fileName;
+
+    final artist = (song.artist != null && song.artist!.trim().isNotEmpty)
+        ? song.artist!
+        : '未知歌手';
+
+    return MediaItem(
+      id: song.id,
+      album: (song.album != null && song.album!.trim().isNotEmpty)
+          ? song.album!
+          : '本地音乐',
+      title: title,
+      artist: artist,
+      duration: durationMs != null ? Duration(milliseconds: durationMs) : null,
+      artUri: song.coverThumbnailPath != null
+          ? Uri.file(song.coverThumbnailPath!)
+          : null,
+      extras: {'filePath': song.path},
+    );
   }
 
   // =================================================================
@@ -627,6 +725,9 @@ class PlayerController extends Notifier<PlaybackState?> {
         return;
       }
 
+      // >>> 同步系统播放栏队列。
+      unawaited(_syncSystemQueue(request.songIds));
+
       await _applyPlayMode(ref.read(playModeProvider), persist: false);
 
       if (!ref.mounted || operationId != _operationId) {
@@ -679,13 +780,19 @@ class PlayerController extends Notifier<PlaybackState?> {
     state = current.copyWith(queue: List.unmodifiable(newQueue));
 
     try {
-      final path = await _getSingleSongPath(songId);
+      final song = await _getSingleSong(songId);
 
       if (!ref.mounted) {
         return;
       }
 
-      await _audioPlayer.insertFile(insertIndex, path);
+      await _audioPlayer.insertFile(insertIndex, song.path);
+
+      // >>> 同步系统播放栏队列。
+      AudioServiceInitializer.handler.insertItem(
+        insertIndex,
+        _buildMediaItem(song),
+      );
 
       if (!ref.mounted) {
         return;
@@ -732,13 +839,16 @@ class PlayerController extends Notifier<PlaybackState?> {
     state = current.copyWith(queue: List.unmodifiable(newQueue));
 
     try {
-      final path = await _getSingleSongPath(songId);
+      final song = await _getSingleSong(songId);
 
       if (!ref.mounted) {
         return;
       }
 
-      await _audioPlayer.addFile(path);
+      await _audioPlayer.addFile(song.path);
+
+      // >>> 同步系统播放栏队列。
+      AudioServiceInitializer.handler.addItem(_buildMediaItem(song));
 
       if (!ref.mounted) {
         return;
@@ -760,14 +870,21 @@ class PlayerController extends Notifier<PlaybackState?> {
     }
   }
 
-  /// 获取单首歌曲的文件路径。
-  Future<String> _getSingleSongPath(String songId) async {
+  /// 获取单首歌曲。
+  Future<SongModel> _getSingleSong(String songId) async {
     final repository = MusicRepository();
     final song = await repository.getSongById(songId);
 
     if (song == null || song.path.trim().isEmpty) {
       throw StateError('找不到歌曲文件: $songId');
     }
+
+    return song;
+  }
+
+  /// 获取单首歌曲的文件路径。
+  Future<String> _getSingleSongPath(String songId) async {
+    final song = await _getSingleSong(songId);
 
     return song.path;
   }
@@ -978,8 +1095,8 @@ class PlayerController extends Notifier<PlaybackState?> {
     // 播完（completed）时 just_audio 的 playing 仍是 true，
     // 但实际已经没有声音了。把它当成「未在播放」，
     // 点击播放按钮时走 resume() 从头重播当前歌曲。
-    final completed = _audioPlayer.playerState.processingState ==
-        ProcessingState.completed;
+    final completed =
+        _audioPlayer.playerState.processingState == ProcessingState.completed;
 
     if (!completed && _audioPlayer.playing) {
       await pause();
@@ -1005,8 +1122,7 @@ class PlayerController extends Notifier<PlaybackState?> {
     // 但 playing 会被置成 true，出现「按钮显示暂停、实际没有声音」。
     //
     // 改为从头重播当前歌曲。
-    if (_audioPlayer.playerState.processingState ==
-        ProcessingState.completed) {
+    if (_audioPlayer.playerState.processingState == ProcessingState.completed) {
       await _playIndexSafely(current.currentIndex);
       return;
     }
@@ -1056,6 +1172,9 @@ class PlayerController extends Notifier<PlaybackState?> {
         initialIndex: current.currentIndex,
         initialPosition: Duration(milliseconds: current.positionMs),
       );
+
+      // >>> 同步系统播放栏队列。
+      unawaited(_syncSystemQueue(current.queue));
 
       await _applyPlayMode(ref.read(playModeProvider), persist: false);
 
@@ -1199,9 +1318,7 @@ class PlayerController extends Notifier<PlaybackState?> {
     final newIndex = await _seekToNextSafely();
 
     if (newIndex == null) {
-      debugPrint(
-        '随机播放切换失败: currentIndex=${_audioPlayer.currentIndex}',
-      );
+      debugPrint('随机播放切换失败: currentIndex=${_audioPlayer.currentIndex}');
       return;
     }
 
@@ -1441,6 +1558,9 @@ class PlayerController extends Notifier<PlaybackState?> {
 
     try {
       await _audioPlayer.removeAt(index);
+
+      // >>> 同步系统播放栏队列。
+      AudioServiceInitializer.handler.removeItemAt(index);
 
       if (!ref.mounted || operationId != _operationId) {
         return;
