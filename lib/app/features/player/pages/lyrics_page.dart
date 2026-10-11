@@ -217,21 +217,32 @@ class LyricStyleConfig {
   });
 }
 
-/// 💡 横屏专属默认配置（独立默认值，不复用竖屏默认）。
+/// 💡 横屏专属配置（独立配置类，不再继承 LyricStyleConfig）。
 ///
 /// 适用场景：
 /// - 手机系统级横屏（lockToPortrait=false 时系统跟手旋转进入横屏）；
 /// - App 内部旋转 90° / 270° 后的横屏状态（lockToPortrait=true 时旋转按钮进入横屏）。
 ///
-/// 设计理念（与竖屏默认配置 [LyricStyleConfig] 逐项独立取值）：
-/// 横屏的物理特征与竖屏完全不同——可用"高度"远小于竖屏（歌词行变扁、
-/// 同屏行数少），行宽富余（一行能放更多字），观看距离通常更远
-/// （手机横放会拿远一些），状态栏/挖孔位于屏幕短边（内容需要让出更多边距）。
-/// 因此字号整体上调、左右边距加大、块间距收紧、焦点位置上移、
-/// 水平方向旋转额外偏移加倍；其余开关类默认值与竖屏保持一致。
+/// 设计理念（横屏重构版）：
+/// 横屏歌词渲染已重构为"只显示当前播放行"的单行视图：
+/// - 无副歌词：主歌词用 ScreenTextFontSizer 在整块可用区域内自适应字号填满，直接渲染；
+/// - 有副歌词：副歌词按 [activeSecondaryFontSize] 固定字号，
+///   剩余空间全部留给主歌词继续自适应（主歌词不限上限、能放多大放多大）；
+/// - 播放下一句时，新行从底部滑入、旧行向上滑出淡出（动画时长取 [animationDurationMs]）。
 ///
-/// 注意：lockToPortrait 是页面级行为开关，【不在本类中声明】，
-/// 永远只读基础配置（LyricStyleConfig）中的值，横竖屏共用同一行为。
+/// 因此竖屏那套"非选中行"相关配置（未选中字号/透明度、距离衰减系数、
+/// 焦点比例、块间距等）在横屏已无用武之地，本类【不再提供】；
+/// 选中行透明度（[activeOpacity] / [activeSecondaryOpacity]）仍保留可用。
+///
+/// 注意：
+/// 1. lockToPortrait 是页面级行为开关，【仍在基础配置 LyricStyleConfig 中声明与读取】，
+///    横竖屏共用同一行为；
+/// 2. 歌词解析过滤（filterHeaderMetadata / customMetadataKeywords）与
+///    卡拉OK逐字（karaokeXxx）只在竖屏渲染中生效：
+///    横屏解析统一读基础配置，横屏渲染为纯文本（单行自适应排版下不做逐字裁剪），
+///    本类均不提供对应字段；
+/// 3. Header 的三个"状态栏隐藏时边距"字段与 rotatedExtraPadding* 三个字段
+///    横屏仍在使用（Header 位置微调与手动旋转后的安全区微调）。
 ///
 /// 用法：
 ///   LyricsPage(
@@ -241,139 +252,74 @@ class LyricStyleConfig {
 ///
 /// 也可继承后只覆盖部分字段来自定义横屏样式：
 ///   class MyLandscapeConfig extends LandscapeLyricStyleConfig {
-///     const MyLandscapeConfig({super.activePrimaryFontSize = 34.0});
+///     const MyLandscapeConfig({super.activeSecondaryFontSize = 22.0});
 ///   }
-class LandscapeLyricStyleConfig extends LyricStyleConfig {
+class LandscapeLyricStyleConfig {
   const LandscapeLyricStyleConfig({
     // ═══════════════════════════════════════════════════════════
-    // 字号类：横屏观看距离更远、行宽富余，整体比竖屏默认更大
+    // 字号类：横屏只有"当前行"，主歌词字号由 ScreenTextFontSizer
+    // 自适应（不限上限），唯一固定字号是副歌词
     // ═══════════════════════════════════════════════════════════
 
-    /// 选中的主歌词（第一行）字号
-    /// 横屏默认: 30.0（竖屏默认 26.0，+4.0）
-    /// 取值范围: [16.0 ~ 32.0]
-    /// 理由: 横屏持机距离通常更远，主歌词需要更大字号保持可读性
-    super.activePrimaryFontSize = 130.0,
-
-    /// 选中的副歌词（第二行，翻译或原文）字号
-    /// 横屏默认: 18.0（竖屏默认 16.0，+2.0）
+    /// 副歌词（第二行，翻译或原文）字号——横屏下唯一"固定"的字号，
+    /// 主歌词字号自适应后剩余空间全部留给主歌词
+    /// 横屏默认: 18.0
     /// 取值范围: [12.0 ~ 24.0]
-    /// 理由: 跟随主歌词同比例上调，保持主副字号的视觉层次比例
-    super.activeSecondaryFontSize = 18.0,
+    this.activeSecondaryFontSize = 18.0,
 
-    /// 未选中歌词的最小主字号（距离当前行越远字号缩到越小，此为下限）
-    /// 横屏默认: 16.0（竖屏默认 15.0，+1.0）
-    /// 取值范围: [10.0 ~ 18.0]
-    /// 理由: 横屏行高方向空间紧张，缩小幅度不宜过大，下限相应抬高
-    super.inactiveMinPrimaryFontSize = 16.0,
-
-    /// 未选中歌词的最小副字号
-    /// 横屏默认: 13.0（竖屏默认 12.0，+1.0）
-    /// 取值范围: [8.0 ~ 14.0]
-    /// 理由: 跟随未选中主字号同比例上调
-    super.inactiveMinSecondaryFontSize = 13.0,
+    /// 主歌词自适应字号的最小值（ScreenTextFontSizer 的下限）：
+    /// 超长歌词一行放不下时缩到该值为止（再小失去可读性）
+    /// 横屏默认: 10.0
+    /// 取值范围: [8.0 ~ 16.0]
+    this.minPrimaryFontSize = 10.0,
 
     // ═══════════════════════════════════════════════════════════
-    // 间距类：横屏高度紧张、行宽富余，纵向收紧、横向放宽
+    // 间距类：横屏行宽富余，横向放宽；主副歌词同组间距与竖屏一致
     // ═══════════════════════════════════════════════════════════
 
     /// 主副歌词之间的垂直间距 (px)
     /// 横屏默认: 8.0（与竖屏一致）
     /// 取值范围: [2.0 ~ 16.0]
     /// 理由: 主副歌词属于同一语义组，间距与方向无关，保持竖屏手感
-    super.lineSpacing = 8.0,
-
-    /// 每组歌词块（单句）之间的上下垂直 Padding 间距 (px)
-    /// 横屏默认: 20.0（竖屏默认 24.0，-4.0）
-    /// 取值范围: [12.0 ~ 40.0]
-    /// 理由: 横屏可视高度小，收紧块间距让同屏能显示更多歌词行
-    super.blockPadding = 20.0,
+    this.lineSpacing = 8.0,
 
     /// 歌词左右两侧的边距 Padding (px)
     /// 横屏默认: 48.0（竖屏默认 28.0，+20.0）
     /// 取值范围: [16.0 ~ 48.0]
     /// 理由: 横屏行宽富余，若边距过小歌词一行铺得太宽，阅读时视线追踪
     ///       距离过长易疲劳；加大边距把行长控制在舒适范围
-    super.horizontalPadding = 48.0,
+    this.horizontalPadding = 48.0,
 
     // ═══════════════════════════════════════════════════════════
-    // 透明度类：与竖屏默认完全一致（阅读亮度感受与方向无关）
+    // 透明度类：横屏只渲染选中行，仅保留选中行透明度两项
     // ═══════════════════════════════════════════════════════════
 
-    /// 选中行歌词的透明度 (0.0 ~ 1.0)
-    /// 横屏默认: 1.0（与竖屏一致）
-    super.activeOpacity = 1.0,
+    /// 选中行（当前播放行）主歌词的透明度 (0.0 ~ 1.0)
+    /// 横屏默认: 1.0
+    this.activeOpacity = 1.0,
 
-    /// 选中行副歌词的透明度 (0.0 ~ 1.0)
-    /// 横屏默认: 0.6（与竖屏一致）
-    super.activeSecondaryOpacity = 0.6,
-
-    /// 非选中歌词基础透明度 (0.0 ~ 1.0)
-    /// 横屏默认: 0.15（与竖屏一致）
-    super.inactiveBaseOpacity = 0.15,
-
-    /// 未选中歌词随距离衰减的系数 (每远离一行减少的透明度)
-    /// 横屏默认: 0.03（与竖屏一致）
-    /// 取值范围: [0.03 ~ 0.20]
-    super.opacityDecayFactor = 0.03,
+    /// 选中行（当前播放行）副歌词的透明度 (0.0 ~ 1.0)
+    /// 横屏默认: 0.6
+    this.activeSecondaryOpacity = 0.6,
 
     // ═══════════════════════════════════════════════════════════
-    // 动画与焦点类：动画时长与方向无关，焦点位置上移
+    // 动画类：播放下一句时新行从底部滑入的动画时长
     // ═══════════════════════════════════════════════════════════
 
-    /// 滚动动画持续时长 (毫秒)
-    /// 横屏默认: 380（与竖屏一致）
+    /// 换行动画持续时长 (毫秒)
+    /// 横屏默认: 380（与竖屏滚动一致）
     /// 取值范围: [200 ~ 800]
-    super.animationDurationMs = 380,
-
-    /// 选中歌词处于屏幕高度的比例 (0.0 ~ 1.0，0.5 为正中央)
-    /// 横屏默认: 0.45（竖屏默认 0.40，+0.05）
-    /// 理由: 横屏可视高度小，且底部通常有操作按钮区域，
-    ///       当前行焦点上移可让更多下文歌词可见、避免贴底
-    super.viewportFocusRatio = 0.45,
-
-    /// 是否关闭 mesh_gradient 网格渐变背景的动态效果
-    /// 横屏默认: false（与竖屏一致，开启动效）；
-    /// 横屏画面大、动效更出效果；若长时间横屏停留担心耗电发热，
-    /// 可继承改为 true 关闭动画（背景仍为静态渐变）
-    super.disableMeshAnimation = false,
-    // ═══════════════════════════════════════════════════════════
-    // 解析过滤类：与竖屏默认完全一致
-    // ═══════════════════════════════════════════════════════════
-
-    /// 是否自动过滤开头的制作人员/元数据信息
-    /// 横屏默认: true（与竖屏一致）
-    super.filterHeaderMetadata = true,
-
-    /// 自定义过滤关键字列表，以 "|" 分隔
-    /// 横屏默认: 与竖屏一致（作词|作曲|... 完整关键字串）
-    /// 注意: 修改后需要重新加载歌词才会生效
-    super.customMetadataKeywords =
-        '作词|作曲|填词|谱曲|编曲|词曲|制作人|监制|录音|混音|母带|吉他|贝斯|鼓|钢琴|和声|弦乐|企划|文案|出品|发行|提供|人声|编辑|民乐|戏剧|念白|演唱|OP|SP|Lyricist|Composer|Arranger|Producer|Mixing|Mastering|Guitar|Bass|Drums',
+    this.animationDurationMs = 380,
 
     /// 歌词对齐方式
-    /// 横屏默认: TextAlign.center（与竖屏一致，横屏仍推荐居中）
-    super.lyricAlignment = TextAlign.center,
+    /// 横屏默认: TextAlign.center（横屏仍推荐居中）
+    this.lyricAlignment = TextAlign.center,
 
-    // ═══════════════════════════════════════════════════════════
-    // 卡拉OK逐字类：与竖屏默认完全一致
-    // ═══════════════════════════════════════════════════════════
-
-    /// 是否启用卡拉OK逐字歌词高亮（需要歌词原文行带逐字时间轴）
-    /// 横屏默认: false
-    super.karaokeEnabled = false,
-
-    /// 卡拉OK逐字歌词"已唱部分"的高亮颜色
-    /// 横屏默认: Color(0xFFFFD54F) 暖黄色（与竖屏一致）
-    super.karaokeHighlightColor = const Color(0xFFFFD54F),
-
-    /// 卡拉OK逐字歌词"已唱部分"的字重
-    /// 横屏默认: FontWeight.bold（与竖屏一致）
-    super.karaokeHighlightFontWeight = FontWeight.bold,
-
-    /// 译文行是否也启用逐字高亮（译文行同样需要带逐字时间轴）
-    /// 横屏默认: false（与竖屏一致）
-    super.karaokeTranslationEnabled = false,
+    /// 是否关闭 mesh_gradient 网格渐变背景的动态效果
+    /// 横屏默认: false（开启动效）；横屏画面大、动效更出效果；
+    /// 若长时间横屏停留担心耗电发热，可继承改为 true 关闭动画
+    /// （背景仍为静态渐变）
+    this.disableMeshAnimation = false,
 
     // ═══════════════════════════════════════════════════════════
     // 边距微调类：两套三字段，按 lockToPortrait 模式二选一生效
@@ -385,34 +331,32 @@ class LandscapeLyricStyleConfig extends LyricStyleConfig {
     /// 理由: lockToPortrait=false 系统级横屏时状态栏自动隐藏，
     ///       较基础默认进一步收紧，把锁图标/歌曲信息上移到贴近屏幕顶缘，
     ///       消除状态栏隐藏后顶部大片空白；过小会贴近挖孔/圆角
-    super.headerTopPaddingWhenStatusBarHidden = 4.0,
+    this.headerTopPaddingWhenStatusBarHidden = 4.0,
 
     /// 【lockToPortrait=false 专用】状态栏隐藏时 Header 的底部内边距 (px)
     /// 横屏默认: 0.0（与基础默认一致）
     /// 取值范围: [0.0 ~ 12.0]
-    /// 理由: 横屏高度紧张，Header 与歌词贴近反而显紧凑，
-    ///       不额外撑开；觉得贴得太近时可调大
-    super.headerBottomPaddingWhenStatusBarHidden = 0.0,
+    /// 理由: 横屏高度紧张，Header 与歌词贴近反而显紧凑，不额外撑开
+    this.headerBottomPaddingWhenStatusBarHidden = 0.0,
 
     /// 【lockToPortrait=false 专用】状态栏隐藏时 Header 的左右内边距 (px)
     /// 横屏默认: 20.0（与原布局左右边距一致）
     /// 取值范围: [16.0 ~ 32.0]
     /// 理由: 保持与原布局一致不改变现有视觉效果；
     ///       横屏行宽富余，如需 Header 内容更聚拢居中可加大
-    super.headerHorizontalPaddingWhenStatusBarHidden = 20.0,
+    this.headerHorizontalPaddingWhenStatusBarHidden = 20.0,
 
     /// 【lockToPortrait=true 专用】内部旋转状态下的额外安全区偏移 - 上 (px)
     /// 横屏默认: 8.0（与竖屏一致）
     /// 取值范围: [0.0 ~ 24.0]
-    /// 理由: 横屏上下边缘的系统 inset 压力与竖屏相当，保持竖屏默认即可；
-    ///       仅在手动旋转（90°/180°/270°）时生效，0° 不追加
-    super.rotatedExtraPaddingTop = 8.0,
+    /// 理由: 仅在手动旋转（90°/180°/270°）时生效，0° 不追加
+    this.rotatedExtraPaddingTop = 8.0,
 
     /// 【lockToPortrait=true 专用】内部旋转状态下的额外安全区偏移 - 下 (px)
     /// 横屏默认: 8.0（与竖屏一致）
     /// 取值范围: [0.0 ~ 24.0]
     /// 理由: 同上；如发现旋转后内容底部贴导航手势区再调大
-    super.rotatedExtraPaddingBottom = 8.0,
+    this.rotatedExtraPaddingBottom = 8.0,
 
     /// 【lockToPortrait=true 专用】内部旋转状态下的额外安全区偏移 - 水平 (px)
     /// 横屏默认: 16.0（竖屏默认 8.0，×2）
@@ -420,14 +364,61 @@ class LandscapeLyricStyleConfig extends LyricStyleConfig {
     /// 理由: 横屏时状态栏/挖孔位于屏幕短边，正好对应内容的左/右边缘，
     ///       且横屏字号更大，内容左右两侧需要留出更多呼吸空间；
     ///       这是三个方向中最需要微调的一个
-    super.rotatedExtraPaddingHorizontal = 16.0,
+    this.rotatedExtraPaddingHorizontal = 16.0,
 
     /// 是否隐藏歌曲信息（封面图片 + 标题/歌手文字，即 Header 左半部分）
-    /// 横屏默认: true（与竖屏一致，仍显示封面/标题/歌手）；
-    /// 横屏行宽富余，Header 占用很小，无隐藏必要；
-    /// 若做横屏沉浸模式可继承改为 true
-    super.hideSongInfo = true,
+    /// 横屏默认: true（横屏沉浸式场景默认隐藏，Header 只留旋转/锁定按钮）；
+    /// 如需在横屏保留封面/标题/歌手可继承改为 false
+    this.hideSongInfo = true,
   });
+
+  /// 副歌词（第二行，翻译或原文）字号——横屏下唯一"固定"的字号
+  final double activeSecondaryFontSize;
+
+  /// 主歌词自适应字号的最小值（ScreenTextFontSizer 的下限）
+  final double minPrimaryFontSize;
+
+  /// 主副歌词之间的垂直间距 (px)
+  final double lineSpacing;
+
+  /// 歌词左右两侧的边距 Padding (px)
+  final double horizontalPadding;
+
+  /// 选中行（当前播放行）主歌词的透明度 (0.0 ~ 1.0)
+  final double activeOpacity;
+
+  /// 选中行（当前播放行）副歌词的透明度 (0.0 ~ 1.0)
+  final double activeSecondaryOpacity;
+
+  /// 换行动画持续时长 (毫秒)
+  final int animationDurationMs;
+
+  /// 歌词对齐方式
+  final TextAlign lyricAlignment;
+
+  /// 是否关闭 mesh_gradient 网格渐变背景的动态效果
+  final bool disableMeshAnimation;
+
+  /// 【lockToPortrait=false 专用】状态栏隐藏时 Header 的顶部内边距 (px)
+  final double headerTopPaddingWhenStatusBarHidden;
+
+  /// 【lockToPortrait=false 专用】状态栏隐藏时 Header 的底部内边距 (px)
+  final double headerBottomPaddingWhenStatusBarHidden;
+
+  /// 【lockToPortrait=false 专用】状态栏隐藏时 Header 的左右内边距 (px)
+  final double headerHorizontalPaddingWhenStatusBarHidden;
+
+  /// 【lockToPortrait=true 专用】内部旋转状态下的额外安全区偏移 - 上 (px)
+  final double rotatedExtraPaddingTop;
+
+  /// 【lockToPortrait=true 专用】内部旋转状态下的额外安全区偏移 - 下 (px)
+  final double rotatedExtraPaddingBottom;
+
+  /// 【lockToPortrait=true 专用】内部旋转状态下的额外安全区偏移 - 水平 (px)
+  final double rotatedExtraPaddingHorizontal;
+
+  /// 是否隐藏歌曲信息（封面图片 + 标题/歌手文字，即 Header 左半部分）
+  final bool hideSongInfo;
 }
 
 enum LyricDisplayOrder {
@@ -475,6 +466,125 @@ class LyricLine {
   }
 }
 
+/// 💡 字号自适应结果：最终字号 + 该字号下文本是否完整放得下
+class FontSizeFit {
+  const FontSizeFit({required this.fontSize, required this.fits});
+
+  final double fontSize;
+  final bool fits;
+}
+
+/// 💡 在矩形内用真实排版二分出最大字号。汉字按「宽 = 字号」再封一顶，避免测窄了画出屏幕。
+/// （由 fit_text_sizer 独立工具并入本文件，供横屏单行歌词自适应字号使用；
+///   测量与渲染必须用同一个内缩，见 [insetFor]）
+class ScreenTextFontSizer {
+  const ScreenTextFontSizer({
+    this.minFontSize = 8,
+    this.maxFontSize = 400,
+    this.step = 0.5,
+  });
+
+  final double minFontSize;
+  final double maxFontSize;
+  final double step;
+
+  /// 墨迹会探出 advance，测量和绘制必须用同一个内缩。
+  static double insetFor(double fontSize, TextScaler scaler) {
+    return math.max(4, scaler.scale(fontSize) * 0.04);
+  }
+
+  FontSizeFit fit({
+    required String text,
+    required Size box,
+    required TextStyle style,
+    TextScaler textScaler = TextScaler.noScaling,
+    TextHeightBehavior? textHeightBehavior,
+    Locale? locale,
+    TextAlign textAlign = TextAlign.center,
+    int? maxLines,
+  }) {
+    if (box.width <= 0 || box.height <= 0) {
+      return FontSizeFit(fontSize: minFontSize, fits: false);
+    }
+
+    bool laysOut(double fontSize) {
+      final scaler = textScaler;
+      final inset = insetFor(fontSize, scaler);
+      final maxW = box.width - inset * 2;
+      final maxH = box.height - inset * 2;
+      if (maxW <= 1 || maxH <= 1) return false;
+
+      // 中文满宽。列×行不够时直接否掉，不能只信 TextPainter（回退字体经常量窄）。
+      final scaled = scaler.scale(fontSize);
+      final cols = ((maxW - 1) / scaled).floor();
+      final rows = ((maxH - 1) / (scaled * 1.45)).floor();
+      final count = text.runes.length;
+      if (count > 0 && (cols < 1 || rows < 1 || cols * rows < count)) {
+        return false;
+      }
+
+      final painter = TextPainter(
+        text: TextSpan(
+          text: text,
+          style: style.copyWith(fontSize: fontSize),
+        ),
+        textAlign: textAlign,
+        textDirection: TextDirection.ltr,
+        textScaler: scaler,
+        textHeightBehavior: textHeightBehavior,
+        locale: locale,
+        maxLines: maxLines,
+      )..layout(maxWidth: maxW);
+
+      var widest = 0.0;
+      for (final line in painter.computeLineMetrics()) {
+        if (line.width > widest) widest = line.width;
+      }
+      final ok =
+          !painter.didExceedMaxLines &&
+          widest <= maxW - 1 &&
+          painter.height <= maxH - 1;
+      painter.dispose();
+      return ok;
+    }
+
+    if (text.isEmpty) {
+      return FontSizeFit(fontSize: _snapDown(maxFontSize), fits: true);
+    }
+    if (!laysOut(minFontSize)) {
+      return FontSizeFit(fontSize: minFontSize, fits: false);
+    }
+
+    final upper = math.min(maxFontSize, math.max(box.width, box.height));
+    var low = minFontSize;
+    var high = math.max(minFontSize, upper);
+    for (var i = 0; i < 24; i++) {
+      final mid = (low + high) / 2;
+      if (laysOut(mid)) {
+        low = mid;
+      } else {
+        high = mid;
+      }
+    }
+
+    var size = _snapDown(low);
+    while (size - step >= minFontSize && !laysOut(size)) {
+      size = _snapDown(size - step);
+    }
+    if (!laysOut(size)) {
+      return FontSizeFit(fontSize: minFontSize, fits: false);
+    }
+    return FontSizeFit(fontSize: size, fits: true);
+  }
+
+  double _snapDown(double value) {
+    final clamped = value.clamp(minFontSize, maxFontSize).toDouble();
+    if (step <= 0) return clamped;
+    final steps = ((clamped - minFontSize) / step).floor();
+    return minFontSize + steps * step;
+  }
+}
+
 class LyricsPage extends StatefulWidget {
   final LyricSongInfo? currentSong;
   final Duration position;
@@ -483,7 +593,7 @@ class LyricsPage extends StatefulWidget {
   final LyricStyleConfig styleConfig;
 
   /// 💡 横屏专属配置；不传时横屏使用 [LandscapeLyricStyleConfig] 横屏默认配置
-  final LyricStyleConfig? landscapeStyleConfig;
+  final LandscapeLyricStyleConfig? landscapeStyleConfig;
   final Future<Uint8List?> Function(String songId)? fetchArtworkBytes;
   final ValueChanged<Duration>? onSeek;
   final ValueChanged<bool>? onLockChanged;
@@ -541,9 +651,6 @@ class _LyricsPageState extends State<LyricsPage>
   // 💡 lockToPortrait=false 时：记录"是否已按横屏隐藏状态栏"，
   // 防止 build 每帧重复调用 SystemChrome（状态翻转时才调用一次）
   bool _landscapeStatusBarHidden = false;
-  // 💡 锁定状态下锁图标当前是否可见：锁定后显示 1 秒自动隐藏，点击页面任意位置重新显示
-  bool _lockIconVisible = true;
-  Timer? _lockHideTimer;
 
   @override
   void initState() {
@@ -608,7 +715,9 @@ class _LyricsPageState extends State<LyricsPage>
     }
 
     // 💡 网格动效开关变化（横竖屏配置切换也算）：即时启停动画控制器
-    final bool newMeshDisabled = _effectiveStyleConfig.disableMeshAnimation;
+    final bool newMeshDisabled = _effectiveOrientation == Orientation.landscape
+        ? _effectiveLandscapeConfig.disableMeshAnimation
+        : widget.styleConfig.disableMeshAnimation;
     if (newMeshDisabled != _meshAnimationDisabled) {
       setState(() {
         _meshAnimationDisabled = newMeshDisabled;
@@ -632,15 +741,16 @@ class _LyricsPageState extends State<LyricsPage>
       }
     }
 
-    final LyricStyleConfig newConfig = _effectiveStyleConfig;
-
+    // 💡 歌词解析过滤与对齐读的是基础配置（LyricStyleConfig），
+    // 横屏配置不再提供这些字段，此处统一与基础配置比对
     if (widget.currentSong?.id != oldWidget.currentSong?.id ||
         widget.currentSong?.rawLyrics != oldWidget.currentSong?.rawLyrics ||
-        newConfig.filterHeaderMetadata !=
+        widget.styleConfig.filterHeaderMetadata !=
             _appliedStyleConfig?.filterHeaderMetadata ||
-        newConfig.customMetadataKeywords !=
+        widget.styleConfig.customMetadataKeywords !=
             _appliedStyleConfig?.customMetadataKeywords ||
-        newConfig.lyricAlignment != _appliedStyleConfig?.lyricAlignment) {
+        widget.styleConfig.lyricAlignment !=
+            _appliedStyleConfig?.lyricAlignment) {
       _loadLyricsForCurrentSong();
     }
 
@@ -651,7 +761,8 @@ class _LyricsPageState extends State<LyricsPage>
 
   @override
   void dispose() {
-    // 💡 退出歌词页恢复全部方向，交还系统/宿主 App 控制
+    // 💡 仅在进入页面时真正固定过方向的情况下才恢复全部方向，
+    // 交还系统/宿主 App 控制；未固定（lockToPortrait=false）则不干预
     if (_lockedOrientation) {
       SystemChrome.setPreferredOrientations(const [
         DeviceOrientation.portraitUp,
@@ -662,17 +773,13 @@ class _LyricsPageState extends State<LyricsPage>
     }
     // 💡 恢复系统栏显示（edgeToEdge 为 Android 15+/现代默认模式）
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-    _lockHideTimer?.cancel();
     _meshAnimationController.dispose();
     super.dispose();
   }
 
-  // 💡 当前生效的歌词配置：横屏优先用传入的 landscapeStyleConfig，否则用横屏默认配置
-  LyricStyleConfig get _effectiveStyleConfig {
-    if (_effectiveOrientation == Orientation.landscape) {
-      return widget.landscapeStyleConfig ?? const LandscapeLyricStyleConfig();
-    }
-    return widget.styleConfig;
+  // 💡 当前生效的横屏配置：不传时用横屏默认配置
+  LandscapeLyricStyleConfig get _effectiveLandscapeConfig {
+    return widget.landscapeStyleConfig ?? const LandscapeLyricStyleConfig();
   }
 
   // 💡 当前生效的方向：界面方向叠加手动旋转（90°/270° 时横竖互换，180° 方向不变）。
@@ -734,17 +841,26 @@ class _LyricsPageState extends State<LyricsPage>
         break;
     }
 
-    // 💡 内部旋转状态下追加配置的额外安全区偏移（横屏用横屏配置的默认值）：
+    // 💡 内部旋转状态下追加配置的额外安全区偏移（横屏读横屏配置的默认值）：
     // 上/下/水平三个方向分别控制
     if (t != 0) {
-      final LyricStyleConfig config = _effectiveStyleConfig;
+      final bool isLandscape = _effectiveOrientation == Orientation.landscape;
+      final double extraTop = isLandscape
+          ? _effectiveLandscapeConfig.rotatedExtraPaddingTop
+          : widget.styleConfig.rotatedExtraPaddingTop;
+      final double extraBottom = isLandscape
+          ? _effectiveLandscapeConfig.rotatedExtraPaddingBottom
+          : widget.styleConfig.rotatedExtraPaddingBottom;
+      final double extraHorizontal = isLandscape
+          ? _effectiveLandscapeConfig.rotatedExtraPaddingHorizontal
+          : widget.styleConfig.rotatedExtraPaddingHorizontal;
       result =
           result +
           EdgeInsets.only(
-            left: config.rotatedExtraPaddingHorizontal,
-            right: config.rotatedExtraPaddingHorizontal,
-            top: config.rotatedExtraPaddingTop,
-            bottom: config.rotatedExtraPaddingBottom,
+            left: extraHorizontal,
+            right: extraHorizontal,
+            top: extraTop,
+            bottom: extraBottom,
           );
     }
 
@@ -791,23 +907,6 @@ class _LyricsPageState extends State<LyricsPage>
     } else {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     }
-  }
-
-  // 💡 锁定状态下唤起锁图标：立即显示并重置 1 秒隐藏计时；
-  // 点击页面任意位置（歌词区经 CanvasLyricView.onLockedTap、其余区域经外层 GestureDetector）触发
-  void _revealLockIconTemporarily() {
-    _lockHideTimer?.cancel();
-    if (!mounted) return;
-    setState(() {
-      _lockIconVisible = true;
-    });
-    _lockHideTimer = Timer(const Duration(seconds: 1), () {
-      if (mounted && _isLocked) {
-        setState(() {
-          _lockIconVisible = false;
-        });
-      }
-    });
   }
 
   Future<void> _loadLyricsForCurrentSong() async {
@@ -857,7 +956,7 @@ class _LyricsPageState extends State<LyricsPage>
       debugPrint("加载或解析歌词失败: $e");
     } finally {
       // 💡 记录本次解析使用的生效配置，供 didUpdateWidget 比对差异
-      _appliedStyleConfig = _effectiveStyleConfig;
+      _appliedStyleConfig = widget.styleConfig;
 
       if (mounted && _currentLoadingSongId == songId) {
         setState(() {
@@ -1096,9 +1195,8 @@ class _LyricsPageState extends State<LyricsPage>
   Widget build(BuildContext context) {
     super.build(context);
 
-    // 💡 当前生效的歌词配置（横竖屏独立）：旋转后此处立即切换，
-    // CanvasLyricView 检测到 styleConfig 变化会立刻重新测量并应用（如字体变大）
-    final LyricStyleConfig effectiveConfig = _effectiveStyleConfig;
+    // 💡 当前生效方向：横屏走重构后的单行歌词视图，竖屏沿用原有滚动列表
+    final bool isLandscape = _effectiveOrientation == Orientation.landscape;
 
     // 💡 方式B：手动计算当前旋转角度下内容应有的安全区内边距（每次 build 重新计算）
     final EdgeInsets contentPadding = _computeContentPadding(
@@ -1124,116 +1222,118 @@ class _LyricsPageState extends State<LyricsPage>
       }
     }
 
-    // 💡 外层点击监听：锁定状态下点击 Header 等歌词区之外的任意位置时唤起锁图标
-    //（歌词区域内的点击由 CanvasLyricView.onLockedTap 上报，见 _handleTapUp）
-    Widget body = GestureDetector(
-      onTap: () {
-        if (_isLocked) _revealLockIconTemporarily();
-      },
-      child: Scaffold(
-        backgroundColor: Colors.black,
-        body: Stack(
-          children: [
-            Positioned.fill(
-              child: _blurArtworkBytes != null
-                  ? AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 600),
-                      child: Image.memory(
-                        _blurArtworkBytes!,
-                        key: ValueKey(_currentLoadingSongId),
-                        fit: BoxFit.cover,
-                        width: double.infinity,
-                        height: double.infinity,
-                      ),
-                    )
-                  : Container(color: const Color(0xFF121212)),
-            ),
-
-            Positioned.fill(
-              child: ClipRect(
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
-                  child: Container(color: Colors.black.withOpacity(0.2)),
-                ),
-              ),
-            ),
-
-            // 💡 网格渐变背景：按配置决定动/静渲染；
-            // 关闭动效时取进度 0.5 的一帧做静态渲染（动画控制器已停止，无额外开销）
-            Positioned.fill(
-              child: _meshAnimationDisabled
-                  ? Opacity(
-                      opacity: 0.65,
-                      child: MeshGradient(
-                        points: _buildMeshPoints(0.5),
-                        options: MeshGradientOptions(blend: 4.0),
-                      ),
-                    )
-                  : AnimatedBuilder(
-                      animation: _meshAnimationController,
-                      builder: (context, child) {
-                        final progress = _meshAnimationController.value;
-                        return Opacity(
-                          opacity: 0.65,
-                          child: MeshGradient(
-                            points: _buildMeshPoints(progress),
-                            options: MeshGradientOptions(blend: 4.0),
-                          ),
-                        );
-                      },
+    Widget body = Scaffold(
+      backgroundColor: Colors.black,
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: _blurArtworkBytes != null
+                ? AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 600),
+                    child: Image.memory(
+                      _blurArtworkBytes!,
+                      key: ValueKey(_currentLoadingSongId),
+                      fit: BoxFit.cover,
+                      width: double.infinity,
+                      height: double.infinity,
                     ),
-            ),
+                  )
+                : Container(color: const Color(0xFF121212)),
+          ),
 
-            Positioned.fill(
-              child: Container(color: Colors.black.withOpacity(0.25)),
-            ),
-
-            // 💡 方式B：用计算出的 contentPadding 替代 SafeArea，
-            // 保证旋转后内容避开状态栏/挖孔区，且方向随旋转角度正确变化
-            Padding(
-              padding: contentPadding,
-              child: Column(
-                children: [
-                  _buildHeader(widget.currentSong),
-
-                  Expanded(
-                    child: _isLoadingLyrics
-                        ? const Center(
-                            child: CircularProgressIndicator(
-                              color: Colors.white54,
-                            ),
-                          )
-                        : _lyricLines.isEmpty
-                        ? const Center(
-                            child: Text(
-                              "暂无歌词",
-                              style: TextStyle(
-                                color: Colors.white54,
-                                fontSize: 16,
-                              ),
-                            ),
-                          )
-                        : CanvasLyricView(
-                            lyricLines: _lyricLines,
-                            currentIndex: _currentLyricIndex,
-                            isLocked: _isLocked,
-                            displayOrder: widget.displayOrder,
-                            styleConfig: effectiveConfig, // 💡 当前方向对应的配置
-                            position: widget.position, // 💡 传入播放进度，用于卡拉OK逐字高亮
-                            onLyricTap: (time) {
-                              widget.onSeek?.call(time);
-                            },
-                            // 💡 锁定状态下点击歌词区域：唤起锁图标（不触发 seek）
-                            onLockedTap: () {
-                              if (_isLocked) _revealLockIconTemporarily();
-                            },
-                          ),
-                  ),
-                ],
+          Positioned.fill(
+            child: ClipRect(
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
+                child: Container(color: Colors.black.withOpacity(0.2)),
               ),
             ),
-          ],
-        ),
+          ),
+
+          // 💡 网格渐变背景：按配置决定动/静渲染；
+          // 关闭动效时取进度 0.5 的一帧做静态渲染（动画控制器已停止，无额外开销）
+          Positioned.fill(
+            child: _meshAnimationDisabled
+                ? Opacity(
+                    opacity: 0.65,
+                    child: MeshGradient(
+                      points: _buildMeshPoints(0.5),
+                      options: MeshGradientOptions(blend: 4.0),
+                    ),
+                  )
+                : AnimatedBuilder(
+                    animation: _meshAnimationController,
+                    builder: (context, child) {
+                      final progress = _meshAnimationController.value;
+                      return Opacity(
+                        opacity: 0.65,
+                        child: MeshGradient(
+                          points: _buildMeshPoints(progress),
+                          options: MeshGradientOptions(blend: 4.0),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+
+          Positioned.fill(
+            child: Container(color: Colors.black.withOpacity(0.25)),
+          ),
+
+          // 💡 方式B：用计算出的 contentPadding 替代 SafeArea，
+          // 保证旋转后内容避开状态栏/挖孔区，且方向随旋转角度正确变化
+          Padding(
+            padding: contentPadding,
+            child: Column(
+              children: [
+                _buildHeader(widget.currentSong),
+
+                Expanded(
+                  child: _isLoadingLyrics
+                      ? const Center(
+                          child: CircularProgressIndicator(
+                            color: Colors.white54,
+                          ),
+                        )
+                      : _lyricLines.isEmpty
+                      ? const Center(
+                          child: Text(
+                            "暂无歌词",
+                            style: TextStyle(
+                              color: Colors.white54,
+                              fontSize: 16,
+                            ),
+                          ),
+                        )
+                      // 💡 横屏：只渲染当前播放行（新行从底部滑入）；
+                      //    竖屏：沿用原有整列滚动列表，二者互不影响
+                      : isLandscape
+                      ? LandscapeLyricView(
+                          lyricLines: _lyricLines,
+                          currentIndex: _currentLyricIndex,
+                          isLocked: _isLocked,
+                          displayOrder: widget.displayOrder,
+                          styleConfig: _effectiveLandscapeConfig,
+                          onLyricTap: (time) {
+                            widget.onSeek?.call(time);
+                          },
+                        )
+                      : CanvasLyricView(
+                          lyricLines: _lyricLines,
+                          currentIndex: _currentLyricIndex,
+                          isLocked: _isLocked,
+                          displayOrder: widget.displayOrder,
+                          styleConfig: widget.styleConfig,
+                          position: widget.position, // 💡 传入播放进度，用于卡拉OK逐字高亮
+                          onLyricTap: (time) {
+                            widget.onSeek?.call(time);
+                          },
+                        ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
 
@@ -1263,7 +1363,11 @@ class _LyricsPageState extends State<LyricsPage>
 
   Widget _buildHeader(LyricSongInfo? song) {
     // 💡 按当前生效方向读取配置：横屏/竖屏可独立控制是否隐藏歌曲信息、Header 边距等
-    final LyricStyleConfig config = _effectiveStyleConfig;
+    final bool isLandscape = _effectiveOrientation == Orientation.landscape;
+    final LandscapeLyricStyleConfig landscapeConfig = _effectiveLandscapeConfig;
+    final bool hideSongInfo = isLandscape
+        ? landscapeConfig.hideSongInfo
+        : widget.styleConfig.hideSongInfo;
 
     // 💡 lockToPortrait=false 且横屏：状态栏已被 build 中的逻辑自动隐藏，
     // Header 改用配置的三个边距值（默认整体收紧），消除状态栏隐藏后的顶部空白；
@@ -1272,13 +1376,19 @@ class _LyricsPageState extends State<LyricsPage>
         !widget.styleConfig.lockToPortrait &&
         MediaQuery.of(context).orientation == Orientation.landscape;
     final double headerTop = statusBarHidden
-        ? config.headerTopPaddingWhenStatusBarHidden
+        ? (isLandscape
+              ? landscapeConfig.headerTopPaddingWhenStatusBarHidden
+              : widget.styleConfig.headerTopPaddingWhenStatusBarHidden)
         : 12.0;
     final double headerBottom = statusBarHidden
-        ? config.headerBottomPaddingWhenStatusBarHidden
+        ? (isLandscape
+              ? landscapeConfig.headerBottomPaddingWhenStatusBarHidden
+              : widget.styleConfig.headerBottomPaddingWhenStatusBarHidden)
         : 0.0;
     final double headerHorizontal = statusBarHidden
-        ? config.headerHorizontalPaddingWhenStatusBarHidden
+        ? (isLandscape
+              ? landscapeConfig.headerHorizontalPaddingWhenStatusBarHidden
+              : widget.styleConfig.headerHorizontalPaddingWhenStatusBarHidden)
         : 20.0;
 
     return Padding(
@@ -1291,7 +1401,7 @@ class _LyricsPageState extends State<LyricsPage>
       child: Row(
         children: [
           // 💡 歌曲信息（封面 + 标题/歌手）：受 hideSongInfo 控制
-          if (!config.hideSongInfo) ...[
+          if (!hideSongInfo) ...[
             ClipRRect(
               borderRadius: BorderRadius.circular(8),
               child: Container(
@@ -1363,35 +1473,18 @@ class _LyricsPageState extends State<LyricsPage>
               ),
             ),
 
-          // 💡 锁定按钮：未锁定时常显；锁定后 1 秒无操作自动隐藏
-          //（Visibility 保持占位，隐藏时不引起布局抖动），
-          // 点击页面任意位置重新显示并重置计时
-          Visibility(
-            maintainSize: true,
-            maintainAnimation: true,
-            maintainState: true,
-            visible: !_isLocked || _lockIconVisible,
-            child: IconButton(
-              icon: Icon(
-                _isLocked ? Icons.lock : Icons.lock_open,
-                color: _isLocked ? Colors.white : Colors.white54,
-                size: 22,
-              ),
-              onPressed: () {
-                setState(() {
-                  _isLocked = !_isLocked;
-                });
-                widget.onLockChanged?.call(_isLocked);
-                if (_isLocked) {
-                  // 💡 刚锁定时：显示锁图标并启动 1 秒自动隐藏
-                  _revealLockIconTemporarily();
-                } else {
-                  // 💡 解锁时：取消隐藏计时，恢复常显
-                  _lockHideTimer?.cancel();
-                  _lockIconVisible = true;
-                }
-              },
+          IconButton(
+            icon: Icon(
+              _isLocked ? Icons.lock : Icons.lock_open,
+              color: _isLocked ? Colors.white : Colors.white54,
+              size: 22,
             ),
+            onPressed: () {
+              setState(() {
+                _isLocked = !_isLocked;
+              });
+              widget.onLockChanged?.call(_isLocked);
+            },
           ),
         ],
       ),
@@ -1408,19 +1501,15 @@ class CanvasLyricView extends StatefulWidget {
   final Duration position; // 💡 当前播放进度（卡拉OK逐字高亮用）
   final Function(Duration time)? onLyricTap;
 
-  /// 💡 锁定状态下点击歌词区域的回调（用于唤起锁图标，不触发 seek）
-  final VoidCallback? onLockedTap;
-
   const CanvasLyricView({
     super.key,
     required this.lyricLines,
     required this.currentIndex,
     required this.styleConfig,
-    required this.position,
+    required this.position, // 💡 新增
     this.isLocked = false,
     this.displayOrder = LyricDisplayOrder.translationFirst,
     this.onLyricTap,
-    this.onLockedTap, // 💡 新增
   });
 
   @override
@@ -1441,9 +1530,6 @@ class _CanvasLyricViewState extends State<CanvasLyricView>
   Timer? _resumeTimer;
 
   Size? _lastMeasuredSize; // 💡 最近一次测量时的布局尺寸（用于检测宽高变化后重新测量）
-  // 💡 字体适配缩放系数（0.5 ~ 1.0）：由最长歌词行的原始宽度决定，
-  // 超长行自动缩小全局字号，保证每行歌词在屏幕内完整显示
-  double _fontFitScale = 1.0;
 
   @override
   void initState() {
@@ -1505,43 +1591,6 @@ class _CanvasLyricViewState extends State<CanvasLyricView>
     final isOriginalFirst =
         widget.displayOrder == LyricDisplayOrder.originalFirst;
 
-    // 💡 字体适配：逐行测量完整文本的原始宽度（主行按主字号、副行按副字号），
-    // 若某行超过可用宽度，按比例缩小全局字号，保证每行歌词不换行、完整显示
-    double requiredScale = 1.0;
-    for (var line in widget.lyricLines) {
-      final rawPrimary = isOriginalFirst ? line.text : line.translation;
-      final rawSecondary = isOriginalFirst ? line.translation : line.text;
-
-      final String? topText = (rawPrimary != null && rawPrimary.isNotEmpty)
-          ? rawPrimary
-          : rawSecondary;
-      final String? bottomText = (rawPrimary != null && rawPrimary.isNotEmpty)
-          ? rawSecondary
-          : null;
-
-      if (topText != null && topText.isNotEmpty) {
-        final double w = _textWidthUnbounded(
-          topText,
-          widget.styleConfig.activePrimaryFontSize,
-        );
-        if (w > maxTextWidth) {
-          requiredScale = math.min(requiredScale, maxTextWidth / w);
-        }
-      }
-      if (bottomText != null && bottomText.isNotEmpty) {
-        final double w = _textWidthUnbounded(
-          bottomText,
-          widget.styleConfig.activeSecondaryFontSize,
-        );
-        if (w > maxTextWidth) {
-          requiredScale = math.min(requiredScale, maxTextWidth / w);
-        }
-      }
-    }
-    // 💡 最小缩到 50%：极端长句宁可换行也不缩到不可读；
-    // 如需"保证绝对完整显示"可将下限 0.5 改小
-    _fontFitScale = requiredScale.clamp(0.5, 1.0);
-
     for (var line in widget.lyricLines) {
       double itemHeight = 0;
 
@@ -1560,9 +1609,7 @@ class _CanvasLyricViewState extends State<CanvasLyricView>
           text: TextSpan(
             text: topText,
             style: TextStyle(
-              // 💡 应用字体适配缩放后的字号测量高度
-              fontSize:
-                  widget.styleConfig.activePrimaryFontSize * _fontFitScale,
+              fontSize: widget.styleConfig.activePrimaryFontSize,
               fontWeight: FontWeight.bold,
               height: 1.25,
             ),
@@ -1578,9 +1625,7 @@ class _CanvasLyricViewState extends State<CanvasLyricView>
           text: TextSpan(
             text: bottomText,
             style: TextStyle(
-              // 💡 应用字体适配缩放后的字号测量高度
-              fontSize:
-                  widget.styleConfig.activeSecondaryFontSize * _fontFitScale,
+              fontSize: widget.styleConfig.activeSecondaryFontSize,
               fontWeight: FontWeight.w600,
               height: 1.2,
             ),
@@ -1602,19 +1647,6 @@ class _CanvasLyricViewState extends State<CanvasLyricView>
     _lastMeasuredSize = renderBox?.size;
     _animateToCurrentIndex();
   }
-
-  // 💡 测量文本在无宽度限制下的原始宽度（用于字体适配缩放计算）
-  double _textWidthUnbounded(String text, double fontSize) {
-    final tp = TextPainter(
-      text: TextSpan(
-        text: text,
-        style: TextStyle(fontSize: fontSize, fontWeight: FontWeight.bold),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    return tp.width;
-  }
-  
 
   void _animateToCurrentIndex() {
     if (_lineOffsets.isEmpty) return;
@@ -1698,12 +1730,7 @@ class _CanvasLyricViewState extends State<CanvasLyricView>
   }
 
   void _handleTapUp(TapUpDetails details) {
-    // 💡 锁定状态下点击歌词区域：不触发 seek，改为通知父级唤起锁图标
-    if (widget.isLocked) {
-      widget.onLockedTap?.call();
-      return;
-    }
-    if (widget.onLyricTap == null) return;
+    if (widget.isLocked || widget.onLyricTap == null) return;
 
     final clickY = details.localPosition.dy + _currentOffsetY;
 
@@ -1725,7 +1752,7 @@ class _CanvasLyricViewState extends State<CanvasLyricView>
     }
 
     // 💡 检测自身布局尺寸变化（如 App 内部旋转 90°/270° 后宽高互换），变化后重新测量，
-    // 保证横屏配置（字体、间距等）在旋转后立即生效，同时重算字体适配缩放
+    // 保证横屏配置（字体、间距等）在旋转后立即生效
     if (_lineHeights.isNotEmpty) {
       final renderBox = context.findRenderObject() as RenderBox?;
       final Size? currentSize = renderBox?.size;
@@ -1754,7 +1781,6 @@ class _CanvasLyricViewState extends State<CanvasLyricView>
           offsetY: _currentOffsetY,
           isUserDragging: _isUserDragging, // 💡 传给绘制层
           currentPosition: widget.position, // 💡 传给绘制层，用于卡拉OK逐字高亮
-          fontScale: _fontFitScale, // 💡 传给绘制层，超长歌词行自动缩小的系数
         ),
       ),
     );
@@ -1771,7 +1797,6 @@ class LyricPainter extends CustomPainter {
   final double offsetY;
   final bool isUserDragging; // 💡 是否处于手势滑动状态
   final Duration currentPosition; // 💡 当前播放进度（卡拉OK逐字高亮用）
-  final double fontScale; // 💡 字体适配缩放系数：最长歌词行超宽时自动缩小，保证完整显示
 
   LyricPainter({
     required this.lyricLines,
@@ -1782,8 +1807,7 @@ class LyricPainter extends CustomPainter {
     required this.lineHeights,
     required this.offsetY,
     required this.isUserDragging,
-    required this.currentPosition,
-    required this.fontScale, // 💡 新增
+    required this.currentPosition, // 💡 新增
   });
 
   @override
@@ -1891,10 +1915,6 @@ class LyricPainter extends CustomPainter {
                 );
         }
       }
-
-      // 💡 应用字体适配缩放：超长歌词行自动缩小字号，保证在屏幕内完整显示
-      primaryFontSize *= fontScale;
-      secondaryFontSize *= fontScale;
 
       final Color primaryColor = Colors.white.withOpacity(primaryOpacity);
       final Color secondaryColor = Colors.white.withOpacity(secondaryOpacity);
@@ -2177,7 +2197,359 @@ class LyricPainter extends CustomPainter {
         oldDelegate.styleConfig != styleConfig ||
         oldDelegate.lyricLines != lyricLines ||
         oldDelegate.isUserDragging != isUserDragging ||
-        oldDelegate.currentPosition != currentPosition || // 💡 播放进度变化需重绘
-        oldDelegate.fontScale != fontScale; // 💡 字体适配缩放变化需重绘
+        oldDelegate.currentPosition != currentPosition; // 💡 播放进度变化需重绘
+  }
+}
+
+/// 💡 横屏歌词视图：只渲染"当前播放行"的单行歌词视图（横屏重构版）。
+///
+/// 与竖屏 CanvasLyricView（整列滚动列表）不同，本视图：
+/// 1. 只渲染当前播放的一行，其余行【完全不创建、不渲染】（退场中的上一行
+///    仅在换行动画期间短暂存在，动画结束立即从树上移除）；
+/// 2. 无副歌词：主歌词用 ScreenTextFontSizer 在整块可用区域内自适应字号，直接渲染；
+///    有副歌词：副歌词按配置固定字号（activeSecondaryFontSize），
+///    剩余空间全部留给主歌词继续自适应；
+/// 3. 播放到下一句时：新行从底部滑入、旧行向上滑出淡出（与竖屏滚动一致的
+///    "上移"观感），动画时长取横屏配置的 animationDurationMs；
+/// 4. 点击当前行 Seek、锁定后禁用点击，行为与竖屏一致；
+/// 5. 横屏为纯文本渲染，不做卡拉OK逐字高亮（单行自适应排版下逐字裁剪意义不大，
+///    且横屏默认配置本就不开卡拉OK）。
+class LandscapeLyricView extends StatefulWidget {
+  final List<LyricLine> lyricLines;
+  final int currentIndex;
+  final bool isLocked;
+  final LyricDisplayOrder displayOrder;
+  final LandscapeLyricStyleConfig styleConfig;
+  final Function(Duration time)? onLyricTap;
+
+  const LandscapeLyricView({
+    super.key,
+    required this.lyricLines,
+    required this.currentIndex,
+    required this.styleConfig,
+    this.isLocked = false,
+    this.displayOrder = LyricDisplayOrder.translationFirst,
+    this.onLyricTap,
+  });
+
+  @override
+  State<LandscapeLyricView> createState() => _LandscapeLyricViewState();
+}
+
+class _LandscapeLyricViewState extends State<LandscapeLyricView>
+    with SingleTickerProviderStateMixin {
+  // 💡 正在进场（当前应显示）的行下标；-1 表示当前无播放行（前奏/间奏/进度回退），整屏留空
+  int _incomingIndex = -1;
+  // 💡 正在退场（上一行）的行下标；动画播完后从树上移除，不再渲染
+  int _outgoingIndex = -1;
+
+  late AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: Duration(milliseconds: widget.styleConfig.animationDurationMs),
+    );
+    // 💡 进入页面时直接显示当前行（切歌/首次加载不做滑入动画）
+    _incomingIndex = widget.currentIndex;
+    _controller.value = 1.0;
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(covariant LandscapeLyricView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+
+    // 💡 切歌/歌词重载：重置到直接显示状态，不做滑入动画
+    if (oldWidget.lyricLines != widget.lyricLines) {
+      _incomingIndex = widget.currentIndex;
+      _outgoingIndex = -1;
+      _controller.value = 1.0;
+      return;
+    }
+
+    // 💡 动画时长随配置更新（横屏配置热切换时生效）
+    if (oldWidget.styleConfig != widget.styleConfig &&
+        oldWidget.styleConfig.animationDurationMs !=
+            widget.styleConfig.animationDurationMs) {
+      _controller.duration = Duration(
+        milliseconds: widget.styleConfig.animationDurationMs,
+      );
+    }
+
+    if (widget.currentIndex == oldWidget.currentIndex) return;
+
+    // 💡 进度回到第一行之前（如用户拖动到开头）：旧行向上滑出，不显示新行
+    if (widget.currentIndex < 0) {
+      if (_incomingIndex >= 0) {
+        setState(() {
+          _outgoingIndex = _incomingIndex;
+          _incomingIndex = -1;
+        });
+        _controller.forward(from: 0);
+      }
+      return;
+    }
+
+    // 💡 播放行切换：旧行向上滑出淡出，新行从底部滑入（与竖屏一致的上移观感）
+    if (widget.currentIndex != _incomingIndex) {
+      setState(() {
+        _outgoingIndex = _incomingIndex;
+        _incomingIndex = widget.currentIndex;
+      });
+      if (_outgoingIndex >= 0) {
+        _controller.forward(from: 0);
+      } else {
+        // 💡 上一状态无显示行（如前奏结束进第一句）：直接显示，不做滑入
+        _controller.value = 1.0;
+      }
+    }
+  }
+
+  void _handleTap() {
+    if (widget.isLocked || widget.onLyricTap == null) return;
+    if (_incomingIndex < 0 || _incomingIndex >= widget.lyricLines.length) {
+      return;
+    }
+    widget.onLyricTap!(widget.lyricLines[_incomingIndex].time);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final List<Widget> children = [];
+
+    // 💡 退场行：仅在换行动画进行中渲染，动画结束后立即移除（不渲染任何非当前行）
+    if (_outgoingIndex >= 0 &&
+        _outgoingIndex < widget.lyricLines.length &&
+        _controller.value < 1.0) {
+      children.add(
+        _buildAnimatedLine(
+          index: _outgoingIndex,
+          from: Offset.zero,
+          to: const Offset(0, -0.6),
+          opacityFrom: 1.0,
+          opacityTo: 0.0,
+        ),
+      );
+    }
+
+    // 💡 进场行：从底部（下方 60% 屏幕高度的位置）滑入到居中位置
+    if (_incomingIndex >= 0 && _incomingIndex < widget.lyricLines.length) {
+      children.add(
+        _buildAnimatedLine(
+          index: _incomingIndex,
+          from: const Offset(0, 0.6),
+          to: Offset.zero,
+          opacityFrom: 1.0,
+          opacityTo: 1.0,
+        ),
+      );
+    }
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: _handleTap,
+      child: Stack(children: children),
+    );
+  }
+
+  Widget _buildAnimatedLine({
+    required int index,
+    required Offset from,
+    required Offset to,
+    required double opacityFrom,
+    required double opacityTo,
+  }) {
+    final LyricLine line = widget.lyricLines[index];
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return AnimatedBuilder(
+          animation: _controller,
+          // 💡 child（行内容）只构建一次，动画每帧只重算位移/透明度
+          child: _LandscapeLineContent(
+            line: line,
+            displayOrder: widget.displayOrder,
+            styleConfig: widget.styleConfig,
+          ),
+          builder: (context, child) {
+            final double t = Curves.easeOutCubic.transform(_controller.value);
+            final Offset fraction = Offset.lerp(from, to, t)!;
+            final double opacity = lerpDouble(opacityFrom, opacityTo, t)!;
+            return Transform.translate(
+              offset: Offset(
+                fraction.dx * constraints.maxWidth,
+                fraction.dy * constraints.maxHeight,
+              ),
+              child: Opacity(opacity: opacity, child: child),
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+/// 💡 横屏单行歌词内容：
+/// - 无副歌词：主歌词用 ScreenTextFontSizer 在整块可用区域内自适应字号，直接渲染；
+/// - 有副歌词：副歌词按配置固定字号（activeSecondaryFontSize），先量出实际高度，
+///   主歌词在剩余空间内继续用 ScreenTextFontSizer 自适应（剩余空间全部给主歌词）。
+/// 测量与渲染共用同一份样式（inherit: false + 显式字体族），
+/// 避免 TextPainter 与 Text 因默认字体解析不同而"量窄画宽"。
+class _LandscapeLineContent extends StatelessWidget {
+  final LyricLine line;
+  final LyricDisplayOrder displayOrder;
+  final LandscapeLyricStyleConfig styleConfig;
+
+  const _LandscapeLineContent({
+    required this.line,
+    required this.displayOrder,
+    required this.styleConfig,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final bool isOriginalFirst =
+        displayOrder == LyricDisplayOrder.originalFirst;
+    final rawPrimary = isOriginalFirst ? line.text : line.translation;
+    final rawSecondary = isOriginalFirst ? line.translation : line.text;
+
+    final String? topText = (rawPrimary != null && rawPrimary.isNotEmpty)
+        ? rawPrimary
+        : rawSecondary;
+    final String? bottomText = (rawPrimary != null && rawPrimary.isNotEmpty)
+        ? rawSecondary
+        : null;
+
+    if (topText == null || topText.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    final defaults = DefaultTextStyle.of(context).style;
+    final TextScaler textScaler = MediaQuery.textScalerOf(context);
+    final TextHeightBehavior? textHeightBehavior = DefaultTextStyle.of(
+      context,
+    ).textHeightBehavior;
+    final Locale? locale = Localizations.maybeLocaleOf(context);
+
+    // 💡 测量与渲染共用同一份样式（inherit: false + 显式字体族），
+    // 避免 TextPainter 与 Text 因默认字体解析不同而量窄画宽
+    TextStyle buildBaseStyle({
+      required Color color,
+      required FontWeight fontWeight,
+      required double height,
+    }) {
+      return TextStyle(
+        inherit: false,
+        color: color,
+        fontFamily: defaults.fontFamily,
+        fontFamilyFallback: defaults.fontFamilyFallback,
+        fontWeight: fontWeight,
+        height: height,
+      );
+    }
+
+    final TextStyle primaryBase = buildBaseStyle(
+      color: Colors.white.withOpacity(styleConfig.activeOpacity),
+      fontWeight: FontWeight.bold,
+      height: 1.25,
+    );
+    final TextStyle secondaryBase = buildBaseStyle(
+      color: Colors.white.withOpacity(styleConfig.activeSecondaryOpacity),
+      fontWeight: FontWeight.w600,
+      height: 1.2,
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final double maxTextWidth =
+            constraints.maxWidth - styleConfig.horizontalPadding * 2;
+
+        // 💡 主歌词自适应字号器：下限取横屏配置 minPrimaryFontSize
+        final ScreenTextFontSizer primarySizer = ScreenTextFontSizer(
+          minFontSize: styleConfig.minPrimaryFontSize,
+        );
+
+        if (bottomText == null || bottomText.isEmpty) {
+          // 💡 无副歌词：整块可用区域全部给主歌词，能放多大放多大
+          final FontSizeFit fit = primarySizer.fit(
+            text: topText,
+            box: Size(maxTextWidth, constraints.maxHeight),
+            style: primaryBase,
+            textScaler: textScaler,
+            textHeightBehavior: textHeightBehavior,
+            locale: locale,
+            textAlign: styleConfig.lyricAlignment,
+          );
+          return Center(
+            child: Text(
+              topText,
+              textAlign: styleConfig.lyricAlignment,
+              style: primaryBase.copyWith(fontSize: fit.fontSize),
+            ),
+          );
+        }
+
+        // 💡 有副歌词：副歌词按配置固定字号，先量出实际排版高度，
+        // 主歌词用剩余空间自适应（剩余空间全部给主歌词）
+        final TextPainter secondaryPainter = TextPainter(
+          text: TextSpan(
+            text: bottomText,
+            style: secondaryBase.copyWith(
+              fontSize: styleConfig.activeSecondaryFontSize,
+            ),
+          ),
+          textAlign: styleConfig.lyricAlignment,
+          textDirection: TextDirection.ltr,
+          textScaler: textScaler,
+          textHeightBehavior: textHeightBehavior,
+          locale: locale,
+        )..layout(maxWidth: maxTextWidth);
+
+        final double primaryBoxHeight = math.max(
+          8.0,
+          constraints.maxHeight -
+              secondaryPainter.height -
+              styleConfig.lineSpacing,
+        );
+
+        final FontSizeFit fit = primarySizer.fit(
+          text: topText,
+          box: Size(maxTextWidth, primaryBoxHeight),
+          style: primaryBase,
+          textScaler: textScaler,
+          textHeightBehavior: textHeightBehavior,
+          locale: locale,
+          textAlign: styleConfig.lyricAlignment,
+        );
+
+        return Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                topText,
+                textAlign: styleConfig.lyricAlignment,
+                style: primaryBase.copyWith(fontSize: fit.fontSize),
+              ),
+              SizedBox(height: styleConfig.lineSpacing),
+              Text(
+                bottomText,
+                textAlign: styleConfig.lyricAlignment,
+                style: secondaryBase.copyWith(
+                  fontSize: styleConfig.activeSecondaryFontSize,
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
   }
 }

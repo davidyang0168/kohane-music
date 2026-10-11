@@ -142,7 +142,7 @@ List<StatefulShellBranch> _branchesRoutes = [
     ],
   ),
 
-// ============================================================
+  // ============================================================
   // 设置 Branch
   // ============================================================
   StatefulShellBranch(
@@ -167,10 +167,7 @@ List<StatefulShellBranch> _branchesRoutes = [
             builder: (context, state) => const RepairIndexPage(),
           ),
           //歌词设置
-          GoRoute(
-            path: 'lyrics',
-            builder: (context, state) => const LyricSettingsPage(),
-          ),
+          GoRoute(path: 'lyrics', builder: (context, state) => Container()),
         ],
       ),
     ],
