@@ -366,9 +366,13 @@ class MusicRepository {
   ///   并清理收藏、历史、队列等关联数据
   /// - 文件仍然存在（例如所属文件夹被移出了扫描范围）→ 保留记录，
   ///   歌曲依然可播放
+  ///
+  /// [onProgress] 每处理一个文件回调一次（completed 从 1 开始），
+  /// 用于界面显示"12/50"式进度。
   Future<MusicLibrarySyncResult> syncMusicLibrary(
-    List<MusicFile> musicFiles,
-  ) async {
+    List<MusicFile> musicFiles, {
+    void Function(int completed, int total)? onProgress,
+  }) async {
     // ============================================================
     // 1. 先读取旧音乐库
     // ============================================================
@@ -388,7 +392,12 @@ class MusicRepository {
     final currentIds = <String>{};
     var unchanged = 0;
 
-    for (final file in musicFiles) {
+    for (var i = 0; i < musicFiles.length; i++) {
+      final file = musicFiles[i];
+
+      // 每处理一个文件上报一次进度（总数 = 本次扫描到的音乐文件数）
+      onProgress?.call(i + 1, musicFiles.length);
+
       final songId = createSongId(file.path);
 
       currentIds.add(songId);
@@ -529,7 +538,7 @@ class MusicRepository {
     );
   }
 
-    /// 移除某个目录下的全部歌曲。
+  /// 移除某个目录下的全部歌曲。
   ///
   /// 用于「移除扫描文件夹」时用户选择"同时移除歌曲"：
   /// 删除该目录（含子目录）下所有已入库的歌曲，

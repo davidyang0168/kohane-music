@@ -59,7 +59,7 @@ class ScanFile {
     // 创建扫描器并接上进度回调
     final scanner = MusicFileScanner(
       config: config,
-      onProgress: _ScanProgressController.update,
+      onProgress: _ScanProgressController.updateScan,
     );
 
     _ScanProgressController.attachScanner(scanner);
@@ -81,6 +81,7 @@ class ScanFile {
       }
 
       // 2. 扫描音乐文件（时长解析等重活只对新增/变更文件发生）
+      _ScanProgressController.phase.value = _ScanPhase.scanning;
       _ScanProgressController.message.value = '正在扫描本地音乐文件...';
 
       final result = await scanner.scan();
@@ -95,9 +96,19 @@ class ScanFile {
       }
 
       // 3. 增量同步到 SQLite + 缓存封面
+      // 总数 = 本次扫描到的音乐文件数，显示"12/50"式确定进度
+      _ScanProgressController.phase.value = _ScanPhase.syncing;
+      _ScanProgressController.total.value = result.files.length;
+      _ScanProgressController.current.value = 0;
       _ScanProgressController.message.value = '正在同步音乐库，请勿关闭...';
 
-      final syncResult = await MusicRepository().syncMusicLibrary(result.files);
+      final syncResult = await MusicRepository().syncMusicLibrary(
+        result.files,
+        onProgress: (done, total) {
+          _ScanProgressController.current.value = done;
+          _ScanProgressController.total.value = total;
+        },
+      );
 
       // 封面文件路径不变但内容可能已更新
       // （变更的歌会重新保存封面到同一路径），
@@ -146,18 +157,39 @@ class ScanFile {
   }
 }
 
+/// 扫描阶段。
+enum _ScanPhase {
+  /// 遍历目录、解析音频时长（总数未知，不确定进度条）
+  scanning,
+
+  /// 元数据读取、封面缓存、写入数据库（总数已知，确定进度条）
+  syncing,
+}
+
 /// 扫描进度控制器。
 class _ScanProgressController {
+  static final phase = ValueNotifier<_ScanPhase>(_ScanPhase.scanning);
   static final message = ValueNotifier<String>('准备扫描...');
+
+  // 扫描阶段计数
   static final scannedFiles = ValueNotifier<int>(0);
   static final matchedFiles = ValueNotifier<int>(0);
+  static final skippedFiles = ValueNotifier<int>(0);
+
+  // 入库阶段进度（"12/50"）
+  static final current = ValueNotifier<int>(0);
+  static final total = ValueNotifier<int>(0);
 
   static MusicFileScanner? _scanner;
 
   static void reset() {
+    phase.value = _ScanPhase.scanning;
     message.value = '准备扫描...';
     scannedFiles.value = 0;
     matchedFiles.value = 0;
+    skippedFiles.value = 0;
+    current.value = 0;
+    total.value = 0;
   }
 
   static void attachScanner(MusicFileScanner scanner) {
@@ -168,19 +200,20 @@ class _ScanProgressController {
     _scanner = null;
   }
 
-  /// 取消扫描。
+  /// 取消扫描（仅在扫描阶段可取消）。
   static void cancel() {
     _scanner?.cancel();
   }
 
   /// 接收扫描器进度回调。
-  static void update(MusicScanProgress progress) {
+  static void updateScan(MusicScanProgress progress) {
     scannedFiles.value = progress.scannedFiles;
     matchedFiles.value = progress.matchedFiles;
+    skippedFiles.value = progress.skippedFiles;
   }
 }
 
-/// 扫描进度 Dialog（优化了圆角和主题色）
+/// 扫描进度 Dialog（与封面重建进度风格一致）
 class _ScanProgressDialog extends StatelessWidget {
   const _ScanProgressDialog();
 
@@ -192,49 +225,122 @@ class _ScanProgressDialog extends StatelessWidget {
         '扫描本地音乐',
         style: TextStyle(fontWeight: FontWeight.bold),
       ),
-      content: ValueListenableBuilder<String>(
-        valueListenable: _ScanProgressController.message,
-        builder: (context, message, child) {
+      content: ValueListenableBuilder<_ScanPhase>(
+        valueListenable: _ScanProgressController.phase,
+        builder: (context, phase, _) {
           return Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const LinearProgressIndicator(
-                color: Color(0xFF6C5CE7),
-                backgroundColor: Color(0xFFF1F2F6),
-              ),
+              // ============================================================
+              // 进度条：
+              // - 扫描阶段：总数未知，不确定进度条
+              // - 入库阶段：总数已知，确定进度条 + "12/50"
+              // ============================================================
+              if (phase == _ScanPhase.scanning)
+                const LinearProgressIndicator(
+                  color: Color(0xFF6C5CE7),
+                  backgroundColor: Color(0xFFF1F2F6),
+                )
+              else
+                ValueListenableBuilder<int>(
+                  valueListenable: _ScanProgressController.current,
+                  builder: (context, done, _) {
+                    return ValueListenableBuilder<int>(
+                      valueListenable: _ScanProgressController.total,
+                      builder: (context, total, _) {
+                        return LinearProgressIndicator(
+                          value: total == 0 ? null : done / total,
+                          color: Color(0xFF6C5CE7),
+                          backgroundColor: Color(0xFFF1F2F6),
+                        );
+                      },
+                    );
+                  },
+                ),
+
               const SizedBox(height: 16),
-              // 实时扫描统计
-              ValueListenableBuilder<int>(
-                valueListenable: _ScanProgressController.scannedFiles,
-                builder: (context, scanned, _) {
-                  return ValueListenableBuilder<int>(
-                    valueListenable: _ScanProgressController.matchedFiles,
-                    builder: (context, matched, _) {
-                      return Text(
-                        '已发现音乐文件 $scanned 个 · 符合要求 $matched 首',
-                        style: const TextStyle(
-                          fontSize: 13,
-                          color: Color(0xFF636E72),
-                        ),
-                      );
-                    },
+
+              // ============================================================
+              // 阶段进度数字
+              // ============================================================
+              if (phase == _ScanPhase.scanning)
+                ValueListenableBuilder<int>(
+                  valueListenable: _ScanProgressController.scannedFiles,
+                  builder: (context, scanned, _) {
+                    return ValueListenableBuilder<int>(
+                      valueListenable: _ScanProgressController.matchedFiles,
+                      builder: (context, matched, _) {
+                        return ValueListenableBuilder<int>(
+                          valueListenable: _ScanProgressController.skippedFiles,
+                          builder: (context, skipped, _) {
+                            return Text(
+                              '已扫描 $scanned 个文件 · '
+                              '符合要求 $matched 首 · '
+                              '跳过 $skipped 个',
+                              style: const TextStyle(
+                                fontSize: 13,
+                                color: Color(0xFF636E72),
+                              ),
+                            );
+                          },
+                        );
+                      },
+                    );
+                  },
+                )
+              else
+                ValueListenableBuilder<int>(
+                  valueListenable: _ScanProgressController.current,
+                  builder: (context, done, _) {
+                    return ValueListenableBuilder<int>(
+                      valueListenable: _ScanProgressController.total,
+                      builder: (context, total, _) {
+                        return Text(
+                          '正在解析并入库 $done / $total',
+                          style: const TextStyle(
+                            fontSize: 13,
+                            color: Color(0xFF636E72),
+                          ),
+                        );
+                      },
+                    );
+                  },
+                ),
+
+              const SizedBox(height: 8),
+
+              // 阶段说明文字
+              ValueListenableBuilder<String>(
+                valueListenable: _ScanProgressController.message,
+                builder: (context, message, _) {
+                  return Text(
+                    message,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      color: Color(0xFF2D3436),
+                    ),
                   );
                 },
-              ),
-              const SizedBox(height: 8),
-              Text(
-                message,
-                style: const TextStyle(fontSize: 14, color: Color(0xFF2D3436)),
               ),
             ],
           );
         },
       ),
       actions: [
-        TextButton(
-          onPressed: () => _ScanProgressController.cancel(),
-          child: const Text('取消', style: TextStyle(color: Colors.grey)),
+        // 取消按钮只在扫描阶段显示（入库阶段不支持中断）
+        ValueListenableBuilder<_ScanPhase>(
+          valueListenable: _ScanProgressController.phase,
+          builder: (context, phase, _) {
+            if (phase != _ScanPhase.scanning) {
+              return const SizedBox.shrink();
+            }
+
+            return TextButton(
+              onPressed: () => _ScanProgressController.cancel(),
+              child: const Text('取消', style: TextStyle(color: Colors.grey)),
+            );
+          },
         ),
       ],
     );
