@@ -66,6 +66,7 @@ dev_dependencies:
   flutter_lints: ^6.0.0
   sqflite_dev: ^2.3.1
   flutter_launcher_icons: ^0.14.4
+  flutter_native_splash: ^2.4.7
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
@@ -112,14 +113,7 @@ flutter_launcher_icons:
   android: "launcher_icon"
   ios: true
   image_path: "assets/icon/app_icon.jpeg"
-
-  # Android 自适应图标（可选但推荐）：
-  # 前景图 + 背景色，解决不同启动器形状裁剪问题
-  adaptive_icon_background: "#151515"
+  adaptive_icon_background: "#F0EAF1"
   adaptive_icon_foreground: "assets/icon/app_icon.jpeg"
-
-  # Android minSdk，你项目 minSdk 21，正好
   min_sdk_android: 21
-
-  # iOS 不允许图标带透明通道，必须 true
   remove_alpha_ios: true
