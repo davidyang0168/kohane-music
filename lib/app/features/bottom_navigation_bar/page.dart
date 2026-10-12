@@ -108,7 +108,7 @@ class _MusicBottomNavigationBarPageState
     final palette = currentSong?.palette;
 
     return KohaneFloatingBottomBar(
-      backgroundColor: Colors.transparent,
+      backgroundColor: Colors.white.withValues(alpha: 0.5),
 
       // 当前选中的 Tab。
       selectedIndex: widget.navigationShell.currentIndex,
@@ -138,7 +138,7 @@ class _MusicBottomNavigationBarPageState
       /// 未选中 Tab 的颜色。
       ///
       /// 这里暂时不跟随歌曲变化。
-      inactiveColor: Colors.grey.shade400,
+      inactiveColor: Colors.grey,
 
       /// 选中 Tab 的背景颜色。
       ///
@@ -163,6 +163,8 @@ class _MusicBottomNavigationBarPageState
 
       // 中央唱片点击事件。
       onCenterTap: _onCenterTap,
+
+      borderColor: Colors.black.withValues(alpha: 0.08),
     );
   }
 

@@ -56,6 +56,9 @@ final currentSongProvider = FutureProvider.autoDispose<SongModel?>((ref) async {
 /// 播放模式发生变化
 ///      ↓
 /// UI 自动刷新
+///
+/// 初始值由 PlayerController._restore() 从 SQLite 恢复，
+/// 在恢复完成之前读取到的都是这里的默认值（顺序播放）。
 final playModeProvider = StateProvider<PlayMode>((ref) {
   return PlayMode.sequence;
 });
@@ -527,6 +530,24 @@ class PlayerController extends Notifier<PlaybackState?> {
   // =================================================================
 
   Future<void> _restore() async {
+    // ===============================================================
+    // 恢复历史播放模式
+    //
+    // 必须在下面的判空返回之前读取：
+    //
+    // playback_state 行只在第一次 replaceQueue 之后才存在，
+    // 如果用户从未播放过任何歌曲就直接 return，
+    // 他第一次切换的播放模式将永远无法被恢复。
+    // ===============================================================
+
+    final restoredMode = await _database.loadPlayMode();
+
+    if (!ref.mounted) {
+      return;
+    }
+
+    ref.read(playModeProvider.notifier).state = restoredMode;
+
     final restoredState = await _database.restoreState();
 
     if (!ref.mounted) {
@@ -565,7 +586,9 @@ class PlayerController extends Notifier<PlaybackState?> {
       // >>> 同步系统播放栏队列。
       unawaited(_syncSystemQueue(restoredState.queue));
 
-      await _applyPlayMode(PlayMode.sequence, persist: false);
+      // 恢复播放列表后应用历史播放模式，
+      // 不再硬编码顺序播放。
+      await _applyPlayMode(restoredMode, persist: false);
     } catch (e, stack) {
       debugPrint(
         '恢复播放器失败:\n'
@@ -904,7 +927,10 @@ class PlayerController extends Notifier<PlaybackState?> {
 
     // 不再先 clear()：避免 state=null 导致首页播放按钮先灭再亮闪烁。
     // play() 会整体替换队列并 setPlaylist，足以覆盖旧播放。
-    await setPlayMode(mode);
+    //
+    // persist: false —— 首页系统歌单切模式只是本次播放的行为，
+    // 不写入 SQLite，避免覆盖用户在播放器页面手动选择的播放模式。
+    await setPlayMode(mode, persist: false);
 
     await play(PlayRequest(source: source, songIds: songIds, index: index));
   }
@@ -1067,8 +1093,26 @@ class PlayerController extends Notifier<PlaybackState?> {
   // 播放模式
   // =================================================================
 
-  Future<void> setPlayMode(PlayMode mode) async {
-    await _applyPlayMode(mode, persist: true);
+  /// 切换播放模式。
+  ///
+  /// [persist]
+  ///     true（默认）：用户手动切换，写入 SQLite，
+  ///     下次启动自动恢复。
+  ///
+  ///     false：只是本次播放临时使用（如首页系统歌单），
+  ///     不写入 SQLite，避免覆盖用户手动选择的历史模式。
+  Future<void> setPlayMode(PlayMode mode, {bool persist = true}) async {
+    await _applyPlayMode(mode, persist: persist);
+
+    if (!persist) {
+      return;
+    }
+
+    // 写库失败不影响内存中的切换结果，
+    // 下次启动最多回退到默认值。
+    await _database.savePlayMode(mode).catchError((e) {
+      debugPrint('保存播放模式失败: $e');
+    });
   }
 
   Future<void> _applyPlayMode(PlayMode mode, {required bool persist}) async {

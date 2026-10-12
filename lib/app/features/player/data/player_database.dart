@@ -3,7 +3,9 @@ import 'package:sqflite/sqflite.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../songs/data/models/song_source.dart';
+import '../../setting/data/settings_database.dart';
 import '../models/playback_state.dart';
+import '../models/play_mode.dart';
 
 /// 播放器本地数据库。
 ///
@@ -16,6 +18,14 @@ import '../models/playback_state.dart';
 ///
 /// playback_queue
 ///     保存当前播放队列
+///
+/// 播放模式本身保存在 app_settings 表（key = 'play_mode'），
+/// 因为这个 key 的生命周期和 playback_state 不一样：
+///
+/// playback_state 行只在第一次 replaceQueue 之后才存在，
+/// 而用户可能在尚未播放任何歌曲时就已经切换过播放模式。
+///
+/// app_settings 表的读写统一通过 SettingsDatabase 完成。
 class PlayerDatabase {
   PlayerDatabase._();
 
@@ -24,6 +34,9 @@ class PlayerDatabase {
   Future<Database> get database {
     return AppDatabase.instance.database;
   }
+
+  /// app_settings 表统一操作入口。
+  final SettingsDatabase _settings = SettingsDatabase();
 
   /// 保存一个新的播放队列。
   ///
@@ -183,4 +196,55 @@ class PlayerDatabase {
       await txn.delete('playback_state');
     });
   }
+
+  // =================================================================
+  // 播放模式
+  // =================================================================
+
+  /// 保存用户手动选择的播放模式。
+  ///
+  /// 使用 app_settings 表而不是给 playback_state 加列：
+  ///
+  /// 1. 和 library_sort_rule / playlist_sort_rule 风格一致；
+  /// 2. 不需要升级数据库版本；
+  /// 3. playback_state 行只在第一次播放之后才存在，
+  ///    用户首次启动就切换模式时那里没有行可写。
+  ///
+  /// 读写统一走 SettingsDatabase：
+  /// 描述信息只在第一次插入时使用，
+  /// 后续更新只改 value。
+  Future<void> savePlayMode(PlayMode mode) async {
+    await _settings.setSetting(
+      key: _playModeKey,
+      value: mode.name,
+      shortDescription: '播放模式',
+      fullDescription:
+          '用户在播放器页面手动选择的播放模式'
+          '（sequence 顺序播放 / shuffle 随机播放 /'
+          ' singleLoop 单曲循环 / loop 列表循环）。'
+          ' App 启动时自动恢复。',
+    );
+  }
+
+  /// 读取历史播放模式。
+  ///
+  /// 以下情况都返回默认的顺序播放：
+  ///
+  /// 1. 首次启动，key 还不存在
+  /// 2. 数据库里保存的模式名和当前枚举对不上（版本变化兜底）
+  Future<PlayMode> loadPlayMode() async {
+    final value = await _settings.getSetting(_playModeKey);
+
+    if (value == null) {
+      return PlayMode.sequence;
+    }
+
+    return PlayMode.values.firstWhere(
+      (mode) => mode.name == value,
+      orElse: () => PlayMode.sequence,
+    );
+  }
+
+  /// app_settings 表中保存播放模式的 key。
+  static const String _playModeKey = 'play_mode';
 }
