@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 /// Toast 显示位置。
@@ -334,6 +335,10 @@ class KohaneToast {
       animationDuration: animationDuration,
       animationCurve: animationCurve,
     );
+
+    if (!kReleaseMode) {
+      debugPrint(message);
+    }
   }
 
   /// 警告提示。

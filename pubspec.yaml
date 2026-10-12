@@ -53,6 +53,8 @@ dependencies:
   wakelock_plus: ^1.6.1
   audio_service: ^0.18.19
   audio_session: ^0.2.4
+  webdav_client: ^1.2.2
+  image_picker: ^1.2.3
 
 dev_dependencies:
   flutter_test:

@@ -17,6 +17,7 @@ import '../features/setting/music_library_management/repair_index_page.dart';
 import '../features/setting/music_library_management/scan_directories_page.dart';
 import '../features/setting/page.dart';
 import '../features/setting/statistics/statistics_page.dart';
+import '../features/setting/sync/sync_settings_page.dart';
 
 // ============================================================
 // 路由定义列表
@@ -171,6 +172,11 @@ List<StatefulShellBranch> _branchesRoutes = [
           GoRoute(
             path: 'lyrics',
             builder: (context, state) => const LyricSettingsPage(),
+          ),
+          // 同步设置
+          GoRoute(
+            path: 'sync',
+            builder: (context, state) => const SyncSettingsPage(),
           ),
           // 关于
           GoRoute(

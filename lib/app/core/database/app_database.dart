@@ -21,7 +21,13 @@ class AppDatabase {
   ///
   /// v3：
   /// - songs 表新增 file_modified 列（文件修改时间，用于增量扫描）
-  static const int _databaseVersion = 3;
+  ///
+  /// v4：
+  /// - 新增 user_profile 用户资料表（昵称、头像）
+  ///
+  /// v5：
+  /// - user_profile 表新增 card_background 列（卡片背景）
+  static const int _databaseVersion = 5;
 
   Database? _db;
 
@@ -401,6 +407,41 @@ class AppDatabase {
       // songs 表新增 file_modified 列，用于增量扫描判断文件是否变更
       await db.execute('ALTER TABLE songs ADD COLUMN file_modified INTEGER');
     }
+
+    // ============================================================
+    // v3 -> v4
+    // ============================================================
+    if (oldVersion < 4) {
+      // 用户资料表：单行数据（id 固定为 1），存昵称和头像
+      await db.execute('''
+        CREATE TABLE user_profile (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+
+          nickname TEXT NOT NULL DEFAULT 'Kohane Music',
+
+          -- 头像：本地文件路径或 http(s) 网络地址，空字符串表示默认头像
+          avatar TEXT NOT NULL DEFAULT '',
+
+          updated_at INTEGER NOT NULL
+        )
+      ''');
+    }
+
+        // ============================================================
+    // v4 -> v5
+    // ============================================================
+    if (oldVersion < 5) {
+      // user_profile 表新增 card_background 列（卡片背景）
+      await db.execute(
+        "ALTER TABLE user_profile ADD COLUMN card_background TEXT NOT NULL DEFAULT ''",
+      );
+    }
+  }
+
+  /// 获取数据库文件路径（用于同步备份复制数据库文件）。
+  Future<String> get databasePath async {
+    final databasesPath = await getDatabasesPath();
+    return join(databasesPath, _databaseName);
   }
 
   /// 关闭数据库。

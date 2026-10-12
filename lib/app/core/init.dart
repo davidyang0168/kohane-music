@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../features/setting/sync/sync_bootstrap.dart';
 import 'router.dart';
+
 
 //初始化app
 class MyApp extends StatelessWidget {
@@ -15,7 +17,12 @@ class MyApp extends StatelessWidget {
 
   //flutter_riverpod状态管理
   Widget _buildProviderScope() {
-    return ProviderScope(child: _buildScreenUtil());
+    // 使用全局根 Container，保证 runApp 之外的启动同步检查
+    // 与界面内的状态读写的是同一份 Provider 状态
+    return UncontrolledProviderScope(
+      container: ensureAppRootContainer(),
+      child: _buildScreenUtil(),
+    );
   }
 
   //屏幕适配

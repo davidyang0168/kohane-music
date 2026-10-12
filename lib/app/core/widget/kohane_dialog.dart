@@ -42,6 +42,21 @@ class AppDialogTemplate extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 键盘遮挡兜底处理：
+    // 正常情况下 DialogRoute 会依据 MediaQuery 的 viewInsets
+    // 自动把弹窗推离键盘；
+    // 但某些场景（如 ScreenUtilInit 重建 MediaQuery）viewInsets
+    // 可能丢失，导致弹窗停在原位被系统键盘盖住、按钮无法点击。
+    // 这里直接读取 FlutterView 层的原始 viewInsets，
+    // 只补齐 MediaQuery 缺失的部分，
+    // 避免与路由层的自动上移叠加（不会把弹窗推得过高）。
+    final mediaQueryBottom = MediaQuery.maybeViewInsetsOf(context)?.bottom ?? 0;
+    final view = View.of(context);
+    final rawBottom = view.viewInsets.bottom / view.devicePixelRatio;
+    final extraBottom = rawBottom > mediaQueryBottom
+        ? rawBottom - mediaQueryBottom
+        : 0.0;
+
     // 根据主题或危险状态智能决定默认颜色
     final theme = Theme.of(context);
     final primaryColor = theme.primaryColor;
@@ -58,82 +73,111 @@ class AppDialogTemplate extends StatelessWidget {
       elevation: 0,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
       insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 28, 24, 16),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // 1. 顶部图标卡片
-              Container(
-                width: 60,
-                height: 60,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: effectiveGradient,
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: BorderRadius.circular(18),
-                  boxShadow: [
-                    BoxShadow(
-                      color: activeColor.withOpacity(0.25),
-                      blurRadius: 12,
-                      offset: const Offset(0, 6),
+      child: AnimatedPadding(
+        duration: const Duration(milliseconds: 100),
+        padding: EdgeInsets.only(bottom: extraBottom),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 28, 24, 16),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // 1. 顶部图标卡片
+                Container(
+                  width: 60,
+                  height: 60,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: effectiveGradient,
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
                     ),
-                  ],
+                    borderRadius: BorderRadius.circular(18),
+                    boxShadow: [
+                      BoxShadow(
+                        color: activeColor.withOpacity(0.25),
+                        blurRadius: 12,
+                        offset: const Offset(0, 6),
+                      ),
+                    ],
+                  ),
+                  child: Icon(topIcon, color: Colors.white, size: 30),
                 ),
-                child: Icon(topIcon, color: Colors.white, size: 30),
-              ),
 
-              const SizedBox(height: 16),
+                const SizedBox(height: 16),
 
-              // 2. 标题
-              Text(
-                title,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 19,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-
-              // 3. 副标题
-              if (subtitle != null && subtitle!.isNotEmpty) ...[
-                const SizedBox(height: 6),
+                // 2. 标题
                 Text(
-                  subtitle!,
+                  title,
                   textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color:
-                        theme.textTheme.bodyMedium?.color?.withOpacity(0.6) ??
-                        Colors.grey,
+                  style: const TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.bold,
                   ),
                 ),
-              ],
 
-              // 4. 自定义内容区
-              if (body != null) ...[const SizedBox(height: 18), body!],
+                // 3. 副标题
+                if (subtitle != null && subtitle!.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    subtitle!,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color:
+                          theme.textTheme.bodyMedium?.color?.withOpacity(0.6) ??
+                          Colors.grey,
+                    ),
+                  ),
+                ],
 
-              const SizedBox(height: 24),
+                // 4. 自定义内容区
+                if (body != null) ...[const SizedBox(height: 18), body!],
 
-              // 5. 次要描边操作按钮（可选）
-              if (secondaryText != null) ...[
+                const SizedBox(height: 24),
+
+                // 5. 次要描边操作按钮（可选）
+                if (secondaryText != null) ...[
+                  SizedBox(
+                    width: double.infinity,
+                    height: 46,
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: activeColor,
+                        side: BorderSide(color: activeColor),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(23),
+                        ),
+                      ),
+                      onPressed: onSecondary,
+                      child: Text(
+                        secondaryText!,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+
+                // 6. 主确认按钮
                 SizedBox(
                   width: double.infinity,
                   height: 46,
-                  child: OutlinedButton(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: activeColor,
-                      side: BorderSide(color: activeColor),
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: activeColor,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(23),
                       ),
                     ),
-                    onPressed: onSecondary,
+                    onPressed: onConfirm,
                     child: Text(
-                      secondaryText!,
+                      confirmText,
                       style: const TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w600,
@@ -141,49 +185,24 @@ class AppDialogTemplate extends StatelessWidget {
                     ),
                   ),
                 ),
-                const SizedBox(height: 10),
-              ],
 
-              // 6. 主确认按钮
-              SizedBox(
-                width: double.infinity,
-                height: 46,
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: activeColor,
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(23),
-                    ),
-                  ),
-                  onPressed: onConfirm,
+                const SizedBox(height: 4),
+
+                // 7. 次要取消按钮
+                TextButton(
+                  onPressed: onCancel ?? () => Navigator.pop(context, false),
                   child: Text(
-                    confirmText,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
+                    cancelText,
+                    style: TextStyle(
+                      color:
+                          theme.textTheme.bodyMedium?.color?.withOpacity(0.5) ??
+                          Colors.grey,
+                      fontSize: 14,
                     ),
                   ),
                 ),
-              ),
-
-              const SizedBox(height: 4),
-
-              // 7. 次要取消按钮
-              TextButton(
-                onPressed: onCancel ?? () => Navigator.pop(context, false),
-                child: Text(
-                  cancelText,
-                  style: TextStyle(
-                    color:
-                        theme.textTheme.bodyMedium?.color?.withOpacity(0.5) ??
-                        Colors.grey,
-                    fontSize: 14,
-                  ),
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -213,7 +232,13 @@ class AppConfirmDialog {
         cancelText: cancelText,
         isDestructive: isDestructive,
         iconGradientColors: iconGradientColors,
-        onConfirm: () => Navigator.pop(context, true),
+        onConfirm: () {
+          // 先释放输入焦点再关闭弹窗，
+          // 避免路由弹出时键盘/焦点竞争导致异常
+          FocusManager.instance.primaryFocus?.unfocus();
+          // 确认必须返回 true，否则调用方拿不到确认结果
+          Navigator.pop(context, true);
+        },
       ),
     );
     return result ?? false;
@@ -245,14 +270,25 @@ class AppInputDialog {
         confirmText: confirmText,
         cancelText: cancelText,
         onConfirm: () {
+          // 先释放输入焦点再关闭弹窗，
+          // 避免路由弹出时键盘/焦点竞争导致异常
+          FocusManager.instance.primaryFocus?.unfocus();
+
           final text = controller.text.trim();
           Navigator.pop(context, text.isEmpty ? null : text);
+        },
+        onCancel: () {
+          // 取消同样先释放焦点
+          FocusManager.instance.primaryFocus?.unfocus();
+          // 取消必须返回 null，绝不能返回 false：
+          // 本弹窗泛型是 String，pop(false) 会在路由内部
+          // 抛类型异常并把 Navigator 永久锁定
+          Navigator.pop(context);
         },
         body: TextField(
           controller: controller,
           maxLines: maxLines,
           maxLength: maxLength,
-          autofocus: true,
           decoration: InputDecoration(
             hintText: hintText,
             hintStyle: const TextStyle(color: Colors.grey, fontSize: 14),
