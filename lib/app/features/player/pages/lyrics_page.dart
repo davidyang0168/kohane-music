@@ -215,7 +215,7 @@ class LyricStyleConfig {
     this.karaokeTranslationEnabled = false,
     this.hideSongInfo = false, // 💡 默认显示歌曲信息
     this.disableMeshAnimation = false, // 💡 默认开启动态网格效果
-    this.lockToPortrait = false, // 💡 默认固定竖屏，旋转按钮为唯一方向控制
+    this.lockToPortrait = true, // 💡 默认固定竖屏，旋转按钮为唯一方向控制
     this.headerTopPaddingWhenStatusBarHidden =
         6.0, // 💡 兜底默认值，横屏默认见 LandscapeLyricStyleConfig
     this.headerBottomPaddingWhenStatusBarHidden = 0.0, // 💡 默认不改变 Header 底部间距
