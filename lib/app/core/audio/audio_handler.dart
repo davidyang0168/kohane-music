@@ -143,7 +143,16 @@ class KohaneAudioHandler extends BaseAudioHandler with SeekHandler {
     });
 
     // 当前歌曲 -> 系统播放栏（标题 / 歌手 / 封面）
+    //
+    // sequenceState 在歌曲切换 / 队列整体替换时都会广播，
+    // 只监听 currentIndexStream 会错过队列刚同步完成前的显示窗口，
+    // 两个流一起驱动，保证系统栏标题/封面与播放严格同步，
+    // 避免通知栏「声音已切换、标题/封面还停留在上一首」的延迟。
     _player.currentIndexStream.listen((_) {
+      _syncCurrentMediaItem();
+    });
+
+    _player.sequenceStateStream.listen((_) {
       _syncCurrentMediaItem();
     });
   }

@@ -105,10 +105,18 @@ class PlayerController extends Notifier<PlaybackState?> {
   int _operationId = 0;
 
   /// 防止歌曲切换过程中重复处理 currentIndex。
-  bool _ignoreIndexChange = false;
+  ///
+  /// 使用 token（Object 身份）而不是布尔值：
+  /// 并发切换（连点下一首、播放中点击新歌单）时，
+  /// 后一个操作释放保护不会误清除前一个操作还未结束的保护，
+  /// 避免被保护的 currentIndex 事件泄漏处理导致状态错位。
+  Object? _indexChangeGuard;
 
-  /// 防止切歌/重载播放列表过程中，playing 流把 isPlaying 打成 false 导致 UI 闪烁。
-  bool _ignorePlayingChange = false;
+  /// 防止切歌/重载播放列表过程中，playing 流把 isPlaying 打成 false
+  /// 导致 UI 闪烁。
+  ///
+  /// 道理同 _indexChangeGuard。
+  Object? _playingChangeGuard;
 
   // =================================================================
   // 播放进度定时持久化 (SQLite)
@@ -204,6 +212,45 @@ class PlayerController extends Notifier<PlaybackState?> {
     });
 
     return null;
+  }
+
+  // =================================================================
+  // 并发保护（token 化）
+  // =================================================================
+
+  /// 持有一次「忽略底层状态上报」的保护。
+  ///
+  /// 返回的 guard 必须在 finally 中配合 [_releaseGuard] 释放。
+  ///
+  /// 用 token 而不是布尔值：并发切换（连点下一首、播放中点击新歌单）
+  /// 时，各操作互不干扰，不会互相清除对方的保护。
+  Object _holdStateGuards({bool index = true, bool playing = true}) {
+    final guard = Object();
+
+    if (index) {
+      _indexChangeGuard = guard;
+    }
+
+    if (playing) {
+      _playingChangeGuard = guard;
+    }
+
+    return guard;
+  }
+
+  /// 释放 [_holdStateGuards] 持有的保护。
+  ///
+  /// 只有 guard 的持有者本人才能解除保护：
+  /// 持有期间如果已有新操作接管了保护，本次释放不生效，
+  /// 防止并发切换提前清除别人的保护。
+  void _releaseGuard(Object guard, {bool index = true, bool playing = true}) {
+    if (index && identical(_indexChangeGuard, guard)) {
+      _indexChangeGuard = null;
+    }
+
+    if (playing && identical(_playingChangeGuard, guard)) {
+      _playingChangeGuard = null;
+    }
   }
 
   // =================================================================
@@ -420,7 +467,7 @@ class PlayerController extends Notifier<PlaybackState?> {
       final completed =
           _audioPlayer.playerState.processingState == ProcessingState.completed;
 
-      final isPlaying = (_ignorePlayingChange || completed)
+      final isPlaying = (_playingChangeGuard != null || completed)
           ? current.isPlaying
           : _audioPlayer.playing;
 
@@ -474,7 +521,18 @@ class PlayerController extends Notifier<PlaybackState?> {
         if (mode == PlayMode.singleLoop) {
           _startNewPlayStatisticsSession();
         } else if (mode == PlayMode.sequence || mode == PlayMode.shuffle) {
-          _handleCompleted();
+          // 只有真正播完整个队列（hasNext == false）才停止 App 状态。
+          //
+          // 中间歌曲播完时 just_audio 会自动续播下一首，
+          // completed 只是「上一首结束 -> 下一首加载」之间的过渡态：
+          //
+          // - 过渡态如果调 _stopAtEnd()（isPlaying=false + 写库），
+          //   会和紧接而来的 currentIndexStream -> _applyIndexSwitch
+          //   （isPlaying=true）竞争，造成播放状态抖动和错误写库；
+          // - 过渡态的歌曲切换统一交给 currentIndexStream 处理。
+          if (!_audioPlayer.hasNext) {
+            _handleCompleted();
+          }
         }
 
         return;
@@ -484,7 +542,7 @@ class PlayerController extends Notifier<PlaybackState?> {
       // 播放 / 暂停状态
       // -------------------------------------------------------------
 
-      if (_ignorePlayingChange) {
+      if (_playingChangeGuard != null) {
         return;
       }
 
@@ -504,7 +562,7 @@ class PlayerController extends Notifier<PlaybackState?> {
         return;
       }
 
-      if (_ignoreIndexChange) {
+      if (_indexChangeGuard != null) {
         return;
       }
 
@@ -555,9 +613,15 @@ class PlayerController extends Notifier<PlaybackState?> {
     // 他第一次切换的播放模式将永远无法被恢复。
     // ===============================================================
 
+    // 在第一次 await 之前递增操作号：
+    // 恢复期间用户可能已经开始点歌，
+    // 用户的新操作必须能使本次恢复的 setPlaylist 失效，
+    // 避免冷启动恢复覆盖用户最新的操作。
+    final operationId = ++_operationId;
+
     final restoredMode = await _database.loadPlayMode();
 
-    if (!ref.mounted) {
+    if (!ref.mounted || operationId != _operationId) {
       return;
     }
 
@@ -565,7 +629,7 @@ class PlayerController extends Notifier<PlaybackState?> {
 
     final restoredState = await _database.restoreState();
 
-    if (!ref.mounted) {
+    if (!ref.mounted || operationId != _operationId) {
       return;
     }
 
@@ -580,7 +644,7 @@ class PlayerController extends Notifier<PlaybackState?> {
     try {
       final paths = await _getSongPaths(restoredState.queue);
 
-      if (!ref.mounted) {
+      if (!ref.mounted || operationId != _operationId) {
         return;
       }
 
@@ -598,6 +662,10 @@ class PlayerController extends Notifier<PlaybackState?> {
         initialPosition: Duration(milliseconds: restoredState.positionMs),
       );
 
+      if (!ref.mounted || operationId != _operationId) {
+        return;
+      }
+
       // >>> 同步系统播放栏队列。
       unawaited(_syncSystemQueue(restoredState.queue));
 
@@ -610,6 +678,12 @@ class PlayerController extends Notifier<PlaybackState?> {
         '$e\n'
         '$stack',
       );
+
+      // 失败是用户新操作（新的 setPlaylist）导致时，
+      // 不能再用旧状态覆盖用户最新的操作。
+      if (!ref.mounted || operationId != _operationId) {
+        return;
+      }
 
       state = restoredState.copyWith(isPlaying: false);
     }
@@ -721,6 +795,12 @@ class PlayerController extends Notifier<PlaybackState?> {
       throw RangeError.index(request.index, request.songIds, 'index');
     }
 
+    // 在第一次 await 之前递增操作号：
+    // play 排队期间（写库 / 查询歌曲路径）用户可能发起新的切换，
+    // 新操作必须能使本次 play 后续尚未执行的 setPlaylist 失效，
+    // 避免旧播放请求覆盖用户最新的操作。
+    final operationId = ++_operationId;
+
     final newState = PlaybackState(
       queue: List.unmodifiable(request.songIds),
       currentIndex: request.index,
@@ -743,14 +823,11 @@ class PlayerController extends Notifier<PlaybackState?> {
 
     final paths = await _getSongPaths(request.songIds);
 
-    if (!ref.mounted) {
+    if (!ref.mounted || operationId != _operationId) {
       return;
     }
 
-    final operationId = ++_operationId;
-
-    _ignoreIndexChange = true;
-    _ignorePlayingChange = true;
+    final guard = _holdStateGuards();
 
     try {
       await _audioPlayer.setPlaylist(
@@ -774,14 +851,13 @@ class PlayerController extends Notifier<PlaybackState?> {
 
       state = newState.copyWith(isPlaying: true, positionMs: 0);
     } finally {
-      _ignoreIndexChange = false;
-      _ignorePlayingChange = false;
+      _releaseGuard(guard);
     }
 
     // just_audio 的 play() Future 要等暂停/停止/播完才会完成。
     //
     // 列表循环（LoopMode.all）下播放永远不会「播完」，
-    // 如果带着 _ignoreIndexChange 等待 play()，
+    // 如果带着保护等待 play()，
     // 切歌的 currentIndex 事件会被永久忽略，
     // 出现「声音切了但标题/封面/歌词不更新」的问题。
     unawaited(
@@ -976,8 +1052,8 @@ class PlayerController extends Notifier<PlaybackState?> {
   ///
   /// 为什么叫「安全」：
   ///
-  /// just_audio 在 loading 状态下会静默忽略 seek（不抛错、也不切换），
-  /// 直接调用 playAt 可能整次点击都丢失。
+  /// 1. loading 状态下会静默忽略 seek（不抛错、也不切换），
+  ///    直接调用 playAt 可能整次点击都丢失。
   ///
   /// 这里：
   ///
@@ -991,10 +1067,16 @@ class PlayerController extends Notifier<PlaybackState?> {
       return;
     }
 
+    // completed 状态下 just_audio 的 playing 仍是 true，
+    // seek 到新索引后会自动续播；
+    // 此时用户主动切歌应视为播放意图，不能保持暂停。
+    final wasCompleted =
+        _audioPlayer.playerState.processingState == ProcessingState.completed;
+
     final newState = current.copyWith(
       currentIndex: index,
       positionMs: 0,
-      isPlaying: play || current.isPlaying,
+      isPlaying: play || wasCompleted || current.isPlaying,
     );
 
     state = newState;
@@ -1003,8 +1085,7 @@ class PlayerController extends Notifier<PlaybackState?> {
 
     final operationId = ++_operationId;
 
-    _ignoreIndexChange = true;
-    _ignorePlayingChange = true;
+    final guard = _holdStateGuards();
 
     var switched = false;
 
@@ -1027,6 +1108,8 @@ class PlayerController extends Notifier<PlaybackState?> {
           await _audioPlayer.seekTo(index);
         }
 
+        // seek 返回不代表索引已切换（loading 期间可能被静默忽略），
+        // 以 currentIndex 实际变化为准。
         switched = _audioPlayer.currentIndex == index;
 
         if (!switched) {
@@ -1040,11 +1123,16 @@ class PlayerController extends Notifier<PlaybackState?> {
       }
 
       if (switched) {
+        // 以 just_audio 的实际播放状态回写，
+        // 避免底层状态（例如 completed 自动续播）与应用状态长期不一致。
+        final actualPlaying = _audioPlayer.playing;
+
+        state = newState.copyWith(isPlaying: actualPlaying);
+
         await _database.updateCurrentIndex(
           currentIndex: index,
           positionMs: 0,
-          // 保持暂停时切歌（play=false），isPlaying 以实际状态为准。
-          isPlaying: play ? true : _audioPlayer.playing,
+          isPlaying: actualPlaying,
         );
       } else {
         debugPrint(
@@ -1058,8 +1146,7 @@ class PlayerController extends Notifier<PlaybackState?> {
         );
       }
     } finally {
-      _ignoreIndexChange = false;
-      _ignorePlayingChange = false;
+      _releaseGuard(guard);
     }
   }
 
@@ -1222,8 +1309,12 @@ class PlayerController extends Notifier<PlaybackState?> {
       return;
     }
 
-    _ignoreIndexChange = true;
-    _ignorePlayingChange = true;
+    // 重载前递增操作号：
+    // 重载是 resume 失败的兜底，执行期间用户可能已发起新的播放，
+    // 新操作必须能使本次重载失效。
+    final operationId = ++_operationId;
+
+    final guard = _holdStateGuards();
 
     try {
       await _audioPlayer.setPlaylist(
@@ -1232,23 +1323,26 @@ class PlayerController extends Notifier<PlaybackState?> {
         initialPosition: Duration(milliseconds: current.positionMs),
       );
 
+      if (!ref.mounted || operationId != _operationId) {
+        return;
+      }
+
       // >>> 同步系统播放栏队列。
       unawaited(_syncSystemQueue(current.queue));
 
       await _applyPlayMode(ref.read(playModeProvider), persist: false);
 
-      if (!ref.mounted) {
+      if (!ref.mounted || operationId != _operationId) {
         return;
       }
 
       state = current.copyWith(isPlaying: true);
     } finally {
-      _ignoreIndexChange = false;
-      _ignorePlayingChange = false;
+      _releaseGuard(guard);
     }
 
     // 同 play()：play() 的 Future 在列表循环下永不完成，
-    // 不能在持有 _ignoreIndexChange 时等待它。
+    // 不能在持有保护时等待它。
     unawaited(
       _audioPlayer.play().catchError((Object e) {
         debugPrint('重新加载后播放失败: $e');
@@ -1395,7 +1489,7 @@ class PlayerController extends Notifier<PlaybackState?> {
   ///
   /// 和 _playIndexSafely 一样处理 loading 状态下 seek 被静默忽略的问题。
   Future<int?> _seekToNextSafely() async {
-    _ignoreIndexChange = true;
+    final guard = _holdStateGuards(playing: false);
 
     try {
       for (var attempt = 0; attempt < 5; attempt++) {
@@ -1425,7 +1519,7 @@ class PlayerController extends Notifier<PlaybackState?> {
 
       return null;
     } finally {
-      _ignoreIndexChange = false;
+      _releaseGuard(guard, playing: false);
     }
   }
 
@@ -1613,7 +1707,7 @@ class PlayerController extends Notifier<PlaybackState?> {
 
     final operationId = ++_operationId;
 
-    _ignoreIndexChange = true;
+    final guard = _holdStateGuards(playing: false);
 
     try {
       await _audioPlayer.removeAt(index);
@@ -1661,7 +1755,7 @@ class PlayerController extends Notifier<PlaybackState?> {
 
       rethrow;
     } finally {
-      _ignoreIndexChange = false;
-    }
+      _releaseGuard(guard, playing: false);
+  }
   }
 }

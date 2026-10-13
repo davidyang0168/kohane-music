@@ -3,6 +3,8 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 
+import 'kohane_cover_flight.dart';
+
 /// 底部导航项配置模型
 class FloatingBottomNavItem {
   /// 默认图标
@@ -327,23 +329,29 @@ class _CustomFloatingBottomBarState extends State<KohaneFloatingBottomBar>
                     ),
 
                     // 2. 顶层中央凸起组件（默认唱片，也可完全自定义）
+                    //
+                    // Key 挂在整颗圆盘外层（无 RotationTransition / 点击缩放），
+                    // 供封面飞行动画读取稳定的全局矩形，避免旋转相位导致坐标漂移。
                     Positioned(
                       top: widget.centerTopOffset,
-                      child:
-                          widget.customCenterWidget ??
-                          RotatingAlbumDisk(
-                            size: widget.centerSize,
-                            isPlaying: widget.isPlaying,
-                            progress: widget.progress,
-                            progressColor:
-                                widget.progressColor ??
-                                Colors.black.withOpacity(0.6),
-                            progressBackgroundColor:
-                                widget.progressBackgroundColor ??
-                                Colors.black12,
-                            artwork: widget.centerArtwork,
-                            onTap: widget.onCenterTap,
-                          ),
+                      child: KeyedSubtree(
+                        key: KohaneDiscCoverSlot.artworkKey,
+                        child:
+                            widget.customCenterWidget ??
+                            RotatingAlbumDisk(
+                              size: widget.centerSize,
+                              isPlaying: widget.isPlaying,
+                              progress: widget.progress,
+                              progressColor:
+                                  widget.progressColor ??
+                                  Colors.black.withOpacity(0.6),
+                              progressBackgroundColor:
+                                  widget.progressBackgroundColor ??
+                                  Colors.black12,
+                              artwork: widget.centerArtwork,
+                              onTap: widget.onCenterTap,
+                            ),
+                      ),
                     ),
                   ],
                 ),

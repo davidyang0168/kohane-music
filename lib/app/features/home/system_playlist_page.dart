@@ -1,9 +1,12 @@
+// lib/app/features/home/system_playlist_page.dart
+
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/widget/kohane_cover_flight.dart';
 import '../favorite/presentation/providers/favorite_provider.dart';
 import '../player/models/play_mode.dart';
 import '../songs/data/models/song_source.dart';
@@ -49,6 +52,27 @@ class SystemPlaylistPage extends ConsumerStatefulWidget {
 
 class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
   final HomeRepository _repository = HomeRepository();
+
+  /// 常听精选各封面项的 context，
+  /// 按歌曲 id 分别记录，
+  /// 点击时用于计算飞行动画起点。
+  final Map<String, BuildContext> _favoriteCoverContexts = {};
+
+  @override
+  void initState() {
+    super.initState();
+
+    // 调试期间开启飞行日志，排查飞行位置问题，
+    // 定位完成后删除此行。
+    KohaneCoverFlight.debugEnabled = true;
+  }
+
+  @override
+  void dispose() {
+    _favoriteCoverContexts.clear();
+
+    super.dispose();
+  }
 
   /// 打开系统歌单详情页。
   ///
@@ -124,6 +148,118 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
           source: source,
           mode: mode,
         );
+  }
+
+  /// 常听精选点击：封面飞到中央圆盘，然后开始播放。
+  Future<void> _onFavoriteItemTap(HomeFavoriteItem item) async {
+    // 点击瞬间即可确定播放的是当前这首歌，
+    // 因此飞行与播放同时进行，无需等待播放器状态。
+
+    // 在当前帧布局完成后再读取起点/终点矩形：
+    //
+    // 点击那一刻底部导航可能正处于自身入场动画或重建中，
+    // 同步读取的坐标可能不是最终位置，
+    // 因此把矩形计算推迟到下一帧。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+
+      final coverContext = _favoriteCoverContexts[item.song.id];
+
+      if (coverContext == null) {
+        return;
+      }
+
+      final renderObject = coverContext.findRenderObject();
+
+      if (renderObject is! RenderBox || !renderObject.attached) {
+        return;
+      }
+
+      final fromRect =
+          renderObject.localToGlobal(Offset.zero) & renderObject.size;
+
+      _startCoverFlight(song: item.song, fromRect: fromRect);
+    });
+
+    await _playSongs(
+      songs: [item.song],
+      source: SongSource(type: SongSourceType.systemFavorite, name: '常听精选'),
+      mode: PlayMode.singleLoop,
+    );
+  }
+
+  /// 启动一次封面飞行。
+  ///
+  /// 起点 [fromRect] 由调用方在 postFrameCallback 中读取后传入；
+  /// 终点在本方法内一次性读取确定，
+  /// 飞行途中不再重新解析。
+  ///
+  /// 优先使用 [KohaneDiscCoverSlot.stableRect]（连续多帧不动才采纳）；
+  /// 若尚无稳定值（圆盘刚出现 / 刚换歌），最多再等 8 帧后再起飞。
+  void _startCoverFlight({required SongModel song, required Rect fromRect}) {
+    final coverPath = song.coverThumbnailPath;
+
+    // 无封面时跳过飞行，直接走原有播放流程。
+    if (coverPath == null ||
+        coverPath.isEmpty ||
+        !File(coverPath).existsSync()) {
+      return;
+    }
+
+    final stable = KohaneDiscCoverSlot.stableRect;
+
+    if (stable != null) {
+      _doCoverFly(fromRect: fromRect, toRect: stable, coverPath: coverPath);
+      return;
+    }
+
+    // 尚无稳定值：再等最多约 8 帧，优先等出 stableRect，
+    // 超时则回退到当帧 globalRect（Key 已在无 Transform 外层，瞬时值也可用）。
+    var attempts = 0;
+
+    void trySample() {
+      if (!mounted) {
+        return;
+      }
+
+      attempts++;
+
+      final discRect =
+          KohaneDiscCoverSlot.stableRect ?? KohaneDiscCoverSlot.globalRect;
+
+      if (discRect != null &&
+          (KohaneDiscCoverSlot.stableRect != null || attempts >= 8)) {
+        _doCoverFly(fromRect: fromRect, toRect: discRect, coverPath: coverPath);
+        return;
+      }
+
+      if (attempts < 8) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => trySample());
+      }
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) => trySample());
+  }
+
+  /// 真正发起一次封面飞行（终点已确定）。
+  void _doCoverFly({
+    required Rect fromRect,
+    required Rect toRect,
+    required String coverPath,
+  }) {
+    KohaneCoverFlight.fly(
+      context: context,
+      fromRect: fromRect,
+      toRect: toRect,
+      fromBorderRadius: BorderRadius.circular(12),
+      child: Image.file(
+        File(coverPath),
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+      ),
+    );
   }
 
   @override
@@ -689,11 +825,7 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
 
   Widget _buildFavoriteItem(HomeFavoriteItem item) {
     return GestureDetector(
-      onTap: () => _playSongs(
-        songs: [item.song],
-        source: SongSource(type: SongSourceType.systemFavorite, name: '常听精选'),
-        mode: PlayMode.singleLoop,
-      ),
+      onTap: () => _onFavoriteItemTap(item),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -731,7 +863,18 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
                 Positioned(
                   left: 0,
                   top: 0,
-                  child: _buildCover(item.song, width: 88, height: 88),
+                  child: Builder(
+                    builder: (coverContext) {
+                      // 按歌曲 id 记录封面 context，
+                      // 点击时用于计算飞行动画起点。
+                      //
+                      // 必须按项分别记录，
+                      // 不能用单个字段（最后一项会覆盖前面所有项）。
+                      _favoriteCoverContexts[item.song.id] = coverContext;
+
+                      return _buildCover(item.song, width: 88, height: 88);
+                    },
+                  ),
                 ),
               ],
             ),

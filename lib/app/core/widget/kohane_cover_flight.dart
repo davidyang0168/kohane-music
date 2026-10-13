@@ -1,271 +1,249 @@
-import 'dart:typed_data';
-import 'dart:ui';
+// lib/app/core/widget/kohane_cover_flight.dart
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart'
+    show Ticker, TickerCallback, TickerProvider;
 
-/// 封面飞行动画控制器（全局单例）。
+/// 封面飞行动画。
 ///
-/// 为什么不用 Riverpod Provider：
-/// 注册锚点的 widget（如 SongTile）是纯 StatelessWidget，
-/// 使用全局单例可以避免层层传递控制器。
+/// 与 Hero 不同，本组件不依赖 Navigator 与路由转场，
+/// 可以在任意两个已渲染的控件之间做"共享元素"式飞行动画，
+/// 因此适用于：
 ///
-/// 为什么不用 Hero：
-/// 首页分支位于 StatefulShellBranch 的嵌套 Navigator 中，
-/// 底部圆盘位于根 Navigator，Hero 无法跨 Navigator 配对；
-/// 这里通过 Overlay 手动实现"封面从源位置飞到圆盘"。
-final CoverFlightController coverFlightController = CoverFlightController();
+/// 1. 跨 Navigator 的转场（如分支页面 -> 底部导航中央圆盘）；
+/// 2. 没有路由跳转的转场（如点击播放按钮后封面飞到圆盘）。
+///
+/// 使用约定：
+/// - 起点 [fromRect] 与终点 [toRect] 必须在调用本方法前一次性确定；
+/// - 终点建议使用 [KohaneDiscCoverSlot.stableRect]
+///   （圆盘静止时持续测定的稳定位置），
+///   而不是点击瞬间的实时读数——底部栏可能带有弹性入场动画，
+///   瞬时值是动画中途的偏移位置；
+/// - 本方法会在起飞前对终点做一次合理性校验，
+///   不合格直接跳过飞行并输出日志，不会带着错误目标起飞；
+/// - 飞行途中不会再重新解析任何坐标，
+///   轨迹是完全确定的起点->终点插值。
+class KohaneCoverFlight {
+  KohaneCoverFlight._();
 
-class CoverFlightController {
-  /// 锚点 ID -> 获取该锚点当前全局矩形区域
-  final Map<String, Rect Function()> _anchorRectGetters = {};
-
-  /// 根据歌曲 ID 解析封面缩略图字节
-  Future<Uint8List?> Function(String songId)? coverResolver;
-
-  _CoverFlightOverlayState? _overlayState;
-
-  // ============================================================
-  // 锚点注册
-  // ============================================================
-
-  void registerAnchor(String anchorId, Rect Function() rectGetter) {
-    _anchorRectGetters[anchorId] = rectGetter;
-  }
-
-  void unregisterAnchor(String anchorId) {
-    _anchorRectGetters.remove(anchorId);
-  }
-
-  // ============================================================
-  // 动画层绑定
-  // ============================================================
-
-  void bindOverlay(_CoverFlightOverlayState state) {
-    _overlayState = state;
-  }
-
-  void unbindOverlay(_CoverFlightOverlayState state) {
-    if (_overlayState == state) {
-      _overlayState = null;
-    }
-  }
-
-  // ============================================================
-  // 飞行入口
-  // ============================================================
-
-  /// 封面从 [fromAnchorId] 飞到导航栏圆盘（'disc' 锚点）。
+  /// 调试开关。
   ///
-  /// 任一条件不满足时静默跳过，不影响正常播放流程：
-  /// - 动画层未挂载
-  /// - 锚点不在屏幕上
-  /// - 歌曲没有可用封面
+  /// 开启后每次飞行会把起点/终点矩形输出到控制台，
+  /// 被判定为"不合理"而取消的飞行也会输出。
   ///
-  /// [fromBorderRadius] 用于飞行途中圆角插值：
-  /// - 圆形按钮传矩形宽度一半（默认值）
-  /// - 圆角方形封面传实际圆角（如 12）
-  Future<void> flyToDisc({
-    required String fromAnchorId,
-    required String songId,
-    double? fromBorderRadius,
-  }) async {
-    final overlay = _overlayState;
-    final fromRect = _anchorRectGetters[fromAnchorId]?.call();
-    final toRect = _anchorRectGetters['disc']?.call();
+  /// ⚠️ 定位完成后请置回 false，避免生产环境刷日志。
+  static bool debugEnabled = false;
 
-    if (overlay == null || fromRect == null || toRect == null) {
-      return;
+  static void _log(String message) {
+    if (debugEnabled) {
+      debugPrint('[KohaneCoverFlight] $message');
     }
-
-    if (fromRect.isEmpty || toRect.isEmpty) {
-      return;
-    }
-
-    final cover = await coverResolver?.call(songId);
-
-    if (cover == null || cover.isEmpty) {
-      return;
-    }
-
-    await overlay.startFlight(
-      from: fromRect,
-      to: toRect,
-      cover: cover,
-      fromBorderRadius: fromBorderRadius ?? fromRect.width / 2,
-    );
-  }
-}
-
-/// 飞行源/目的地锚点。
-///
-/// 包裹在参与飞行的 widget 外层，
-/// 自动向控制器注册自己的全局矩形区域。
-class FlightSourceAnchor extends StatefulWidget {
-  final String anchorId;
-  final Widget child;
-
-  const FlightSourceAnchor({
-    super.key,
-    required this.anchorId,
-    required this.child,
-  });
-
-  @override
-  State<FlightSourceAnchor> createState() => _FlightSourceAnchorState();
-}
-
-class _FlightSourceAnchorState extends State<FlightSourceAnchor> {
-  final GlobalKey _key = GlobalKey();
-
-  @override
-  void initState() {
-    super.initState();
-    coverFlightController.registerAnchor(widget.anchorId, _rect);
-  }
-
-  @override
-  void didUpdateWidget(covariant FlightSourceAnchor oldWidget) {
-    super.didUpdateWidget(oldWidget);
-
-    if (oldWidget.anchorId != widget.anchorId) {
-      coverFlightController.unregisterAnchor(oldWidget.anchorId);
-      coverFlightController.registerAnchor(widget.anchorId, _rect);
-    }
-  }
-
-  @override
-  void dispose() {
-    coverFlightController.unregisterAnchor(widget.anchorId);
-    super.dispose();
-  }
-
-  Rect _rect() {
-    final ctx = _key.currentContext;
-    final box = ctx?.findRenderObject() as RenderBox?;
-
-    if (box == null || !box.attached) {
-      return Rect.zero;
-    }
-
-    final topLeft = box.localToGlobal(Offset.zero);
-
-    return topLeft & box.size;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    // KeyedSubtree 保证 key 对应的布局就是 child 的布局
-    return KeyedSubtree(key: _key, child: widget.child);
-  }
-}
-
-/// 封面飞行动画层。
-///
-/// 放在底部导航栏页面的最上层（Stack 顶部），
-/// 通过 [OverlayEntry] 把飞行中的封面画在所有页面之上。
-///
-/// 注意：本组件自身不绘制任何内容，
-/// build 返回空占位即可。
-class CoverFlightOverlay extends StatefulWidget {
-  const CoverFlightOverlay({super.key});
-
-  @override
-  State<CoverFlightOverlay> createState() => _CoverFlightOverlayState();
-}
-
-class _CoverFlightOverlayState extends State<CoverFlightOverlay>
-    with SingleTickerProviderStateMixin {
-  AnimationController? _controller;
-  OverlayEntry? _entry;
-
-  Rect? _fromRect;
-  Rect? _toRect;
-  Uint8List? _cover;
-  double _fromBorderRadius = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    coverFlightController.bindOverlay(this);
-  }
-
-  @override
-  void dispose() {
-    coverFlightController.unbindOverlay(this);
-    _entry?.remove();
-    _controller?.dispose();
-    super.dispose();
   }
 
   /// 执行一次封面飞行。
-  ///
-  /// 同一时间只处理一次飞行，避免快速连点叠加。
-  Future<void> startFlight({
-    required Rect from,
-    required Rect to,
-    required Uint8List cover,
-    required double fromBorderRadius,
-  }) async {
-    if (_entry != null) {
+  static void fly({
+    required BuildContext context,
+    required Rect fromRect,
+    required Rect toRect,
+    required Widget child,
+    BorderRadius? fromBorderRadius,
+    BorderRadius? toBorderRadius,
+    Duration duration = const Duration(milliseconds: 450),
+    Curve curve = Curves.easeOutCubic,
+    VoidCallback? onCompleted,
+  }) {
+    final overlay = Overlay.maybeOf(context);
+
+    if (overlay == null) {
+      onCompleted?.call();
       return;
     }
 
-    _fromRect = from;
-    _toRect = to;
-    _cover = cover;
-    _fromBorderRadius = fromBorderRadius;
+    // -------------------------------------------------------------
+    // 起飞前一次性确定并校验终点。
+    //
+    // 校验规则：
+    // 1. 终点矩形尺寸正常（非零，非重建中的过渡尺寸）；
+    // 2. 终点在屏幕可见区域内（允许少量溢出）。
+    //
+    // 不合格说明读取坐标的时机不对，
+    // 此时宁可放弃本次动画，
+    // 也不能带着错误目标起飞。
+    // -------------------------------------------------------------
+    final screenRect = Offset.zero & MediaQuery.of(context).size;
 
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 420),
+    final isTargetValid =
+        toRect.width >= 8 &&
+        toRect.height >= 8 &&
+        toRect.overlaps(screenRect.inflate(100));
+
+    if (!isTargetValid) {
+      _log('skip fly: invalid target=$toRect, from=$fromRect');
+
+      onCompleted?.call();
+      return;
+    }
+
+    // 圆角默认值：源一般为小圆角封面，终点为圆形圆盘。
+    final sourceRadius = fromBorderRadius ?? BorderRadius.circular(12);
+    final targetRadius = toBorderRadius ?? BorderRadius.circular(999);
+
+    // 每次飞行创建一个独立的 TickerProvider，
+    // 不需要侵入调用方的 State。
+    final controller = AnimationController(
+      vsync: const _SimpleVsync(),
+      duration: duration,
     );
 
-    _entry = OverlayEntry(
-      builder: (context) {
-        final t = Curves.easeOutCubic.transform(_controller!.value);
-        final rect = Rect.lerp(_fromRect, _toRect, t)!;
+    late final OverlayEntry entry;
 
-        // 圆角从源形状插值到圆形（圆盘目的地始终是圆形），
-        // 飞行途中封面保持 cover 填充，矩形插值不会变形。
-        final radius = lerpDouble(
-          _fromBorderRadius,
-          rect.width / 2,
-          t,
-        )!;
+    entry = OverlayEntry(
+      builder: (overlayContext) {
+        return AnimatedBuilder(
+          animation: controller,
+          builder: (context, _) {
+            // 起点与终点在起飞前已确定，
+            // 飞行途中不再重新解析任何坐标。
+            final t = curve.transform(controller.value);
 
-        return Positioned.fromRect(
-          rect: rect,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(radius),
-            child: Image.memory(
-              _cover!,
-              fit: BoxFit.cover,
-              gaplessPlayback: true,
-            ),
-          ),
+            final rect = Rect.lerp(fromRect, toRect, t)!;
+
+            final radius = BorderRadius.lerp(sourceRadius, targetRadius, t)!;
+
+            return Positioned(
+              left: rect.left,
+              top: rect.top,
+              width: rect.width,
+              height: rect.height,
+              child: IgnorePointer(
+                child: ClipRRect(
+                  borderRadius: radius,
+                  child: SizedBox.expand(child: child),
+                ),
+              ),
+            );
+          },
         );
       },
     );
 
-    Overlay.of(context, rootOverlay: true).insert(_entry!);
+    _log('fly start: from=$fromRect, to=$toRect');
 
-    await _controller!.forward();
+    overlay.insert(entry);
 
-    _entry?.remove();
-    _entry = null;
+    controller.addStatusListener((status) {
+      if (status == AnimationStatus.completed) {
+        entry.remove();
+        controller.dispose();
+        onCompleted?.call();
+      }
+    });
 
-    _controller?.dispose();
-    _controller = null;
-
-    _fromRect = null;
-    _toRect = null;
-    _cover = null;
+    controller.forward();
   }
+}
+
+/// 底部导航中央圆盘的注册槽位。
+///
+/// 底部导航在构建中央封面时把 [artworkKey] 挂到封面外层。
+///
+/// 终点坐标有两类读法：
+///
+/// - [globalRect]：实时原始读数。
+///   底部栏对圆盘可能带有弹性入场动画，
+///   动画期间读到的瞬时值是偏移位置，不可靠；
+/// - [stableRect]：通过 [sample] 持续采样、
+///   只有连续多帧位置不变才被采纳的稳定矩形，
+///   即圆盘的真实落点。
+///   飞行动画应始终使用它作为终点。
+///
+/// 使用方式：
+/// 1. 底部导航（或任意常驻组件）通过
+///    `SchedulerBinding.instance.addPersistentFrameCallback`
+///    每帧调用 [sample]；
+/// 2. 飞行发起方读取 [stableRect] 作为终点。
+class KohaneDiscCoverSlot {
+  KohaneDiscCoverSlot._();
+
+  /// 判定两次采样"位置一致"的容差（逻辑像素）。
+  static const double _stableTolerance = 2.0;
+
+  /// 连续多少帧位置不变才采纳为稳定矩形。
+  static const int _stableFrames = 4;
+
+  /// 中央封面外层挂载的全局 Key。
+  static final GlobalKey artworkKey = GlobalKey(
+    debugLabel: 'kohane-disc-cover',
+  );
+
+  /// 上一帧采样到的矩形。
+  static Rect? _lastSample;
+
+  /// 连续与上一帧一致的次数。
+  static int _stableCount = 0;
+
+  /// 最近一次被采纳的稳定矩形（圆盘静止位置）。
+  static Rect? _stableRect;
+
+  /// 读取中央封面当前的全局矩形（实时原始值）。
+  ///
+  /// 圆盘尚未构建（如无正在播放歌曲）或不在屏幕上时返回 null。
+  static Rect? get globalRect {
+    final renderObject = artworkKey.currentContext?.findRenderObject();
+
+    if (renderObject is! RenderBox || !renderObject.attached) {
+      return null;
+    }
+
+    return renderObject.localToGlobal(Offset.zero) & renderObject.size;
+  }
+
+  /// 圆盘静止时的稳定全局矩形。
+  ///
+  /// 还没有积累出稳定值（如刚启动、圆盘刚出现）时返回 null。
+  static Rect? get stableRect => _stableRect;
+
+  /// 每帧采样一次圆盘位置，维护稳定矩形缓存。
+  ///
+  /// 底部栏的弹性入场动画期间，
+  /// 圆盘位置每帧都在变，这些中间值全部不会被采纳；
+  /// 只有动画结束、位置静止后，
+  /// 连续 [_stableFrames] 帧不变的矩形才会成为新的稳定值。
+  ///
+  /// 该方法非常轻量（一次 findRenderObject + 矩形比较），
+  /// 适合挂在 persistentFrameCallback 中每帧调用。
+  static void sample() {
+    final rect = globalRect;
+
+    if (rect == null) {
+      _lastSample = null;
+      _stableCount = 0;
+      return;
+    }
+
+    final isSameAsLast =
+        _lastSample != null &&
+        (_lastSample!.center - rect.center).distance <= _stableTolerance &&
+        (_lastSample!.width - rect.width).abs() <= _stableTolerance;
+
+    if (isSameAsLast) {
+      _stableCount++;
+
+      if (_stableCount >= _stableFrames) {
+        _stableRect = rect;
+      }
+    } else {
+      _lastSample = rect;
+      _stableCount = 1;
+    }
+  }
+}
+
+/// 仅用于驱动一次性飞行动画的 TickerProvider。
+class _SimpleVsync implements TickerProvider {
+  const _SimpleVsync();
 
   @override
-  Widget build(BuildContext context) {
-    // 本组件自身不绘制任何内容，
-    // 飞行中的封面通过 OverlayEntry 绘制在根 Overlay 上。
-    return const SizedBox.shrink();
-  }
+  Ticker createTicker(TickerCallback onTick) => Ticker(onTick);
 }

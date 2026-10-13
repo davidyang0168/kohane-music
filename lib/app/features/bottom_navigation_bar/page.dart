@@ -1,9 +1,11 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/widget/kohane_cover_flight.dart';
 import '../../core/widget/kohane_floating_bottom_bar.dart';
 import '../player/player_provider.dart';
 import '../songs/data/models/song_model.dart';
@@ -48,6 +50,22 @@ class _MusicBottomNavigationBarPageState
       label: '我的',
     ),
   ];
+
+  @override
+  void initState() {
+    super.initState();
+
+    // 每帧采样中央圆盘位置，维护稳定矩形缓存，
+    // 供封面飞行动画作为终点使用。
+    //
+    // 单次读取可能命中底部栏弹性入场动画的中途位置，
+    // 稳定值只在圆盘静止时才更新。
+    //
+    // 成本极低：每帧一次 findRenderObject + 矩形比较。
+    SchedulerBinding.instance.addPersistentFrameCallback((_) {
+      KohaneDiscCoverSlot.sample();
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -230,6 +248,7 @@ class _MusicBottomNavigationBarPageState
       return null;
     }
 
+    // Key 已挂在底部栏中央圆盘外层（无 Transform），此处不再挂 Key。
     return Container(
       decoration: BoxDecoration(
         shape: BoxShape.circle,
