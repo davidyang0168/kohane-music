@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../player/models/play_mode.dart';
 import '../songs/data/models/song_source.dart';
@@ -16,7 +17,7 @@ class CarouselBannerCard extends ConsumerStatefulWidget {
 }
 
 class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final PageController _pageController;
 
   // 每张卡片独立的规则滚动控制器
@@ -42,6 +43,14 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
 
   /// 首页数据仓库。
   final HomeRepository _repository = HomeRepository();
+
+  /// 路由信息提供者，用于判断首页 Branch 是否处于可见状态。
+  ///
+  /// 注意：StatefulShellRoute.indexedStack 下所有 Branch 的路由
+  /// 都常驻在栈中，切 Tab 时首页路由依然是「current」，
+  /// 因此不能用 ModalRoute.isCurrent 判断可见性，
+  /// 必须读取 GoRouter 顶层 URI。
+  RouteInformationProvider? _routeInfoProvider;
 
   // 每张卡片独立规则。
   final Map<String, String> _selectedRules = {
@@ -94,6 +103,9 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
   void initState() {
     super.initState();
 
+    // 监听应用前后台切换，用于在后台时停止轮播定时器。
+    WidgetsBinding.instance.addObserver(this);
+
     _currentPage = _virtualPageIndex % _carouselModes.length;
 
     _pageController = PageController(initialPage: _virtualPageIndex);
@@ -140,6 +152,17 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
     });
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+
+    // 缓存路由信息提供者。
+    //
+    // 在 didChangeDependencies 中获取（而非 initState），
+    // 因为 GoRouter.of 依赖 InheritedWidget。
+    _routeInfoProvider ??= GoRouter.of(context).routeInformationProvider;
+  }
+
   Future<void> _loadSettings() async {
     final results = await Future.wait([
       _repository.getModeRule('shuffle'),
@@ -162,6 +185,8 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+
     _stopAutoPlay();
     _userInteractedTimer?.cancel();
 
@@ -174,6 +199,74 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
     _heartbeatController?.dispose();
 
     super.dispose();
+  }
+
+  /// 应用前后台切换时调用：
+  /// - 退到后台：停止轮播定时器，防止后台期间动画任务堆积；
+  /// - 回到前台：若没有正在播放轮播歌曲，则重新开始自动轮播。
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      _stopAutoPlay();
+      return;
+    }
+
+    if (state == AppLifecycleState.resumed) {
+      final playerState = ref.read(playerControllerProvider);
+
+      var carouselPlaying = false;
+
+      if (playerState != null && playerState.isPlaying) {
+        final type = playerState.source.type;
+
+        carouselPlaying =
+            type == SongSourceType.systemRoaming ||
+            type == SongSourceType.systemLoop ||
+            type == SongSourceType.systemSequence;
+      }
+
+      if (!carouselPlaying) {
+        _startAutoPlay();
+      }
+    }
+  }
+
+  /// 轮播图是否处于“前台可见”状态。
+  ///
+  /// 需要同时满足：
+  /// 1. 组件已挂载；
+  /// 2. 应用处于前台（resumed）；
+  /// 3. GoRouter 顶层路由位于首页 Branch（/home 前缀）。
+  ///
+  /// 不满足时定时器跳过本次动画，避免离屏期间
+  /// 页码持续累加、动画任务堆积，导致回到首页后
+  /// 轮播图连续滑动停不下来。
+  ///
+  /// 注意：StatefulShellRoute.indexedStack 下，
+  /// 切到其他 Tab 时首页路由依然处于「current」状态，
+  /// ModalRoute.isCurrent 无法用来判断分支可见性，
+  /// 因此这里通过顶层 URI 的前缀判断。
+  bool _isEffectivelyVisible() {
+    if (!mounted) {
+      return false;
+    }
+
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (lifecycle != null && lifecycle != AppLifecycleState.resumed) {
+      return false;
+    }
+
+    final routeInfo = _routeInfoProvider?.value;
+    if (routeInfo == null) {
+      return false;
+    }
+
+    final path = routeInfo.uri.path;
+    if (path != '/home' && !path.startsWith('/home/')) {
+      return false;
+    }
+
+    return true;
   }
 
   String get _currentModeType {
@@ -215,6 +308,13 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
     _carouselTimer = Timer.periodic(const Duration(seconds: 10), (timer) {
       if (_isSongPlaying(ref)) {
         timer.cancel();
+        return;
+      }
+
+      // 页面不可见（切到其他 Tab、被 /player 覆盖或
+      // 应用退到后台）时跳过本次动画，不取消定时器，
+      // 回到首页后按正常节奏继续轮播。
+      if (!_isEffectivelyVisible()) {
         return;
       }
 
