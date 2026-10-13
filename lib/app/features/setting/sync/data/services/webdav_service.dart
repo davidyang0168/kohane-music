@@ -8,7 +8,17 @@ class RemoteBackup {
   final int size;
   final DateTime? mTime;
 
-  const RemoteBackup({required this.name, required this.size, this.mTime});
+  /// 是否为旧格式备份（仅数据库 .db）。
+  ///
+  /// 旧格式备份不支持恢复，仅用于在列表中展示提示。
+  final bool isLegacy;
+
+  const RemoteBackup({
+    required this.name,
+    required this.size,
+    this.mTime,
+    this.isLegacy = false,
+  });
 }
 
 /// WebDAV 底层操作封装。
@@ -24,8 +34,11 @@ class WebdavService {
   /// 连接超时（毫秒）
   static const int _connectTimeout = 10000;
 
-  /// 传输超时（毫秒），数据库文件较大时给足时间
-  static const int _transferTimeout = 60000;
+  /// 传输超时（毫秒）。
+  ///
+  /// 备份从纯数据库文件升级为 zip（数据库 + 用户图片），
+  /// 体积可能明显变大，传输超时也相应放宽。
+  static const int _transferTimeout = 120000;
 
   /// ping 重试间隔
   static const Duration _retryDelay = Duration(seconds: 1);
@@ -92,7 +105,11 @@ class WebdavService {
     );
   }
 
-  /// 获取远端备份列表，按文件名倒序（时间戳命名，新的在前）
+  /// 获取远端备份列表，按文件名倒序（时间戳命名，新的在前）。
+  ///
+  /// 同时包含：
+  /// - 新格式 zip 备份（kohane_backup_*.zip），支持恢复
+  /// - 旧格式数据库备份（music_app_*.db），仅展示，不支持恢复
   Future<List<RemoteBackup>> listBackups() async {
     final files = await _createClient().readDir(
       '/${_config.effectiveRemotePath}',
@@ -100,16 +117,20 @@ class WebdavService {
 
     final backups = files
         .where((f) => !(f.isDir ?? false))
-        .where(
-          (f) =>
-              (f.name ?? '').startsWith('music_app_') &&
-              (f.name ?? '').endsWith('.db'),
-        )
+        .where((f) {
+          final name = f.name ?? '';
+          final isZip =
+              name.startsWith('kohane_backup_') && name.endsWith('.zip');
+          final isLegacyDb =
+              name.startsWith('music_app_') && name.endsWith('.db');
+          return isZip || isLegacyDb;
+        })
         .map(
           (f) => RemoteBackup(
             name: f.name ?? '',
             size: f.size ?? 0,
             mTime: f.mTime,
+            isLegacy: (f.name ?? '').endsWith('.db'),
           ),
         )
         .toList();
@@ -128,6 +149,8 @@ class WebdavService {
 
   /// 删除远端备份文件
   Future<void> deleteBackup(String remoteFileName) async {
-    await _createClient().remove('/${_config.effectiveRemotePath}/$remoteFileName');
+    await _createClient().remove(
+      '/${_config.effectiveRemotePath}/$remoteFileName',
+    );
   }
 }

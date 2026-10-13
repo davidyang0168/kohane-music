@@ -3,8 +3,8 @@ import 'dart:io';
 import 'package:path/path.dart';
 import 'package:path_provider/path_provider.dart';
 
-import '../../../../../core/database/app_database.dart';
-import '../../../../setting/data/settings_database.dart';
+import '../../../backup/data/backup_service.dart';
+import '../../../data/settings_database.dart';
 import '../models/sync_config.dart';
 import '../services/webdav_service.dart';
 
@@ -12,7 +12,8 @@ import '../services/webdav_service.dart';
 ///
 /// 负责：
 /// - 同步配置的读写（app_settings 表，记录由 AppDatabase 初始化，这里只更新）
-/// - 备份/恢复数据库文件
+/// - 备份/恢复（打包/解包逻辑统一由 [BackupService] 处理，
+///   这里只负责上传/下载 zip 文件）
 /// - 启动时服务器检查与自动备份
 class SyncRepository {
   SyncRepository({SettingsDatabase? settingsDatabase})
@@ -29,9 +30,6 @@ class SyncRepository {
 
   /// 远端最多保留的备份份数
   static const int _maxRemoteBackups = 5;
-
-  /// SQLite 数据库文件头魔数，用于恢复前校验文件完整性
-  static const String _sqliteMagic = 'SQLite format 3\u0000';
 
   // ============================================================
   // 配置读写
@@ -104,14 +102,14 @@ class SyncRepository {
   // 备份
   // ============================================================
 
-  /// 生成带时间戳的备份文件名，如 music_app_20261012_175630.db
+  /// 生成带时间戳的备份文件名，如 kohane_backup_20261013_164000.zip
   String _buildBackupFileName(DateTime time) {
     String two(int v) => v.toString().padLeft(2, '0');
-    return 'music_app_${time.year}${two(time.month)}${two(time.day)}_'
-        '${two(time.hour)}${two(time.minute)}${two(time.second)}.db';
+    return 'kohane_backup_${time.year}${two(time.month)}${two(time.day)}_'
+        '${two(time.hour)}${two(time.minute)}${two(time.second)}.zip';
   }
 
-  /// 立即备份：关闭数据库 → 复制数据库文件 → 重新打开 → 上传远端。
+  /// 立即备份：打包 zip（数据库 + 用户图片）→ 上传远端。
   ///
   /// 返回备份成功的时间戳（毫秒），失败时抛出异常。
   Future<int> backupNow() async {
@@ -124,29 +122,28 @@ class SyncRepository {
     final tempDir = await getTemporaryDirectory();
     final stamp = DateTime.now();
     final backupFileName = _buildBackupFileName(stamp);
-    final localCopyPath = join(tempDir.path, backupFileName);
+    final localZipPath = join(tempDir.path, backupFileName);
 
     try {
-      // 1. 关闭数据库并复制文件，保证复制到的是完整一致的数据
-      await AppDatabase.instance.close();
-
-      try {
-        final dbFile = File(await AppDatabase.instance.databasePath);
-        await dbFile.copy(localCopyPath);
-      } finally {
-        // 无论复制成功与否都重新打开数据库，避免影响其他功能
-        await AppDatabase.instance.database;
-      }
+      // 1. 打包 zip（数据库 + 用户头像/卡片背景，
+      //    内部会关闭并重新打开数据库，保证数据一致）
+      await BackupService.buildBackupZip(outputPath: localZipPath);
 
       // 2. 确保远端目录存在并上传
       final service = WebdavService(config);
 
       await service.ensureRemoteDir();
-      await service.uploadFile(localCopyPath, backupFileName);
+      await service.uploadFile(localZipPath, backupFileName);
 
-      // 3. 清理旧备份，只保留最新 N 份（清理失败不影响本次结果）
+      // 3. 清理旧备份，只保留最新 N 份。
+      //
+      // 只统计 zip 格式的新备份：
+      // 列表里的旧格式 .db 备份不参与计数、也不删除，
+      // 由用户在服务器上自行处理。
       try {
-        final backups = await service.listBackups();
+        final backups = (await service.listBackups())
+            .where((b) => !b.isLegacy)
+            .toList();
 
         for (var i = _maxRemoteBackups; i < backups.length; i++) {
           await service.deleteBackup(backups[i].name);
@@ -161,7 +158,7 @@ class SyncRepository {
     } finally {
       // 5. 清理本地临时文件
       try {
-        final tempFile = File(localCopyPath);
+        final tempFile = File(localZipPath);
 
         if (await tempFile.exists()) {
           await tempFile.delete();
@@ -174,10 +171,19 @@ class SyncRepository {
   // 恢复
   // ============================================================
 
-  /// 从远端备份恢复：下载并校验 → 关闭数据库 → 替换数据库文件 → 重新打开。
+  /// 从远端备份恢复：下载 zip → 校验并恢复
+  /// （替换数据库文件 + 解压用户图片 + 重定向图片路径）。
   ///
+  /// 旧格式（仅数据库 .db）备份不支持恢复。
+  ///
+  /// 下载的文件不是有效备份包时抛 StateError。
   /// 恢复完成后需要重启应用，所有数据才会重新加载。
   Future<void> restoreBackup(RemoteBackup backup) async {
+    // 旧格式（仅数据库 .db）备份不支持恢复
+    if (backup.isLegacy) {
+      throw StateError('该备份为旧格式（仅数据库），不支持恢复');
+    }
+
     final config = await loadConfig();
 
     if (config == null) {
@@ -187,50 +193,22 @@ class SyncRepository {
     final tempDir = await getTemporaryDirectory();
     final tempPath = join(tempDir.path, 'restore_${backup.name}');
 
-    final service = WebdavService(config);
-    await service.downloadFile(backup.name, tempPath);
-
-    // 校验下载的文件是有效的 SQLite 数据库文件
-    final tempFile = File(tempPath);
-    final header = await tempFile.openRead(0, _sqliteMagic.length).first;
-
-    final isValid =
-        header.length >= _sqliteMagic.length &&
-        String.fromCharCodes(header.sublist(0, _sqliteMagic.length)) ==
-            _sqliteMagic;
-
-    if (!isValid) {
-      try {
-        await tempFile.delete();
-      } catch (_) {}
-      throw StateError('备份文件校验失败，文件可能已损坏');
-    }
-
-    // 关闭数据库 → 替换数据库文件 → 重新打开
-    await AppDatabase.instance.close();
-
     try {
-      final dbFile = File(await AppDatabase.instance.databasePath);
+      final service = WebdavService(config);
+      await service.downloadFile(backup.name, tempPath);
 
-      // 先删除可能残留的旧 WAL / SHM / journal 文件，
-      // 否则旧日志可能被应用到新恢复的数据库上，
-      // 造成数据回滚或表结构错乱
-      for (final suffix in ['-wal', '-shm', '-journal']) {
-        try {
-          final leftover = File('${dbFile.path}$suffix');
-
-          if (await leftover.exists()) {
-            await leftover.delete();
-          }
-        } catch (_) {}
-      }
-
-      await tempFile.copy(dbFile.path);
+      // 下载的 zip 交给 BackupService 统一校验与恢复：
+      // 不是有效备份包（缺 manifest/缺数据库/魔数不对）时
+      // 抛 StateError，不会动本地数据库
+      await BackupService.restoreFromZip(tempPath);
     } finally {
-      await AppDatabase.instance.database;
-
+      // 清理下载的临时文件
       try {
-        await tempFile.delete();
+        final tempFile = File(tempPath);
+
+        if (await tempFile.exists()) {
+          await tempFile.delete();
+        }
       } catch (_) {}
     }
   }

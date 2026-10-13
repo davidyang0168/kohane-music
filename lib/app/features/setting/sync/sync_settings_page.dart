@@ -483,7 +483,6 @@ class _SyncSettingsPageState extends ConsumerState<SyncSettingsPage> {
   // ============================================================
   // 备份列表
   // ============================================================
-
   Widget _buildBackupsList(AsyncValue<List<RemoteBackup>?> value, bool busy) {
     return value.when(
       loading: () => const Padding(
@@ -536,17 +535,24 @@ class _SyncSettingsPageState extends ConsumerState<SyncSettingsPage> {
           itemBuilder: (context, index) {
             final backup = backups[index];
 
+            // 旧格式（仅数据库 .db）备份：不支持恢复，置灰展示
+            final isLegacy = backup.isLegacy;
+
+            final iconColor = isLegacy
+                ? const Color(0xFFB2BEC3)
+                : const Color(0xFF0984E3);
+
             return ListTile(
               contentPadding: EdgeInsets.zero,
               leading: Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF0984E3).withOpacity(0.12),
+                  color: iconColor.withOpacity(0.12),
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.description_outlined,
-                  color: Color(0xFF0984E3),
+                  color: iconColor,
                   size: 20,
                 ),
               ),
@@ -557,15 +563,26 @@ class _SyncSettingsPageState extends ConsumerState<SyncSettingsPage> {
                 overflow: TextOverflow.ellipsis,
               ),
               subtitle: Text(
-                '${_formatMTime(backup.mTime)} · ${_formatSize(backup.size)}',
+                isLegacy
+                    ? '旧格式备份（仅数据库），不支持恢复'
+                    : '${_formatMTime(backup.mTime)} · ${_formatSize(backup.size)}',
                 style: const TextStyle(fontSize: 11, color: Colors.grey),
               ),
-              trailing: const Icon(
-                Icons.download_rounded,
-                color: Color(0xFFDFE6E9),
+              trailing: Icon(
+                isLegacy ? Icons.block_rounded : Icons.download_rounded,
+                color: const Color(0xFFDFE6E9),
                 size: 20,
               ),
-              onTap: busy ? null : () => _restore(backup),
+              onTap: busy
+                  ? null
+                  : () {
+                      if (isLegacy) {
+                        KohaneToast.warning(context, '该备份为旧格式（仅数据库），不支持恢复');
+                        return;
+                      }
+
+                      _restore(backup);
+                    },
             );
           },
         );
@@ -738,6 +755,10 @@ class _SyncSettingsPageState extends ConsumerState<SyncSettingsPage> {
       // 保存成功后用新配置检查一次连通性
       await ref.read(serverStatusProvider.notifier).check();
 
+      // 用新配置刷新下方"恢复数据"的备份列表，
+      // 保存前远端不可用导致的空列表/错误态会自动恢复
+      await ref.read(remoteBackupsProvider.notifier).refresh();
+
       if (mounted) {
         KohaneToast.success(context, '配置已保存');
       }
@@ -785,6 +806,12 @@ class _SyncSettingsPageState extends ConsumerState<SyncSettingsPage> {
 
   /// 从远端备份恢复
   Future<void> _restore(RemoteBackup backup) async {
+    // 旧格式（仅数据库 .db）备份不支持恢复
+    if (backup.isLegacy) {
+      KohaneToast.warning(context, '该备份为旧格式（仅数据库），不支持恢复');
+      return;
+    }
+
     // 先确认，覆盖式恢复不可撤销
     final confirmed = await AppConfirmDialog.show(
       context: context,

@@ -55,6 +55,8 @@ dependencies:
   audio_session: ^0.2.4
   webdav_client: ^1.2.2
   image_picker: ^1.2.3
+  archive: ^4.5.2
+  flutter_file_dialog: ^3.0.3
 
 dev_dependencies:
   flutter_test:

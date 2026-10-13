@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:kohane/app/core/widget/kohane_action_sheet_item.dart';
+import 'package:kohane/app/features/setting/backup/local_backup_flow.dart';
 import 'package:kohane/app/features/setting/music_library_management/scan_directories_page.dart';
 import 'package:kohane/app/core/widget/kohane_toast.dart';
 import 'package:kohane/app/features/songs/data/repositories/music_repository.dart';
@@ -168,7 +169,29 @@ class _SettingPageState extends ConsumerState<SettingPage>
                 ]),
                 const SizedBox(height: 20),
 
-                // 5. 音乐库管理
+                // 5. 备份与恢复
+                _buildSectionHeader('备份与恢复'),
+                const SizedBox(height: 8),
+                _buildCardGroup([
+                  _buildListTile(
+                    icon: Icons.archive_outlined,
+                    iconBgColor: const Color(0xFF00B894),
+                    title: '备份到文件',
+                    subtitle: '将数据库与头像、卡片背景打包为 zip 保存',
+                    onTap: () => LocalBackupFlow.backupToFile(context, ref),
+                  ),
+                  _buildDivider(),
+                  _buildListTile(
+                    icon: Icons.restore_rounded,
+                    iconBgColor: const Color(0xFFE17055),
+                    title: '从文件恢复',
+                    subtitle: '选择备份 zip，覆盖恢复当前数据',
+                    onTap: () => LocalBackupFlow.restoreFromFile(context, ref),
+                  ),
+                ]),
+                const SizedBox(height: 20),
+
+                // 6. 音乐库管理
                 _buildSectionHeader('音乐库管理'),
                 const SizedBox(height: 8),
                 _buildCardGroup([
@@ -212,7 +235,7 @@ class _SettingPageState extends ConsumerState<SettingPage>
                 ]),
                 const SizedBox(height: 20),
 
-                // 6. 关于
+                // 7. 关于
                 _buildSectionHeader('其他'),
                 const SizedBox(height: 8),
                 _buildCardGroup([
