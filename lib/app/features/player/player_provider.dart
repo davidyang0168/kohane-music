@@ -22,6 +22,17 @@ import 'services/play_statistics_service.dart';
 final playerControllerProvider =
     NotifierProvider<PlayerController, PlaybackState?>(PlayerController.new);
 
+/// 有效播放记录版本号。
+///
+/// 每成功记录一次有效播放（play_history + play_hourly_stats），
+/// 版本号 +1。
+///
+/// 首页「常听精选」「今日雷达」等依赖播放统计的区域
+/// 监听这个 Provider，播放后自动刷新。
+final playRecordVersionProvider = StateProvider<int>((ref) {
+  return 0;
+});
+
 /// 当前播放歌曲 ID。
 final currentSongIdProvider = Provider<String?>((ref) {
   final playerState = ref.watch(playerControllerProvider);
@@ -305,6 +316,10 @@ class PlayerController extends Notifier<PlaybackState?> {
 
     try {
       await _playStatistics.recordPlay(songId);
+
+      // 通知所有监听方刷新依赖播放统计的界面
+      // （例如首页「常听精选」「今日雷达」）。
+      ref.read(playRecordVersionProvider.notifier).state++;
 
       debugPrint(
         '播放统计 +1: '

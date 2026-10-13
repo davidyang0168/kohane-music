@@ -220,7 +220,7 @@ class SongTile extends StatelessWidget {
       ),
     );
   }
-  
+
   Widget _buildCover(SongTileColors colors) {
     final coverPath = song.coverThumbnailPath ?? song.coverOriginalPath;
 

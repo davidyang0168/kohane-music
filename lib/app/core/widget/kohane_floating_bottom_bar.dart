@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -24,7 +25,7 @@ class FloatingBottomNavItem {
 /// 注意：
 ///     1. 使用时，子页面的 saveArea:bottom 设置为false
 ///     2. 包裹这个组件的页面 Scaffold：extendBody 设置为true,
-/// 
+///
 /// 支持：
 /// - 自定义毛玻璃模糊度、颜色及圆角
 /// - 动态配置多个底部 Tab 导航项
@@ -103,6 +104,27 @@ class KohaneFloatingBottomBar extends StatefulWidget {
   /// 导航项动画类型
   final NavItemAnimType animType;
 
+  /// 指示器滑动动画时长（从旧 Tab 滑到新 Tab 的总时长），默认 320ms
+  final Duration slideAnimationDuration;
+
+  /// 指示器滑动曲线，默认 Curves.easeOutCubic（先快后刹车）
+  final Curve slideCurve;
+
+  /// 选中指示器的最大宽度（也是基础宽度，呼吸时按 [indicatorStretchWidthFactor] 膨胀），默认 56.0。
+  ///
+  /// 实际宽度会自动限制在 Tab 等分宽度内并留 8px 安全边距，
+  /// 避免指示器与中央唱片或其他 Tab 相碰。
+  final double indicatorMaxWidth;
+
+  /// 呼吸期间指示器横向加宽的比例，默认 0.15（即最多拉宽 15%）
+  final double indicatorStretchWidthFactor;
+
+  /// 呼吸时指示器纵向鼓出的高度，默认 16.0（基础高度 48 + 16 = 峰值 64）
+  final double indicatorExpandExtent;
+
+  /// 选中图标随呼吸放大的增量，默认 6.0（基础 24 + 6 = 峰值 30）
+  final double iconExpandSize;
+
   const KohaneFloatingBottomBar({
     super.key,
     required this.selectedIndex,
@@ -131,6 +153,12 @@ class KohaneFloatingBottomBar extends StatefulWidget {
     this.inactiveColor = Colors.black45,
     this.activeBackgroundColor,
     this.animType = NavItemAnimType.expandAndSqueeze,
+    this.slideAnimationDuration = const Duration(milliseconds: 320),
+    this.slideCurve = Curves.easeOutCubic,
+    this.indicatorMaxWidth = 56.0,
+    this.indicatorStretchWidthFactor = 0.15,
+    this.indicatorExpandExtent = 16.0,
+    this.iconExpandSize = 6.0,
   }) : assert(items.length >= 2, 'items 必须至少包含 2 项');
 
   @override
@@ -138,19 +166,44 @@ class KohaneFloatingBottomBar extends StatefulWidget {
       _CustomFloatingBottomBarState();
 }
 
+// 注意：这里使用 TickerProviderStateMixin（而不是 SingleTickerProviderStateMixin），
+// 因为状态类中同时存在 _squeezeController 与 _slideController 两个 AnimationController。
 class _CustomFloatingBottomBarState extends State<KohaneFloatingBottomBar>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late AnimationController _squeezeController;
+  late AnimationController _slideController;
   late Animation<double> _barScaleAnimation;
   late Animation<double> _itemExpandAnimation;
+  late Animation<double> _slideAnimation;
+
+  /// 滑动起始索引（用于位置插值）。
+  ///
+  /// 每次 selectedIndex 变化时先记录旧值，
+  /// 指示器从旧位置插值到新位置。
+  int _previousIndex = 0;
 
   @override
   void initState() {
     super.initState();
+    _previousIndex = widget.selectedIndex;
+
     _squeezeController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 400),
     );
+
+    // 指示器滑动控制器：
+    // 与挤压共用时长，保证“一边滑动一边呼吸”的节奏一致。
+    _slideController = AnimationController(
+      vsync: this,
+      duration: widget.slideAnimationDuration,
+    );
+
+    // 位置进度：0.0 = 旧 Tab，1.0 = 新 Tab。
+    // 默认 easeOutCubic 提供“先快后刹”的滑动手感。
+    _slideAnimation = CurveTween(
+      curve: widget.slideCurve,
+    ).animate(_slideController);
 
     _barScaleAnimation = TweenSequence<double>([
       TweenSequenceItem(
@@ -184,20 +237,37 @@ class _CustomFloatingBottomBarState extends State<KohaneFloatingBottomBar>
         ).chain(CurveTween(curve: Curves.easeInOutCubic)),
         weight: 55,
       ),
-    ]).animate(_squeezeController);
+    ]).animate(_slideController);
   }
 
   @override
   void didUpdateWidget(covariant KohaneFloatingBottomBar oldWidget) {
     super.didUpdateWidget(oldWidget);
+
+    // 调用方热更新参数时同步到控制器 / 曲线
+    if (oldWidget.slideAnimationDuration != widget.slideAnimationDuration) {
+      _slideController.duration = widget.slideAnimationDuration;
+    }
+    if (oldWidget.slideCurve != widget.slideCurve) {
+      _slideAnimation = CurveTween(
+        curve: widget.slideCurve,
+      ).animate(_slideController);
+    }
+
     if (oldWidget.selectedIndex != widget.selectedIndex) {
+      // 记录滑动起点，并同时启动：
+      // 1. 导航条整体挤压反馈（_squeezeController）
+      // 2. 指示器滑动 + 呼吸（_slideController）
+      _previousIndex = oldWidget.selectedIndex;
       _squeezeController.forward(from: 0.0);
+      _slideController.forward(from: 0.0);
     }
   }
 
   @override
   void dispose() {
     _squeezeController.dispose();
+    _slideController.dispose();
     super.dispose();
   }
 
@@ -206,7 +276,7 @@ class _CustomFloatingBottomBarState extends State<KohaneFloatingBottomBar>
     final borderRadius = BorderRadius.circular(widget.height / 2);
 
     return Material(
-        type: MaterialType.transparency,
+      type: MaterialType.transparency,
       color: Colors.transparent,
       child: Padding(
         padding: widget.margin,
@@ -240,15 +310,22 @@ class _CustomFloatingBottomBarState extends State<KohaneFloatingBottomBar>
                                 width: 1.0,
                               ),
                             ),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceAround,
-                              children: _buildNavItems(),
-                            ),
+                            // 方案二（expandAndSqueeze）：滑动指示器布局。
+                            // 其他动画类型保持旧的逐 Item 布局。
+                            child:
+                                widget.animType ==
+                                    NavItemAnimType.expandAndSqueeze
+                                ? _buildSlidingNavItems()
+                                : Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceAround,
+                                    children: _buildNavItems(),
+                                  ),
                           ),
                         ),
                       ),
                     ),
-      
+
                     // 2. 顶层中央凸起组件（默认唱片，也可完全自定义）
                     Positioned(
                       top: widget.centerTopOffset,
@@ -262,7 +339,8 @@ class _CustomFloatingBottomBarState extends State<KohaneFloatingBottomBar>
                                 widget.progressColor ??
                                 Colors.black.withOpacity(0.6),
                             progressBackgroundColor:
-                                widget.progressBackgroundColor ?? Colors.black12,
+                                widget.progressBackgroundColor ??
+                                Colors.black12,
                             artwork: widget.centerArtwork,
                             onTap: widget.onCenterTap,
                           ),
@@ -274,6 +352,143 @@ class _CustomFloatingBottomBarState extends State<KohaneFloatingBottomBar>
           },
         ),
       ),
+    );
+  }
+
+  /// 方案二：滑动 + 挤压联动的导航布局。
+  ///
+  /// 结构为两层 Stack：
+  /// - 底层：等宽的图标 Row（透明背景，负责点击与图标着色）
+  /// - 顶层：一个“呼吸”的选中胶囊指示器，通过位置插值
+  ///   从旧 Tab 平滑滑动到新 Tab。
+  ///
+  /// 图标与指示器宽度都按等分宽度计算，
+  /// 因此指示器中心始终与对应 Tab 的图标中心对齐。
+  Widget _buildSlidingNavItems() {
+    final totalItems = widget.items.length;
+    final halfLength = (totalItems / 2).ceil();
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // 计算每个 Tab 的等分宽度：
+        // 总宽度减去中央唱片占位（centerSpacing）后平均分配。
+        final itemWidth =
+            (constraints.maxWidth - widget.centerSpacing) / totalItems;
+
+        // 第 i 个 Tab 的左边缘坐标。
+        //
+        // 中央占位插在 index == halfLength 的位置，
+        // 因此右半部分的 Tab 需要额外偏移 centerSpacing。
+        double leftOf(int index) {
+          return index * itemWidth +
+              (index >= halfLength ? widget.centerSpacing : 0.0);
+        }
+
+        // 第 i 个 Tab 的图标中心 X 坐标。
+        //
+        // 指示器以图标中心为锚点做对称呼吸，
+        // 保证膨胀时不会单边冲向中央唱片。
+        double centerOf(int index) {
+          return leftOf(index) + itemWidth / 2;
+        }
+
+        final activeBg =
+            widget.activeBackgroundColor ?? Colors.white.withOpacity(0.85);
+        final activeColor = widget.activeColor ?? const Color(0xFF4A6572);
+        final inactiveColor = widget.inactiveColor ?? Colors.black45;
+
+        return AnimatedBuilder(
+          animation: _slideController,
+          builder: (context, child) {
+            // 位置插值进度：0.0 = 旧 Tab，1.0 = 新 Tab。
+            final t = _slideAnimation.value;
+            // 呼吸（挤压）因子：0.0 -> 1.0 -> 0.0。
+            final stretch = _itemExpandAnimation.value;
+
+            // 指示器中心点：旧 Tab 图标中心 -> 新 Tab 图标中心。
+            final indicatorCenterX = lerpDouble(
+              centerOf(_previousIndex),
+              centerOf(widget.selectedIndex),
+              t,
+            )!;
+
+            // 呼吸期间指示器以中心为锚点对称加宽，
+            // 模拟“甩过去时拉长”，同时不会偏向任何一侧。
+            //
+            // 宽度上限 = Tab 等分宽度 - 8px 安全边距，
+            // 保证指示器与中央唱片之间始终留有间隙。
+            final indicatorWidth = math.min(
+              widget.indicatorMaxWidth *
+                  (1 + widget.indicatorStretchWidthFactor * stretch),
+              itemWidth - 8.0,
+            );
+            final indicatorHeight =
+                48.0 + widget.indicatorExpandExtent * stretch;
+
+            // 以中心锚点换算出左边缘坐标。
+            final indicatorLeft = indicatorCenterX - indicatorWidth / 2;
+
+            return Stack(
+              children: [
+                // ------- 顶层：滑动 + 呼吸的选中指示器 -------
+                Positioned(
+                  left: indicatorLeft,
+                  top: (constraints.maxHeight - indicatorHeight) / 2,
+                  child: Container(
+                    width: indicatorWidth,
+                    height: indicatorHeight,
+                    decoration: BoxDecoration(
+                      color: activeBg,
+                      borderRadius: BorderRadius.circular(indicatorHeight / 2),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withOpacity(0.12 * stretch),
+                          blurRadius: 12,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
+                // ------- 底层：等宽图标 Row（点击 + 着色） -------
+                Row(
+                  children: [
+                    for (int i = 0; i < totalItems; i++) ...[
+                      // 中央唱片占位。
+                      if (i == halfLength)
+                        SizedBox(width: widget.centerSpacing),
+                      Expanded(
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => widget.onTap(i),
+                          child: SizedBox(
+                            height: constraints.maxHeight,
+                            child: Icon(
+                              (i == widget.selectedIndex &&
+                                      widget.items[i].activeIcon != null)
+                                  ? widget.items[i].activeIcon!
+                                  : widget.items[i].icon,
+                              size:
+                                  24 +
+                                  (i == widget.selectedIndex
+                                      ? widget.iconExpandSize * stretch
+                                      : 0.0),
+                              color: i == widget.selectedIndex
+                                  ? activeColor
+                                  : inactiveColor,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            );
+          },
+        );
+      },
     );
   }
 
@@ -348,6 +563,26 @@ class RotatingAlbumDisk extends StatefulWidget {
   /// 点击回调
   final VoidCallback? onTap;
 
+  /// 光碟中心黑色圆盘的直径占封面直径的比例，默认 0.30
+  final double centerHubRatio;
+
+  /// 中心透明孔的直径占黑盘直径的比例，默认 0.24
+  ///
+  /// 孔为全透明，透出封面图背后的背景。
+  final double centerHoleRatio;
+
+  /// 中心黑盘颜色，默认纯黑
+  final Color hubColor;
+
+  /// 中心黑盘外层的多层投影，营造 CD 轮毂的立体悬浮感
+  final List<BoxShadow> hubShadows;
+
+  /// 进度圆环外层的多层投影，营造唱片悬浮于导航条之上的立体感
+  final List<BoxShadow> ringShadows;
+
+  /// 按下时整盘放大的比例，默认 1.08（松开自动带回弹缩回）
+  final double pressScale;
+
   const RotatingAlbumDisk({
     super.key,
     this.size = 70.0,
@@ -360,15 +595,47 @@ class RotatingAlbumDisk extends StatefulWidget {
     this.artwork,
     this.placeholder,
     this.onTap,
+    this.centerHubRatio = 0.30,
+    this.centerHoleRatio = 0.24,
+    this.hubColor = Colors.black,
+    this.hubShadows = const [
+      // 第一层：紧贴边缘的锐利投影，勾勒轮廓
+      BoxShadow(color: Color(0x80000000), blurRadius: 4, spreadRadius: -1),
+      // 第二层：中距离过渡投影
+      BoxShadow(color: Color(0x59000000), blurRadius: 10),
+      // 第三层：大范围环境投影，营造悬浮感
+      BoxShadow(color: Color(0x26000000), blurRadius: 18, spreadRadius: 3),
+    ],
+    this.pressScale = 1.08,
+    this.ringShadows = const [
+      // 第一层：紧贴盘缘的锐利投影，勾勒轮廓
+      BoxShadow(color: Color(0x66000000), blurRadius: 6, spreadRadius: -1),
+      // 第二层：中距离过渡投影
+      BoxShadow(color: Color(0x40000000), blurRadius: 14, offset: Offset(0, 3)),
+      // 第三层：大范围环境投影，营造悬浮感
+      BoxShadow(
+        color: Color(0x1F000000),
+        blurRadius: 24,
+        spreadRadius: 2,
+        offset: Offset(0, 6),
+      ),
+    ],
   });
 
   @override
   State<RotatingAlbumDisk> createState() => _RotatingAlbumDiskState();
 }
 
+// 注意：这里使用 TickerProviderStateMixin（而不是 SingleTickerProviderStateMixin），
+// 因为状态类中同时存在旋转控制器（_controller）与点击放大控制器（_tapController）。
 class _RotatingAlbumDiskState extends State<RotatingAlbumDisk>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
+  /// 旋转控制器
   late AnimationController _controller;
+
+  /// 点击放大控制器（按下放大、松开回弹）
+  late AnimationController _tapController;
+  late Animation<double> _tapScaleAnimation;
 
   @override
   void initState() {
@@ -377,6 +644,20 @@ class _RotatingAlbumDiskState extends State<RotatingAlbumDisk>
       vsync: this,
       duration: widget.rotationDuration,
     );
+
+    _tapController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 150),
+    );
+    _tapScaleAnimation = Tween<double>(begin: 1.0, end: widget.pressScale)
+        .animate(
+          CurvedAnimation(
+            parent: _tapController,
+            curve: Curves.easeOutCubic,
+            // 松手回弹时带回跳，模拟“按下去弹回来”的手感
+            reverseCurve: Curves.easeOutBack,
+          ),
+        );
 
     if (widget.isPlaying) {
       _controller.repeat();
@@ -389,6 +670,18 @@ class _RotatingAlbumDiskState extends State<RotatingAlbumDisk>
 
     if (widget.rotationDuration != oldWidget.rotationDuration) {
       _controller.duration = widget.rotationDuration;
+    }
+
+    // 调用方热更新参数时同步点击放大幅度
+    if (widget.pressScale != oldWidget.pressScale) {
+      _tapScaleAnimation = Tween<double>(begin: 1.0, end: widget.pressScale)
+          .animate(
+            CurvedAnimation(
+              parent: _tapController,
+              curve: Curves.easeOutCubic,
+              reverseCurve: Curves.easeOutBack,
+            ),
+          );
     }
 
     // 监听播放状态切换旋转/暂停
@@ -404,6 +697,7 @@ class _RotatingAlbumDiskState extends State<RotatingAlbumDisk>
   @override
   void dispose() {
     _controller.dispose();
+    _tapController.dispose();
     super.dispose();
   }
 
@@ -411,40 +705,97 @@ class _RotatingAlbumDiskState extends State<RotatingAlbumDisk>
   Widget build(BuildContext context) {
     final innerDiskSize = widget.size - (widget.strokeWidth * 2) - 2;
 
+    // 中心黑盘与透明孔的尺寸（按封面直径比例换算）
+    final hubSize = innerDiskSize * widget.centerHubRatio;
+    final hubHoleSize = hubSize * widget.centerHoleRatio;
+
     return GestureDetector(
       onTap: widget.onTap,
+      // 按下放大、松开回弹，确认“按到了”
+      onTapDown: (_) => _tapController.forward(),
+      onTapUp: (_) => _tapController.reverse(),
+      onTapCancel: () => _tapController.reverse(),
       behavior: HitTestBehavior.opaque,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          // 1. 动态圆环进度条
-          SizedBox(
-            width: widget.size,
-            height: widget.size,
-            child: CircularProgressIndicator(
-              value: widget.progress.clamp(0.0, 1.0),
-              strokeWidth: widget.strokeWidth,
-              color: widget.progressColor,
-              backgroundColor: widget.progressBackgroundColor,
+      // 点击放大动画：作用于整盘（进度环 + 封面 + 中心黑盘）
+      child: AnimatedBuilder(
+        animation: _tapController,
+        builder: (context, child) {
+          return Transform.scale(scale: _tapScaleAnimation.value, child: child);
+        },
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            // 0. 沿进度圆环线的投影（ringShadows）
+            //
+            // 自绘与进度环同半径的描边圆 + MaskFilter 高斯模糊，
+            // 阴影只附着圆环线本身，而不是整个圆盘轮廓。
+            CustomPaint(
+              size: Size(widget.size, widget.size),
+              painter: _RingStrokeShadowPainter(
+                strokeWidth: widget.strokeWidth,
+                shadows: widget.ringShadows,
+              ),
             ),
-          ),
 
-          // 2. 旋转唱片封面
-          RotationTransition(
-            turns: _controller,
-            child: Container(
-              width: innerDiskSize,
-              height: innerDiskSize,
-              decoration: const BoxDecoration(
-                shape: BoxShape.circle,
-                color: Colors.black87,
-              ),
-              child: ClipOval(
-                child: widget.artwork ?? _buildDefaultPlaceholder(),
+            // 1. 动态圆环进度条
+            SizedBox(
+              width: widget.size,
+              height: widget.size,
+              child: CircularProgressIndicator(
+                value: widget.progress.clamp(0.0, 1.0),
+                strokeWidth: widget.strokeWidth,
+                color: widget.progressColor,
+                backgroundColor: widget.progressBackgroundColor,
               ),
             ),
-          ),
-        ],
+
+            // 2. 旋转唱片封面
+            //
+            // 注意：封面与黑胶底面（black87）在正中心被一起挖出“真透明”孔
+            // （与 3 的中心黑盘同心），孔内透出的是唱片背后的页面背景。
+            //
+            // ClipPath 必须包在 Container 外层：
+            // 若只裁剪封面（子 Widget），孔内会露出容器自己的 black87 底色，
+            // 而不是页面背景。
+            RotationTransition(
+              turns: _controller,
+              child: ClipPath(
+                clipper: _CenterHoleClipper(holeDiameter: hubHoleSize),
+                child: Container(
+                  width: innerDiskSize,
+                  height: innerDiskSize,
+                  decoration: const BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.black87,
+                  ),
+                  child: ClipOval(
+                    child: widget.artwork ?? _buildDefaultPlaceholder(),
+                  ),
+                ),
+              ),
+            ),
+
+            // 3. 光碟中心：大面积实心黑盘 + 全透明中心孔
+            //
+            // 黑盘用 even-odd 路径绘制（实心圆盘挖孔），
+            // 孔与 2 中封面打穿的孔同心，透出唱片背后的背景；
+            // 黑盘外层叠多层投影（hubShadows），营造 CD 轮毂的立体悬浮感。
+            Container(
+              width: hubSize,
+              height: hubSize,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                boxShadow: widget.hubShadows,
+              ),
+              child: CustomPaint(
+                painter: _CenterHubRingPainter(
+                  color: widget.hubColor,
+                  holeDiameter: hubHoleSize,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -456,6 +807,99 @@ class _RotatingAlbumDiskState extends State<RotatingAlbumDisk>
           color: Colors.grey.shade800,
           child: const Icon(Icons.music_note_rounded, color: Colors.white70),
         );
+  }
+}
+
+/// 封面中心打孔裁剪器：
+/// 以 even-odd 规则在封面正中心挖出“真透明”圆孔，
+/// 孔内透出的是封面图背后的背景，而不是封面图本身。
+class _CenterHoleClipper extends CustomClipper<Path> {
+  /// 孔的直径
+  final double holeDiameter;
+
+  const _CenterHoleClipper({required this.holeDiameter});
+
+  @override
+  Path getClip(Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    return Path()
+      ..addRect(Rect.fromLTWH(0, 0, size.width, size.height))
+      ..addOval(Rect.fromCircle(center: center, radius: holeDiameter / 2))
+      ..fillType = PathFillType.evenOdd;
+  }
+
+  @override
+  bool shouldReclip(covariant _CenterHoleClipper oldClipper) {
+    return oldClipper.holeDiameter != holeDiameter;
+  }
+}
+
+/// 沿圆环线的投影绘制器：
+/// 按进度环的半径画描边圆，并用 MaskFilter 做高斯模糊，
+/// 阴影只附着圆环线本身，而非整个圆盘轮廓。
+class _RingStrokeShadowPainter extends CustomPainter {
+  /// 进度环线宽（描边基准宽度）
+  final double strokeWidth;
+
+  /// 多层阴影配置
+  final List<BoxShadow> shadows;
+
+  _RingStrokeShadowPainter({required this.strokeWidth, required this.shadows});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    // 与 CircularProgressIndicator 的圆心路径半径保持一致：
+    // 描边中心线半径 = 外半径 - 线宽 / 2
+    final center = size.center(Offset.zero);
+    final radius = size.width / 2 - strokeWidth / 2;
+
+    for (final shadow in shadows) {
+      final paint = Paint()
+        ..color = shadow.color
+        ..style = PaintingStyle.stroke
+        // spreadRadius 换算为描边加粗
+        ..strokeWidth = strokeWidth + shadow.spreadRadius * 2
+        // blurRadius 近似换算为高斯 sigma（半径减半）
+        ..maskFilter = MaskFilter.blur(
+          BlurStyle.normal,
+          shadow.blurRadius * 0.5,
+        );
+      canvas.drawCircle(center + shadow.offset, radius, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _RingStrokeShadowPainter oldPainter) {
+    return oldPainter.strokeWidth != strokeWidth ||
+        oldPainter.shadows != shadows;
+  }
+}
+
+/// 中心黑盘绘制器：
+/// 以 even-odd 规则绘制“实心圆盘 + 中心透明孔”，
+/// 孔内透出封面图背后的背景，而不是黑盘本身。
+class _CenterHubRingPainter extends CustomPainter {
+  /// 黑盘填充色
+  final Color color;
+
+  /// 中心透明孔的直径
+  final double holeDiameter;
+
+  _CenterHubRingPainter({required this.color, required this.holeDiameter});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    final path = Path()
+      ..addOval(Rect.fromCircle(center: center, radius: size.width / 2))
+      ..addOval(Rect.fromCircle(center: center, radius: holeDiameter / 2))
+      ..fillType = PathFillType.evenOdd;
+    canvas.drawPath(path, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(covariant _CenterHubRingPainter oldPainter) {
+    return oldPainter.color != color || oldPainter.holeDiameter != holeDiameter;
   }
 }
 
@@ -471,6 +915,7 @@ enum NavItemAnimType {
   glowPulse,
 
   /// 方案 4：撑开导航条的高度联动 (Expand & Squeeze)
+  /// 现升级为：指示器滑动 + 呼吸挤压联动。
   expandAndSqueeze,
 }
 
@@ -566,6 +1011,8 @@ class _CoolAnimatedNavItemState extends State<CoolAnimatedNavItem>
     switch (widget.animType) {
       // ----------------------------------------------------
       // 4. 撑开导航条的高度联动 (Expand & Squeeze)
+      // 注意：expandAndSqueeze 已由父组件的滑动指示器布局接管，
+      // 此分支仅在单独使用 CoolAnimatedNavItem 时生效。
       // ----------------------------------------------------
       case NavItemAnimType.expandAndSqueeze:
         if (widget.expandAnimation != null && widget.isSelected) {

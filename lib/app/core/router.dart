@@ -18,6 +18,7 @@ import '../features/setting/music_library_management/scan_directories_page.dart'
 import '../features/setting/page.dart';
 import '../features/setting/statistics/statistics_page.dart';
 import '../features/setting/sync/sync_settings_page.dart';
+import 'widget/kohane_animated_branch_container.dart';
 
 // ============================================================
 // 路由定义列表
@@ -27,9 +28,19 @@ List<RouteBase> _routes = [
   // ============================================================
   // 带有底部导航栏的路由
   // ============================================================
-  StatefulShellRoute.indexedStack(
+  //
+  // 使用 StatefulShellRoute + 自定义 navigatorContainerBuilder，
+  // 四个分支页面切换时带有左右滑动过渡动画，
+  // 同时保留各分支的导航状态。
+  StatefulShellRoute(
     builder: (context, state, navigationShell) {
       return MusicBottomNavigationBarPage(navigationShell: navigationShell);
+    },
+    navigatorContainerBuilder: (context, navigationShell, children) {
+      return KohaneAnimatedBranchContainer(
+        currentIndex: navigationShell.currentIndex,
+        children: children,
+      );
     },
     branches: _branchesRoutes,
   ),

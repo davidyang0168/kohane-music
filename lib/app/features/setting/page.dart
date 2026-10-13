@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -8,6 +9,7 @@ import 'package:kohane/app/core/widget/kohane_action_sheet_item.dart';
 import 'package:kohane/app/features/setting/backup/local_backup_flow.dart';
 import 'package:kohane/app/features/setting/music_library_management/scan_directories_page.dart';
 import 'package:kohane/app/core/widget/kohane_toast.dart';
+import 'package:kohane/app/features/setting/data/settings_database.dart';
 import 'package:kohane/app/features/songs/data/repositories/music_repository.dart';
 import 'package:kohane/app/features/songs/data/services/cover_rebuild_service.dart';
 import 'package:kohane/app/features/songs/presentation/providers/song_list_provider.dart';
@@ -112,13 +114,21 @@ class _SettingPageState extends ConsumerState<SettingPage>
                 _buildSectionHeader('应用设置'),
                 const SizedBox(height: 8),
                 _buildCardGroup([
-                  // _buildListTile(
-                  //   icon: Icons.play_circle_outline_rounded,
-                  //   iconBgColor: const Color(0xFF0984E3),
-                  //   title: '播放设置',
-                  //   onTap: () {},
-                  // ),
-                  // _buildDivider(),
+                  _buildListTile(
+                    icon: Icons.play_circle_outline_rounded,
+                    iconBgColor: const Color(0xFF0984E3),
+                    title: '播放设置',
+                    subtitle: '有效播放阈值与首页推荐数量',
+                    onTap: () {
+                      // 打开播放设置页（内联滑杆直接修改配置）
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const PlaybackSettingsPage(),
+                        ),
+                      );
+                    },
+                  ),
+                  _buildDivider(),
                   // _buildListTile(
                   //   icon: Icons.color_lens_outlined,
                   //   iconBgColor: const Color(0xFFFD79A8),
@@ -984,6 +994,498 @@ class _SettingPageState extends ConsumerState<SettingPage>
           ),
         ),
       ),
+    );
+  }
+}
+
+/// 播放设置页。
+///
+/// 直接内联展示并可拖动修改以下配置（无弹窗、无保存按钮，
+/// 手指抬起时立即写入 app_settings）：
+///
+/// - play_count_threshold：有效播放判定阈值（0~1）
+/// - home_count_smartRecommend / recentPlayed / recentAdded /
+///   mostPlayed / leastPlayed：首页系统歌单推荐数量
+/// - home_todayRadar_count：今日雷达候选歌曲数量
+///
+/// 实时生效说明：
+/// 以上配置的消费方（首页系统歌单生成、播放统计判定）
+/// 都是在实际用到时才读取 app_settings，因此这里保存后
+/// 下一次生成歌单 / 下一次播放统计即使用新值，无需重启 App。
+class PlaybackSettingsPage extends StatefulWidget {
+  const PlaybackSettingsPage({super.key});
+
+  @override
+  State<PlaybackSettingsPage> createState() => _PlaybackSettingsPageState();
+}
+
+class _PlaybackSettingsPageState extends State<PlaybackSettingsPage> {
+  /// 数量类配置滑杆的最小值
+  static const double _countMin = 1;
+
+  /// 数量类配置滑杆的最大值
+  static const double _countMax = 100;
+
+  /// 有效播放判定阈值默认值
+  static const double _defaultThreshold = 0.5;
+
+  /// 首页推荐数量默认值
+  static const int _defaultCount = 20;
+
+  /// 配置写入防抖定时器。
+  ///
+  /// 滑杆停止变化 500ms 后才真正写库，
+  /// 避免拖动过程中高频写数据库。
+  Timer? _saveDebounce;
+
+  /// 有效播放判定阈值（0~1）。
+  ///
+  /// null 表示尚未从数据库加载完成。
+  double? _playCountThreshold;
+
+  /// 首页推荐数量配置（key -> 数量）。
+  ///
+  /// 包含 home_count_smartRecommend / home_count_recentPlayed /
+  /// home_count_recentAdded / home_count_mostPlayed /
+  /// home_count_leastPlayed / home_todayRadar_count。
+  final Map<String, int> _homeCounts = {};
+
+  /// 配置是否已从数据库加载完成。
+  ///
+  /// 加载完成前显示加载中，避免滑杆用默认值闪现。
+  bool _loaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+
+    // 加载配置当前值
+    _loadSettings();
+  }
+
+  @override
+  void dispose() {
+    // 页面销毁时取消未完成的防抖写入，
+    // 避免页面已销毁后回调写库
+    _saveDebounce?.cancel();
+    super.dispose();
+  }
+
+  /// 防抖写入：滑杆停止变化 500ms 后落库。
+  void _persistDebounced({required String key, required String value}) {
+    _saveDebounce?.cancel();
+    _saveDebounce = Timer(const Duration(milliseconds: 500), () {
+      SettingsDatabase().updateSettingValue(key: key, value: value);
+    });
+  }
+
+  /// 立即写入（手指抬起时调用，并取消未完成的防抖）。
+  void _persistNow({required String key, required String value}) {
+    _saveDebounce?.cancel();
+    _saveDebounce = null;
+    SettingsDatabase().updateSettingValue(key: key, value: value);
+  }
+
+  /// 恢复默认值：全部配置重置为 AppDatabase 初始值
+  /// （阈值 0.5，各数量 20），并立即写入数据库。
+  Future<void> _restoreDefaults() async {
+    // 取消可能未完成的防抖写入，避免旧值覆盖默认值
+    _saveDebounce?.cancel();
+    _saveDebounce = null;
+
+    setState(() {
+      _playCountThreshold = _defaultThreshold;
+
+      for (final key in _homeCounts.keys.toList()) {
+        _homeCounts[key] = _defaultCount;
+      }
+    });
+
+    final settings = SettingsDatabase();
+
+    await settings.updateSettingValue(
+      key: 'play_count_threshold',
+      value: '$_defaultThreshold',
+    );
+
+    for (final key in _homeCounts.keys) {
+      await settings.updateSettingValue(key: key, value: '$_defaultCount');
+    }
+
+    if (mounted) {
+      KohaneToast.success(context, '已恢复默认设置');
+    }
+  }
+
+  /// 从 app_settings 读取配置当前值。
+  ///
+  /// key 缺失或内容非法时回退到 AppDatabase 中的默认值
+  /// （阈值 0.5，各数量 20）。
+  Future<void> _loadSettings() async {
+    const countKeys = [
+      'home_count_smartRecommend',
+      'home_count_recentPlayed',
+      'home_count_recentAdded',
+      'home_count_mostPlayed',
+      'home_count_leastPlayed',
+      'home_todayRadar_count',
+    ];
+
+    final settings = SettingsDatabase();
+
+    final thresholdRaw = await settings.getSetting('play_count_threshold');
+    final countRaws = await Future.wait([
+      for (final key in countKeys) settings.getSetting(key),
+    ]);
+
+    if (!mounted) {
+      return;
+    }
+
+    setState(() {
+      // 阈值：解析失败回退默认值
+      _playCountThreshold =
+          double.tryParse(thresholdRaw ?? '') ?? _defaultThreshold;
+
+      // 数量：解析失败回退默认值
+      for (var i = 0; i < countKeys.length; i++) {
+        _homeCounts[countKeys[i]] =
+            int.tryParse(countRaws[i] ?? '') ?? _defaultCount;
+      }
+
+      _loaded = true;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFF7F9FC),
+      appBar: AppBar(
+        backgroundColor: const Color(0xFFF7F9FC),
+        elevation: 0,
+        centerTitle: false,
+        title: const Text(
+          '播放设置',
+          style: TextStyle(
+            color: Color(0xFF2D3436),
+            fontSize: 24,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ),
+      body: !_loaded
+          ? const Center(child: CircularProgressIndicator())
+          : CustomScrollView(
+              slivers: [
+                SliverPadding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
+                  sliver: SliverList(
+                    delegate: SliverChildListDelegate([
+                      // 提示
+                      const Padding(
+                        padding: EdgeInsets.only(left: 4, bottom: 4),
+                        child: Text(
+                          '修改后自动保存到本地，无需手动确认',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Color(0xFF636E72),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+
+                      // 1. 播放行为
+                      _buildSectionHeader('播放行为'),
+                      const SizedBox(height: 8),
+                      _buildCardGroup([
+                        _buildSliderItem(
+                          title: '有效播放阈值',
+                          subtitle: '单曲播放进度达到该比例时计入播放统计',
+                          value: _playCountThreshold ?? 0.5,
+                          min: 0,
+                          max: 1,
+                          // 0 ~ 1 之间分 20 格，步进 0.05
+                          divisions: 20,
+                          formatValue: (value) => '${(value * 100).round()}%',
+                          onChanged: (value) {
+                            setState(() {
+                              _playCountThreshold = value;
+                            });
+                            // 拖动过程中防抖落库
+                            _persistDebounced(
+                              key: 'play_count_threshold',
+                              value: value.toString(),
+                            );
+                          },
+                          // 手指抬起立即落库，无需再等防抖
+                          onChangeEnd: (value) => _persistNow(
+                            key: 'play_count_threshold',
+                            value: value.toString(),
+                          ),
+                        ),
+                      ]),
+                      const SizedBox(height: 20),
+
+                      // 2. 首页推荐数量
+                      _buildSectionHeader('首页推荐数量'),
+                      const SizedBox(height: 8),
+                      _buildCardGroup([
+                        _buildCountSlider(
+                          title: '智能推荐数量',
+                          key: 'home_count_smartRecommend',
+                        ),
+                        _buildDivider(),
+                        _buildCountSlider(
+                          title: '最近播放数量',
+                          key: 'home_count_recentPlayed',
+                        ),
+                        _buildDivider(),
+                        _buildCountSlider(
+                          title: '最近添加数量',
+                          key: 'home_count_recentAdded',
+                        ),
+                        _buildDivider(),
+                        _buildCountSlider(
+                          title: '最多播放数量',
+                          key: 'home_count_mostPlayed',
+                        ),
+                        _buildDivider(),
+                        _buildCountSlider(
+                          title: '最少播放数量',
+                          key: 'home_count_leastPlayed',
+                        ),
+                      ]),
+                      const SizedBox(height: 20),
+
+                      // 3. 今日雷达
+                      _buildSectionHeader('今日雷达'),
+                      const SizedBox(height: 8),
+                      _buildCardGroup([
+                        _buildCountSlider(
+                          title: '今日雷达数量',
+                          key: 'home_todayRadar_count',
+                          subtitle: '首页「今日雷达」推荐的候选歌曲数量',
+                        ),
+                      ]),
+                      const SizedBox(height: 20),
+
+                      // 4. 其他（恢复默认设置）
+                      _buildSectionHeader('其他'),
+                      const SizedBox(height: 8),
+                      _buildCardGroup([
+                        _buildListTile(
+                          icon: Icons.restart_alt_rounded,
+                          iconBgColor: const Color(0xFFE17055),
+                          title: '恢复默认设置',
+                          subtitle: '将播放设置恢复为默认配置',
+                          onTap: _restoreDefaults,
+                        ),
+                      ]),
+
+                      // 统一保留底部 100 像素留白
+                      const SizedBox(height: 100),
+                    ]),
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
+
+  /// 首页推荐数量配置的滑杆项（通用）。
+  ///
+  /// 拖动实时刷新显示，手指抬起时写入数据库。
+  Widget _buildCountSlider({
+    required String title,
+    required String key,
+    String subtitle = '首页系统歌单允许生成的最大歌曲数量',
+  }) {
+    final value = (_homeCounts[key] ?? _defaultCount).toDouble();
+
+    return _buildSliderItem(
+      title: title,
+      subtitle: subtitle,
+      value: value,
+      min: _countMin,
+      max: _countMax,
+      divisions: (_countMax - _countMin).round(),
+      formatValue: (v) => '${v.round()} 首',
+      onChanged: (v) {
+        setState(() {
+          _homeCounts[key] = v.round();
+        });
+        // 拖动过程中防抖落库
+        _persistDebounced(key: key, value: v.round().toString());
+      },
+      // 手指抬起立即落库，无需再等防抖
+      onChangeEnd: (v) => _persistNow(key: key, value: v.round().toString()),
+    );
+  }
+
+  /// 内联滑杆配置项（样式与歌词设置页 _sliderTile 保持一致）。
+  ///
+  /// - 拖动过程中实时刷新本地显示（[onChanged]）
+  /// - 手指抬起时持久化到 app_settings（[onChangeEnd]），
+  ///   避免拖动过程中高频写数据库
+  /// - 消费方下次读取配置时即生效
+  Widget _buildSliderItem({
+    required String title,
+    String? subtitle,
+    required double value,
+    required double min,
+    required double max,
+    required int divisions,
+    required String Function(double value) formatValue,
+    required ValueChanged<double> onChanged,
+    required ValueChanged<double> onChangeEnd,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // 标题行：标题 + 当前值
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF2D3436),
+                  ),
+                ),
+              ),
+              Text(
+                formatValue(value),
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF6C5CE7),
+                ),
+              ),
+            ],
+          ),
+          if (subtitle != null) ...[
+            const SizedBox(height: 2),
+            Text(
+              subtitle,
+              style: const TextStyle(fontSize: 12, color: Colors.grey),
+            ),
+          ],
+          // 滑杆（细轨道 + 紫色主题，与歌词设置页一致）
+          SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              trackHeight: 3,
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+              overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+              activeTrackColor: const Color(0xFF6C5CE7),
+              inactiveTrackColor: const Color(0xFFEDEEF7),
+              thumbColor: const Color(0xFF6C5CE7),
+              overlayColor: const Color(0xFF6C5CE7).withOpacity(0.12),
+            ),
+            child: Slider(
+              value: value,
+              min: min,
+              max: max,
+              divisions: divisions,
+              onChanged: onChanged,
+              onChangeEnd: onChangeEnd,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 组标题（样式与歌词设置页保持一致）
+  Widget _buildSectionHeader(String title) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 4),
+      child: Text(
+        title,
+        style: const TextStyle(
+          fontSize: 26,
+          fontWeight: FontWeight.bold,
+          color: Color.fromARGB(255, 164, 1, 1),
+        ),
+      ),
+    );
+  }
+
+  /// 通用列表项 ListTile（用于"恢复默认设置"等非表单项入口，
+  /// 样式与歌词设置页保持一致）
+  Widget _buildListTile({
+    required IconData icon,
+    required Color iconBgColor,
+    required String title,
+    String? subtitle,
+    required VoidCallback onTap,
+  }) {
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+      leading: Container(
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: iconBgColor.withOpacity(0.12),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Icon(icon, color: iconBgColor, size: 20),
+      ),
+      title: Text(
+        title,
+        style: const TextStyle(
+          fontSize: 15,
+          fontWeight: FontWeight.w600,
+          color: Color(0xFF2D3436),
+        ),
+      ),
+      subtitle: subtitle != null
+          ? Text(
+              subtitle,
+              style: const TextStyle(fontSize: 12, color: Colors.grey),
+            )
+          : null,
+      trailing: const Icon(
+        Icons.chevron_right_rounded,
+        color: Color(0xFFDFE6E9),
+        size: 22,
+      ),
+      onTap: onTap,
+    );
+  }
+
+  /// 卡片外框组
+  Widget _buildCardGroup(List<Widget> children) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.02),
+            blurRadius: 10,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(children: children),
+    );
+  }
+
+  /// 通用分割线（样式与歌词设置页保持一致）
+  Widget _buildDivider() {
+    return const Divider(
+      height: 16,
+      thickness: 1,
+      indent: 16,
+      endIndent: 16,
+      color: Color.fromARGB(255, 236, 239, 254),
     );
   }
 }

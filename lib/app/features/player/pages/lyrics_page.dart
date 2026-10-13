@@ -2171,13 +2171,28 @@ class _LyricsPageState extends State<LyricsPage>
           // 💡 手动旋转按钮：仅 lockToPortrait=true（固定竖屏）且页面未锁定时显示；
           // lockToPortrait=false 时隐藏（方向交由系统物理旋转控制）；
           // 单击按横屏配置的 rotationMode 旋转（0→90→180→270→0 循环 或 两步往返）；
-          // 长按复位回到 0°（竖屏）
+          // 长按：两步往返模式（竖屏&90°/270°横屏）在 90° 与 270° 之间对翻
+          // （竖屏-》90°-》长按-》270°-》长按-》90°…）；
+          // 循环/翻转模式长按复位回到 0°（竖屏）
           if (widget.styleConfig.lockToPortrait && !_isLocked)
             GestureDetector(
               onLongPress: () {
-                if (_manualQuarterTurns == 0) return;
+                final int next;
+                switch (_effectiveLandscapeConfig.rotationMode) {
+                  case LandscapeRotationMode.portraitToLandscape90:
+                  case LandscapeRotationMode.portraitToLandscape270:
+                    // 💡 两步往返模式：长按不在回竖屏，改为在 90° 与 270°
+                    // 横屏之间对翻（当前 90° → 270°；否则 → 90°）
+                    next = _manualQuarterTurns == 1 ? 3 : 1;
+                  case LandscapeRotationMode.clockwiseCycle:
+                  case LandscapeRotationMode.counterClockwiseCycle:
+                  case LandscapeRotationMode.flip180:
+                    // 💡 循环/翻转模式：长按保持原有行为——复位回 0°（竖屏）
+                    next = 0;
+                }
+                if (next == _manualQuarterTurns) return;
                 setState(() {
-                  _manualQuarterTurns = 0;
+                  _manualQuarterTurns = next;
                 });
                 _applySystemUiMode();
               },

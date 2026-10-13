@@ -658,7 +658,7 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
     // ignore: discarded_futures
     _save();
 
-    KohaneToast.success(context, '已恢复默认设置', bottomOffset: 100);
+    KohaneToast.success(context, '已恢复默认设置');
   }
 
   void _syncTextControllers() {

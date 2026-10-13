@@ -12,6 +12,34 @@ import '../songs/data/models/song_model.dart';
 import 'carousel_banner_card.dart';
 import 'data/home_repository.dart';
 
+/// 今日雷达 Provider。
+///
+/// 只在进入首页时加载一次，
+/// 不跟随播放统计实时刷新。
+final _radarProvider = FutureProvider.autoDispose<List<HomeRadarItem>>((
+  ref,
+) async {
+  final repository = HomeRepository();
+
+  return repository.getTodayRadar();
+});
+
+/// 常听精选 Provider。
+///
+/// 监听 [playRecordVersionProvider]：
+/// 播放器每成功记录一次有效播放，版本号 +1，
+/// 这里自动重新加载，保证「常听精选」实时更新。
+final _frequentlyListenedProvider =
+    FutureProvider.autoDispose<List<HomeFavoriteItem>>((ref) async {
+      // 监听有效播放记录版本号，
+      // 每记录一次有效播放触发一次重新加载。
+      ref.watch(playRecordVersionProvider);
+
+      final repository = HomeRepository();
+
+      return repository.getFrequentlyListened();
+    });
+
 class SystemPlaylistPage extends ConsumerStatefulWidget {
   const SystemPlaylistPage({super.key});
 
@@ -21,26 +49,6 @@ class SystemPlaylistPage extends ConsumerStatefulWidget {
 
 class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
   final HomeRepository _repository = HomeRepository();
-
-  late Future<_HomePageData> _dataFuture;
-
-  @override
-  void initState() {
-    super.initState();
-    _dataFuture = _loadData();
-  }
-
-  Future<_HomePageData> _loadData() async {
-    final results = await Future.wait([
-      _repository.getTodayRadar(),
-      _repository.getFrequentlyListened(),
-    ]);
-
-    return _HomePageData(
-      radar: results[0] as List<HomeRadarItem>,
-      frequentlyListened: results[1] as List<HomeFavoriteItem>,
-    );
-  }
 
   /// 打开系统歌单详情页。
   ///
@@ -121,6 +129,57 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
   @override
   Widget build(BuildContext context) {
     final favoriteCountAsync = ref.watch(favoriteCountProvider);
+    final radarAsync = ref.watch(_radarProvider);
+    final frequentlyListenedAsync = ref.watch(_frequentlyListenedProvider);
+
+    // 播放统计版本号变化后，_frequentlyListenedProvider 会重新加载，
+    // 此时它会短暂进入 loading 状态，
+    // 但 Riverpod 会保留上一份数据（value 不为 null）。
+    //
+    // 这里只要已有数据，就继续展示旧内容：
+    // 1. 刷新期间不出现整页 loading，避免白屏闪烁；
+    // 2. SingleChildScrollView 不重建，滚动位置不丢失。
+    final radarItems = radarAsync.value;
+    final frequentlyListenedItems = frequentlyListenedAsync.value;
+
+    final Widget body;
+
+    if (radarItems != null && frequentlyListenedItems != null) {
+      body = _buildHomeBody(
+        radarItems: radarItems,
+        frequentlyListenedItems: frequentlyListenedItems,
+        favoriteCountAsync: favoriteCountAsync,
+      );
+    } else {
+      body = radarAsync.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (error, stackTrace) => Center(
+          child: Text(
+            '首页数据加载失败：$error',
+            style: const TextStyle(color: Colors.black54),
+          ),
+        ),
+        data: (radar) {
+          // 雷达已就绪，等待常听精选首次加载。
+          return frequentlyListenedAsync.when(
+            loading: () => const Center(child: CircularProgressIndicator()),
+            error: (error, stackTrace) => Center(
+              child: Text(
+                '首页数据加载失败：$error',
+                style: const TextStyle(color: Colors.black54),
+              ),
+            ),
+            data: (frequentlyListened) {
+              return _buildHomeBody(
+                radarItems: radar,
+                frequentlyListenedItems: frequentlyListened,
+                favoriteCountAsync: favoriteCountAsync,
+              );
+            },
+          );
+        },
+      );
+    }
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8F9FA),
@@ -132,76 +191,66 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
         elevation: 0,
         centerTitle: false,
       ),
-      body: FutureBuilder<_HomePageData>(
-        future: _dataFuture,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
+      body: body,
+    );
+  }
 
-          if (snapshot.hasError) {
-            return Center(
-              child: Text(
-                '首页数据加载失败：${snapshot.error}',
-                style: const TextStyle(color: Colors.black54),
-              ),
-            );
-          }
+  /// 首页内容主体。
+  ///
+  /// 从 build 中拆出来，
+  /// 保证首次加载完成后刷新数据时 widget 类型不变，
+  /// SingleChildScrollView 的滚动位置得以保留。
+  Widget _buildHomeBody({
+    required List<HomeRadarItem> radarItems,
+    required List<HomeFavoriteItem> frequentlyListenedItems,
+    required AsyncValue<int> favoriteCountAsync,
+  }) {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // 1. 系统播放轮播区
+          const CarouselBannerCard(),
+          const SizedBox(height: 16),
 
-          final data = snapshot.data ?? const _HomePageData.empty();
+          // 2. 快捷金刚区
+          _buildQuickAccessGrid(context),
+          const SizedBox(height: 16),
 
-          return SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(
-              horizontal: 16.0,
-              vertical: 8.0,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // 1. 系统播放轮播区
-                const CarouselBannerCard(),
-                const SizedBox(height: 16),
+          // 3. 我的收藏卡片
+          _buildFavoritesCard(context, favoriteCountAsync),
+          const SizedBox(height: 24),
 
-                // 2. 快捷金刚区
-                _buildQuickAccessGrid(context),
-                const SizedBox(height: 16),
+          // 4. 今日雷达
+          _buildRecommendationCard(context, radarItems),
+          const SizedBox(height: 24),
 
-                // 3. 我的收藏卡片
-                _buildFavoritesCard(context, favoriteCountAsync),
-                const SizedBox(height: 24),
-
-                // 4. 今日雷达
-                _buildRecommendationCard(context, data.radar),
-                const SizedBox(height: 24),
-
-                // 5. 常听精选
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: const [
-                    Text(
-                      '常听精选',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.black87,
-                      ),
-                    ),
-                    SizedBox(height: 2),
-                    Text(
-                      '听不够的单曲循环',
-                      style: TextStyle(fontSize: 12, color: Colors.grey),
-                    ),
-                  ],
+          // 5. 常听精选
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: const [
+              Text(
+                '常听精选',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.black87,
                 ),
-                const SizedBox(height: 14),
+              ),
+              SizedBox(height: 2),
+              Text(
+                '听不够的单曲循环',
+                style: TextStyle(fontSize: 12, color: Colors.grey),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
 
-                _buildNewReleasesGrid(context, data.frequentlyListened),
+          _buildNewReleasesGrid(context, frequentlyListenedItems),
 
-                const SizedBox(height: 100),
-              ],
-            ),
-          );
-        },
+          const SizedBox(height: 100),
+        ],
       ),
     );
   }
@@ -776,15 +825,6 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
 
     return artist == null || artist.isEmpty ? '未知歌手' : artist;
   }
-}
-
-class _HomePageData {
-  const _HomePageData({required this.radar, required this.frequentlyListened});
-
-  const _HomePageData.empty() : radar = const [], frequentlyListened = const [];
-
-  final List<HomeRadarItem> radar;
-  final List<HomeFavoriteItem> frequentlyListened;
 }
 
 /// 带心跳缩放的播放/暂停按钮。

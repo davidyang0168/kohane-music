@@ -96,7 +96,6 @@ class _MusicBottomNavigationBarPageState
   }
 
   /// 底部导航条的具体实现
-  /// 底部导航条的具体实现
   Widget _buildBottomNavigationBar({
     required bool isPlaying,
     required double progress,
@@ -165,6 +164,37 @@ class _MusicBottomNavigationBarPageState
       onCenterTap: _onCenterTap,
 
       borderColor: Colors.black.withValues(alpha: 0.08),
+
+      // ============================================================
+      // 指示器过渡动画参数
+      // ============================================================
+
+      /// 指示器从旧 Tab 滑到新 Tab 的总时长。
+      slideAnimationDuration: const Duration(milliseconds: 320),
+
+      /// 滑动曲线的加减速手感。
+      ///
+      /// - Curves.easeOutCubic：先快后刹车（当前默认）
+      /// - Curves.easeInOutCubic：匀速起步、平滑收尾
+      /// - Curves.easeOutBack：到终点时轻微回弹过头
+      /// - Curves.linear：匀速滑动
+      slideCurve: Curves.easeOutCubic,
+
+      /// 选中指示器的基础宽度（也是最大宽度），
+      /// 建议范围 44 ~ 64。
+      indicatorMaxWidth: 56.0,
+
+      /// 呼吸期间横向拉宽的比例，
+      /// 建议范围 0.05 ~ 0.30。
+      indicatorStretchWidthFactor: 0.15,
+
+      /// 呼吸时纵向鼓出的高度，
+      /// 建议范围 8 ~ 24。
+      indicatorExpandExtent: 20.0,
+
+      /// 选中图标放大的增量，
+      /// 建议范围 2 ~ 10。
+      iconExpandSize: 10.0,
     );
   }
 
