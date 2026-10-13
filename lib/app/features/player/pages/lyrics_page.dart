@@ -264,18 +264,28 @@ class LandscapeLyricPosition {
 /// - App 内部旋转 90° / 270° 后的横屏状态（lockToPortrait=true 时旋转按钮进入横屏）。
 ///
 /// 设计理念（横屏重构版）：
-/// 横屏歌词渲染已重构为"只显示当前播放行"的单行视图：
-/// - 无副歌词：主歌词用 ScreenTextFontSizer 在整块可用区域内自适应字号填满，直接渲染；
-/// - 有副歌词：副歌词按配置固定字号（activeSecondaryFontSize），
+/// 横屏歌词渲染支持两种模式（见 [displayMode]）：
+/// - 单行模式（默认）：只显示当前播放行——无副歌词时主歌词用
+///   ScreenTextFontSizer 在整块可用区域内自适应字号填满，直接渲染；
+///   有副歌词时副歌词按配置固定字号（activeSecondaryFontSize），
 ///   剩余空间全部留给主歌词继续自适应（主歌词不限上限、能放多大放多大）；
-/// - 播放下一句时，新行从底部滑入、旧行向上滑出淡出（动画时长取 [animationDurationMs]）；
-/// - 支持卡拉OK逐字高亮：按"顶行实际显示的文本"选时间轴
+///   播放下一句时，新行从底部滑入、旧行向上滑出淡出（动画时长取 [animationDurationMs]）；
+///   支持卡拉OK逐字高亮：按"顶行实际显示的文本"选时间轴
 ///   （译文在上且无译文时顶行回退原文、仍用原文逐字），仅正在播放的行高亮，与竖屏同一套规则；
+/// - 多行模式：类似竖屏的滚动列表外观，但为【纯展示】——禁止点击与拖动，
+///   歌词只随播放进度自动滚动跟随当前行；样式由 multiLine* 一组字段
+///   独立配置（与竖屏完全独立）；
 /// - 歌词位置可用 [manualRotationPosition] / [systemRotationPosition] 四向微调
 ///   （按 lockToPortrait 两种模式各一套），调试范围覆盖整个屏幕；
-/// - 横屏锁定时可按 [keepScreenOnWhenLocked] 保持屏幕常亮（防熄屏）。
+/// - 横屏锁定时可按 [keepScreenOnWhenLocked] 保持屏幕常亮（防熄屏）；
+/// - 旋转按钮的单击旋转方式可按 [rotationMode] 配置
+///   （顺时针循环 / 逆时针循环 / 180° 翻转 / 竖屏↔单侧横屏两步往返）；
+/// - 横屏底部控件区（由调用方注入，含进度条与播放控制按钮）按
+///   [controlsAutoHideMs] 自动隐藏；Header（锁/旋转按钮）按
+///   [landscapeHeaderHideMs] 自动隐藏；新歌开始时 Header（封面+标题）
+///   按 [songHeaderShowMs] 强制展示。
 ///
-/// 因此竖屏那套"非选中行"相关配置（未选中字号/透明度、距离衰减系数、
+/// 单行模式下竖屏那套"非选中行"相关配置（未选中字号/透明度、距离衰减系数、
 /// 焦点比例、块间距等）在横屏已无用武之地，本类【不再提供】；
 /// 选中行透明度（[activeOpacity] / [activeSecondaryOpacity]）仍保留可用。
 ///
@@ -301,11 +311,29 @@ class LandscapeLyricPosition {
 class LandscapeLyricStyleConfig {
   const LandscapeLyricStyleConfig({
     // ═══════════════════════════════════════════════════════════
-    // 字号类：横屏只有"当前行"，主歌词字号由 ScreenTextFontSizer
+    // 横屏歌词渲染模式：单行 / 多行（多行样式由 multiLine* 字段配置）
+    // ═══════════════════════════════════════════════════════════
+
+    /// 横屏歌词渲染模式
+    /// 横屏默认: LandscapeLyricDisplayMode.singleLine（单行大字体模式）
+    this.displayMode = LandscapeLyricDisplayMode.singleLine,
+
+    // ═══════════════════════════════════════════════════════════
+    // 横屏手动旋转方式：旋转按钮（lockToPortrait=true）单击时的旋转行为
+    // ═══════════════════════════════════════════════════════════
+
+    /// 💡 旋转按钮单击时的旋转方式（仅 lockToPortrait=true 的"旋转按钮"
+    /// 横屏方式生效；长按复位回竖屏的行为不受本项影响）
+    /// 横屏默认: LandscapeRotationMode.portraitToLandscape90
+    /// （竖屏 ↔ 90° 横屏两步往返，点一下转横、再点一下回竖）
+    this.rotationMode = LandscapeRotationMode.portraitToLandscape90,
+
+    // ═══════════════════════════════════════════════════════════
+    // 字号类：单行模式下主歌词字号由 ScreenTextFontSizer
     // 自适应（不限上限），唯一固定字号是副歌词
     // ═══════════════════════════════════════════════════════════
 
-    /// 副歌词（第二行，翻译或原文）字号——横屏下唯一"固定"的字号，
+    /// 副歌词（第二行，翻译或原文）字号——单行模式下唯一"固定"的字号，
     /// 主歌词字号自适应后剩余空间全部留给主歌词
     /// 横屏默认: 18.0
     /// 取值范围: [12.0 ~ 24.0]
@@ -335,7 +363,7 @@ class LandscapeLyricStyleConfig {
     this.horizontalPadding = 48.0,
 
     // ═══════════════════════════════════════════════════════════
-    // 透明度类：横屏只渲染选中行，仅保留选中行透明度两项
+    // 透明度类：单行模式只渲染选中行，仅保留选中行透明度两项
     // ═══════════════════════════════════════════════════════════
 
     /// 选中行（当前播放行）主歌词的透明度 (0.0 ~ 1.0)
@@ -457,13 +485,81 @@ class LandscapeLyricStyleConfig {
     ///       这是三个方向中最需要微调的一个
     this.rotatedExtraPaddingHorizontal = 16.0,
 
+    // ═══════════════════════════════════════════════════════════
+    // 多行模式样式（仅 displayMode = multiLine 时生效）：
+    // 与竖屏完全独立的一套配置，用于横屏多行滚动列表
+    // ═══════════════════════════════════════════════════════════
+
+    /// 多行·选中主歌词字号
+    /// 横屏默认: 26.0，取值范围: [16.0 ~ 32.0]
+    this.multiLineActivePrimaryFontSize = 26.0,
+
+    /// 多行·选中副歌词字号
+    /// 横屏默认: 16.0，取值范围: [12.0 ~ 24.0]
+    this.multiLineActiveSecondaryFontSize = 16.0,
+
+    /// 多行·未选中主歌词最小字号
+    /// 横屏默认: 15.0，取值范围: [10.0 ~ 18.0]
+    this.multiLineInactiveMinPrimaryFontSize = 15.0,
+
+    /// 多行·未选中副歌词最小字号
+    /// 横屏默认: 12.0，取值范围: [8.0 ~ 14.0]
+    this.multiLineInactiveMinSecondaryFontSize = 12.0,
+
+    /// 多行·未选中行基础不透明度 (0.0 ~ 1.0)
+    /// 横屏默认: 0.15
+    this.multiLineInactiveBaseOpacity = 0.15,
+
+    /// 多行·不透明度衰减系数（每远离一行减少的透明度）
+    /// 横屏默认: 0.03，取值范围: [0.03 ~ 0.20]
+    this.multiLineOpacityDecayFactor = 0.03,
+
+    /// 多行·歌词块上下间距 (px)
+    /// 横屏默认: 24.0，取值范围: [12.0 ~ 40.0]
+    this.multiLineBlockPadding = 24.0,
+
+    /// 多行·当前行焦点位置 (0.0 ~ 1.0，0.5 为正中央)
+    /// 横屏默认: 0.5（完全居中）
+    /// 取值范围: [0.2 ~ 0.6]
+    this.multiLineViewportFocusRatio = 0.5,
+
+    // ═══════════════════════════════════════════════════════════
+    // 显隐时长类：横屏控件区 / Header / 歌曲开头展示
+    // ═══════════════════════════════════════════════════════════
+
+    /// 💡 横屏控件区（进度条 + 播放控制按钮，由调用方注入）自动隐藏时长 (毫秒)：
+    /// 横屏下不管锁没锁都自动隐藏；点击屏幕任意处 / 任何操作显示，
+    /// 无操作该时长后隐藏（手指仍按着时不隐藏，抬起后重新计时）；
+    /// 显示时点击非控件区域立即隐藏
+    /// 横屏默认: 2000
+    this.controlsAutoHideMs = 2000,
+
+    /// 💡 横屏 Header（锁/旋转按钮）自动隐藏时长 (毫秒)：
+    /// 替换原写死的 1 秒；仅"横屏 + 已锁定"时生效，未锁定常显
+    /// 横屏默认: 1000
+    this.landscapeHeaderHideMs = 1000,
+
+    /// 💡 歌曲开头 Header 展示时长 (毫秒)：
+    /// 每首新歌开始播放时，横屏下强制显示 Header（封面+标题，
+    /// 无视 hideSongInfo）；倒计时结束后恢复基础规则
+    /// （已锁定 → 隐藏；未锁定 → 常显）
+    /// 横屏默认: 5000
+    this.songHeaderShowMs = 5000,
+
     /// 是否隐藏歌曲信息（封面图片 + 标题/歌手文字，即 Header 左半部分）
     /// 横屏默认: true（横屏沉浸式场景默认隐藏，Header 只留旋转/锁定按钮）；
     /// 如需在横屏保留封面/标题/歌手可继承改为 false
+    /// 注：歌曲开头强制展示（songHeaderShowMs）期间不受此开关影响
     this.hideSongInfo = true,
   });
 
-  /// 副歌词（第二行，翻译或原文）字号——横屏下唯一"固定"的字号
+  /// 横屏歌词渲染模式（单行 / 多行）
+  final LandscapeLyricDisplayMode displayMode;
+
+  /// 💡 旋转按钮单击时的旋转方式（仅 lockToPortrait=true 生效）
+  final LandscapeRotationMode rotationMode;
+
+  /// 副歌词（第二行，翻译或原文）字号——单行模式下唯一"固定"的字号
   final double activeSecondaryFontSize;
 
   /// 主歌词自适应字号的最小值（ScreenTextFontSizer 的下限）
@@ -532,6 +628,39 @@ class LandscapeLyricStyleConfig {
   /// 【lockToPortrait=true 专用】内部旋转状态下的额外安全区偏移 - 水平 (px)
   final double rotatedExtraPaddingHorizontal;
 
+  /// 多行·选中主歌词字号（仅 displayMode = multiLine 时生效）
+  final double multiLineActivePrimaryFontSize;
+
+  /// 多行·选中副歌词字号（仅 displayMode = multiLine 时生效）
+  final double multiLineActiveSecondaryFontSize;
+
+  /// 多行·未选中主歌词最小字号（仅 displayMode = multiLine 时生效）
+  final double multiLineInactiveMinPrimaryFontSize;
+
+  /// 多行·未选中副歌词最小字号（仅 displayMode = multiLine 时生效）
+  final double multiLineInactiveMinSecondaryFontSize;
+
+  /// 多行·未选中行基础不透明度（仅 displayMode = multiLine 时生效）
+  final double multiLineInactiveBaseOpacity;
+
+  /// 多行·不透明度衰减系数（仅 displayMode = multiLine 时生效）
+  final double multiLineOpacityDecayFactor;
+
+  /// 多行·歌词块上下间距（仅 displayMode = multiLine 时生效）
+  final double multiLineBlockPadding;
+
+  /// 多行·当前行焦点位置（仅 displayMode = multiLine 时生效）
+  final double multiLineViewportFocusRatio;
+
+  /// 💡 横屏控件区自动隐藏时长 (毫秒)，不管锁没锁都自动隐藏
+  final int controlsAutoHideMs;
+
+  /// 💡 横屏 Header（锁/旋转按钮）自动隐藏时长 (毫秒)，仅锁定后生效
+  final int landscapeHeaderHideMs;
+
+  /// 💡 歌曲开头 Header（封面+标题）强制展示时长 (毫秒)
+  final int songHeaderShowMs;
+
   /// 是否隐藏歌曲信息（封面图片 + 标题/歌手文字，即 Header 左半部分）
   final bool hideSongInfo;
 }
@@ -539,6 +668,21 @@ class LandscapeLyricStyleConfig {
 enum LyricDisplayOrder {
   originalFirst, // 原文在上，译文在下
   translationFirst, // 译文在上，原文在下
+}
+
+/// 💡 横屏歌词渲染模式
+enum LandscapeLyricDisplayMode {
+  singleLine, // 单行模式：大字体只显示当前播放行
+  multiLine, // 多行模式：类似竖屏的滚动列表外观（纯展示：禁止点击与拖动）
+}
+
+/// 💡 横屏手动旋转方式（旋转按钮单击时的旋转行为，长按始终复位回 0°）
+enum LandscapeRotationMode {
+  clockwiseCycle, // 顺时针 90° 循环：0 → 90 → 180 → 270 → 0
+  counterClockwiseCycle, // 逆时针 90° 循环：0 → 270 → 180 → 90 → 0
+  flip180, // 180° 翻转：0 → 180 → 0（只横竖互换）
+  portraitToLandscape90, // 竖屏 ↔ 顺时针 90° 横屏两步往返：0 → 90 → 0（默认）
+  portraitToLandscape270, // 竖屏 ↔ 逆时针 90° 横屏两步往返：0 → 270 → 0
 }
 
 /// 卡拉OK逐字歌词单元：单个字/词及其开始时间
@@ -712,6 +856,15 @@ class LyricsPage extends StatefulWidget {
   final ValueChanged<Duration>? onSeek;
   final ValueChanged<bool>? onLockChanged;
 
+  /// 💡 横屏底部控件区（进度条 + 播放控制按钮 + 收藏等），由调用方构建注入。
+  /// LyricsPage 只负责在横屏时摆放于底部并按 [LandscapeLyricStyleConfig.controlsAutoHideMs]
+  /// 自动隐藏，内部不包含任何播放业务逻辑（业务回调由注入的控件自行处理）。
+  final Widget? landscapeControls;
+
+  /// 💡 当前生效方向是否横屏的变化通知（每次 build 检测，经 postFrame 回调）。
+  /// 调用方可据此做禁用外层 PageView 滑动等业务处理
+  final ValueChanged<bool>? onLandscapeChanged;
+
   const LyricsPage({
     super.key,
     required this.currentSong,
@@ -722,6 +875,8 @@ class LyricsPage extends StatefulWidget {
     this.fetchArtworkBytes,
     this.onSeek,
     this.onLockChanged,
+    this.landscapeControls, // 💡 新增
+    this.onLandscapeChanged, // 💡 新增
   });
 
   @override
@@ -771,8 +926,9 @@ class _LyricsPageState extends State<LyricsPage>
 
   static const Duration _statusBarKeepHiddenInterval = Duration(seconds: 1);
 
-  // 💡 横屏 Header 自动隐藏状态：横屏【锁定后】1 秒自动隐藏（未锁定不隐藏、保持常显），
-  // 锁定状态下点击屏幕任意处重新显示（以便解锁）
+  // 💡 横屏 Header 自动隐藏状态：横屏【锁定后】倒计时自动隐藏（未锁定不隐藏、保持常显），
+  // 锁定状态下点击屏幕任意处重新显示（以便解锁）。
+  // 倒计时时长取横屏配置 landscapeHeaderHideMs（设置页可调）
   bool _landscapeHeaderVisible = true;
   Timer? _landscapeHeaderHideTimer;
   // 💡 记录上一次 build 时的生效方向，用于检测进入/离开横屏
@@ -781,7 +937,28 @@ class _LyricsPageState extends State<LyricsPage>
   // 💡 横屏锁定防熄屏：是否已持有 wakelock_plus 唤醒锁（避免重复开关）
   bool _wakeLockActive = false;
 
-  static const Duration _landscapeHeaderHideDelay = Duration(seconds: 1);
+  // 💡 横屏控件区（进度条+播放按钮，由调用方注入）显隐状态：
+  // 横屏下永远自动隐藏（不管锁没锁）；【点击非控件区域】在显示/隐藏间切换，
+  // 无操作 controlsAutoHideMs 后自动隐藏；进入横屏时默认隐藏；
+  // 锁定状态下永不显示
+  bool _landscapeControlsVisible = false;
+  Timer? _landscapeControlsHideTimer;
+
+  // 💡 活跃手指计数：任何 pointer down +1，up/cancel -1。
+  // 用于"倒计时到点时手指还按着则不隐藏"的判断
+  int _activePointerCount = 0;
+
+  // 💡 隐藏挂起标记：倒计时到点时仍有手指按着，隐藏操作挂起，
+  // 等最后一个手指抬起后重新计时
+  bool _controlsHidePending = false;
+
+  // 💡 歌曲开头强制展示 Header 标记：新歌开始播放时置 true（此时封面+标题
+  // 无视 hideSongInfo 始终展示），songHeaderShowMs 倒计时结束后置 false，
+  // Header 恢复基础显隐规则
+  bool _songHeaderForceShow = false;
+
+  // 💡 记录上一次通知给调用方的横屏状态（避免重复回调）
+  bool? _lastNotifiedLandscape;
 
   @override
   void initState() {
@@ -872,6 +1049,13 @@ class _LyricsPageState extends State<LyricsPage>
       }
     }
 
+    // 💡 切歌检测：横屏下每首新歌开始播放时强制显示 Header（封面+标题），
+    // 以切歌事件为触发点，与第一句歌词的时间戳无关（开播即唱的歌也能正常展示）
+    if (widget.currentSong?.id != oldWidget.currentSong?.id &&
+        widget.currentSong?.id != null) {
+      _onSongStartHeaderShow();
+    }
+
     // 💡 歌词解析过滤与对齐读的是基础配置（LyricStyleConfig），
     // 横屏配置不再提供这些字段，此处统一与基础配置比对
     if (widget.currentSong?.id != oldWidget.currentSong?.id ||
@@ -906,6 +1090,8 @@ class _LyricsPageState extends State<LyricsPage>
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     // 💡 取消横屏 Header 自动隐藏的倒计时
     _landscapeHeaderHideTimer?.cancel();
+    // 💡 取消横屏控件区自动隐藏的倒计时
+    _landscapeControlsHideTimer?.cancel();
     // 💡 取消状态栏永久防唤出的周期定时器
     _statusBarKeepHiddenTimer?.cancel();
     // 💡 退出页面时若仍持有防熄屏唤醒锁则释放
@@ -914,6 +1100,15 @@ class _LyricsPageState extends State<LyricsPage>
       WakelockPlus.disable();
     }
     _meshAnimationController.dispose();
+
+    // 💡 退出页面时通知调用方横屏状态复位（postFrame 避免 build 期回调）
+    final ValueChanged<bool>? onLandscapeChanged = widget.onLandscapeChanged;
+    if (onLandscapeChanged != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        onLandscapeChanged(false);
+      });
+    }
+
     super.dispose();
   }
 
@@ -934,21 +1129,26 @@ class _LyricsPageState extends State<LyricsPage>
         : Orientation.portrait;
   }
 
-  // 💡 横屏 Header 自动隐藏：显示后 1 秒倒计时隐藏。
-  // 仅"横屏 + 已锁定"时真正隐藏——未锁定状态下两个图标常显，不隐藏
+  // 💡 横屏 Header 自动隐藏：显示后倒计时隐藏。
+  // 仅"横屏 + 已锁定"时真正隐藏——未锁定状态下两个图标常显，不隐藏；
+  // 倒计时时长取横屏配置 landscapeHeaderHideMs（设置页可调）
   void _armLandscapeHeaderHide() {
     _landscapeHeaderHideTimer?.cancel();
-    _landscapeHeaderHideTimer = Timer(_landscapeHeaderHideDelay, () {
-      if (!mounted) return;
-      if (_effectiveOrientation != Orientation.landscape) return;
-      if (!_isLocked) return; // 💡 未锁定：锁/旋转两个图标保持常显
-      setState(() {
-        _landscapeHeaderVisible = false;
-      });
-    });
+    _landscapeHeaderHideTimer = Timer(
+      Duration(milliseconds: _effectiveLandscapeConfig.landscapeHeaderHideMs),
+      () {
+        if (!mounted) return;
+        if (_effectiveOrientation != Orientation.landscape) return;
+        if (!_isLocked) return; // 💡 未锁定：锁/旋转两个图标保持常显
+        setState(() {
+          _landscapeHeaderVisible = false;
+        });
+      },
+    );
   }
 
-  // 💡 点击屏幕任意处：重新显示横屏 Header，并重新倒计时 1 秒
+  // 💡 点击屏幕任意处：重新显示横屏 Header，并重新倒计时
+  // （歌曲开头强制展示期间由 songHeaderShowMs 倒计时主导，不重置）
   void _revealLandscapeHeader() {
     if (!mounted) return;
     if (!_landscapeHeaderVisible) {
@@ -956,7 +1156,154 @@ class _LyricsPageState extends State<LyricsPage>
         _landscapeHeaderVisible = true;
       });
     }
-    _armLandscapeHeaderHide();
+    if (!_songHeaderForceShow) {
+      _armLandscapeHeaderHide();
+    }
+  }
+
+  // 💡 横屏控件区（进度条+播放按钮，由调用方注入）显示：
+  // 显示后按 controlsAutoHideMs 倒计时自动隐藏（不管锁没锁）；
+  // 倒计时到点时手指仍按着 → 挂起，最后一个手指抬起后重新计时；
+  // 锁定状态下永不显示
+  void _revealLandscapeControls() {
+    if (!mounted) return;
+    if (_effectiveOrientation != Orientation.landscape) return;
+    if (_isLocked) return; // 💡 锁定状态：控件不出现，也无法点击按钮
+    if (!_landscapeControlsVisible) {
+      setState(() {
+        _landscapeControlsVisible = true;
+      });
+    }
+    _controlsHidePending = false;
+    _armLandscapeControlsHide();
+  }
+
+  // 💡 横屏控件区隐藏：取消倒计时/挂起状态并立即隐藏
+  // （用于点击非控件区域切换隐藏、锁定时清理等场景）
+  void _hideLandscapeControls() {
+    _landscapeControlsHideTimer?.cancel();
+    _controlsHidePending = false;
+    if (_landscapeControlsVisible) {
+      setState(() {
+        _landscapeControlsVisible = false;
+      });
+    }
+  }
+
+  // 💡 横屏控件区切换显隐（点击非控件区域时调用）：
+  // 隐藏时点击 → 显示（并重新倒计时）；
+  // 显示时点击非控件区域 → 立即隐藏；
+  // 锁定状态下不响应（控件本就不出现）
+  void _toggleLandscapeControls() {
+    if (!mounted) return;
+    if (_effectiveOrientation != Orientation.landscape) return;
+    if (_isLocked) return;
+    if (_landscapeControlsVisible) {
+      _hideLandscapeControls();
+    } else {
+      _revealLandscapeControls();
+    }
+  }
+
+  // 💡 点击横屏非控件区域：唤出 Header；控件区在显示/隐藏间切换
+  void _onLandscapeTap() {
+    _revealLandscapeHeader();
+    _toggleLandscapeControls();
+  }
+
+  void _armLandscapeControlsHide() {
+    _landscapeControlsHideTimer?.cancel();
+    _landscapeControlsHideTimer = Timer(
+      Duration(milliseconds: _effectiveLandscapeConfig.controlsAutoHideMs),
+      () {
+        if (!mounted) return;
+        if (_effectiveOrientation != Orientation.landscape) return;
+        // 💡 倒计时到点时仍有手指按着（按按钮/拖进度条/触摸屏幕中）：
+        // 不隐藏，标记挂起，等最后一个手指抬起后再重新计时
+        if (_activePointerCount > 0) {
+          _controlsHidePending = true;
+          return;
+        }
+        setState(() {
+          _landscapeControlsVisible = false;
+        });
+      },
+    );
+  }
+
+  // 💡 活跃手指计数（down +1）：只用于"按着不隐藏"判断，不触发控件显示
+  void _onPointerDown() {
+    _activePointerCount++;
+  }
+
+  // 💡 活跃手指计数（up/cancel -1）：最后一个手指抬起时，
+  // 若隐藏操作被挂起（倒计时到点时手指还按着），重新计隐藏倒计时
+  void _onPointerUp() {
+    if (_activePointerCount > 0) {
+      _activePointerCount--;
+    }
+    if (_activePointerCount == 0 && _controlsHidePending) {
+      _controlsHidePending = false;
+      _armLandscapeControlsHide();
+    }
+  }
+
+  // 💡 歌曲开头 Header 展示：每首新歌开始播放时（以切歌事件为触发点），
+  // 横屏下强制显示 Header（此时封面+标题无视 hideSongInfo 始终展示）；
+  // songHeaderShowMs 倒计时结束后恢复基础规则：已锁定 → 隐藏，未锁定 → 常显
+  void _onSongStartHeaderShow() {
+    if (_effectiveOrientation != Orientation.landscape) return;
+    _songHeaderForceShow = true;
+    if (!_landscapeHeaderVisible) {
+      setState(() {
+        _landscapeHeaderVisible = true;
+      });
+    }
+    _landscapeHeaderHideTimer?.cancel();
+    _landscapeHeaderHideTimer = Timer(
+      Duration(milliseconds: _effectiveLandscapeConfig.songHeaderShowMs),
+      () {
+        if (!mounted) return;
+        if (!_songHeaderForceShow) return;
+        _songHeaderForceShow = false;
+        if (_effectiveOrientation != Orientation.landscape) return;
+        if (_isLocked) {
+          setState(() {
+            _landscapeHeaderVisible = false;
+          });
+        } else {
+          // 💡 未锁定：Header 常显；歌曲信息块恢复受 hideSongInfo 控制
+          setState(() {});
+        }
+      },
+    );
+  }
+
+  // 💡 旋转按钮单击：按横屏配置的 rotationMode 计算下一个旋转角度
+  // （0/1/2/3 对应 0/90/180/270 度；长按复位回 0° 的逻辑不变）
+  void _rotateNext() {
+    final int next;
+    switch (_effectiveLandscapeConfig.rotationMode) {
+      case LandscapeRotationMode.clockwiseCycle:
+        // 顺时针 90° 循环：0 → 90 → 180 → 270 → 0
+        next = (_manualQuarterTurns + 1) % 4;
+      case LandscapeRotationMode.counterClockwiseCycle:
+        // 逆时针 90° 循环：0 → 270 → 180 → 90 → 0
+        next = (_manualQuarterTurns + 3) % 4;
+      case LandscapeRotationMode.flip180:
+        // 180° 翻转：0 → 180 → 0（只横竖互换）
+        next = (_manualQuarterTurns + 2) % 4;
+      case LandscapeRotationMode.portraitToLandscape90:
+        // 竖屏 ↔ 90° 横屏两步往返：0 → 90 → 0
+        next = _manualQuarterTurns == 1 ? 0 : 1;
+      case LandscapeRotationMode.portraitToLandscape270:
+        // 竖屏 ↔ 270° 横屏两步往返：0 → 270 → 0
+        next = _manualQuarterTurns == 3 ? 0 : 3;
+    }
+    setState(() {
+      _manualQuarterTurns = next;
+    });
+    _applySystemUiMode();
   }
 
   // 💡 横屏锁定防熄屏：锁定且当前为横屏时持有唤醒锁保持屏幕常亮，
@@ -1376,10 +1723,10 @@ class _LyricsPageState extends State<LyricsPage>
   Widget build(BuildContext context) {
     super.build(context);
 
-    // 💡 当前生效方向：横屏走重构后的单行歌词视图，竖屏沿用原有滚动列表
+    // 💡 当前生效方向：横屏走重构后的单行/多行歌词视图，竖屏沿用原有滚动列表
     final bool isLandscape = _effectiveOrientation == Orientation.landscape;
 
-    // 💡 横屏 Header 显隐管理：进入横屏→显示；横屏下锁定后倒计时 1 秒自动隐藏
+    // 💡 横屏 Header 显隐管理：进入横屏→显示；横屏下锁定后倒计时自动隐藏
     // （未锁定不隐藏、保持常显）；回竖屏→取消倒计时并恢复常显。
     // 注意：setState 不触发 didUpdateWidget，方向切换的检测放在 build 中进行
     if (isLandscape != _lastLandscapeForHeader) {
@@ -1387,10 +1734,26 @@ class _LyricsPageState extends State<LyricsPage>
       if (isLandscape) {
         _landscapeHeaderVisible = true;
         _armLandscapeHeaderHide();
+        // 💡 控件区进入横屏时默认隐藏，等待用户点击屏幕后显示
       } else {
         _landscapeHeaderHideTimer?.cancel();
         _landscapeHeaderVisible = true;
+        // 💡 回竖屏：歌曲开头强制展示结束，控件区恢复默认隐藏并取消倒计时/挂起
+        _songHeaderForceShow = false;
+        _landscapeControlsHideTimer?.cancel();
+        _landscapeControlsVisible = false;
+        _controlsHidePending = false;
       }
+    }
+
+    // 💡 通知调用方当前生效方向是否横屏（postFrame 回调，避免 build 期间
+    // 触发父级 setState；调用方据此禁用外层 PageView 滑动等业务处理）
+    if (isLandscape != _lastNotifiedLandscape) {
+      _lastNotifiedLandscape = isLandscape;
+      final bool landscape = isLandscape;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        widget.onLandscapeChanged?.call(landscape);
+      });
     }
 
     // 💡 方式B：手动计算当前旋转角度下内容应有的安全区内边距（每次 build 重新计算）
@@ -1450,106 +1813,129 @@ class _LyricsPageState extends State<LyricsPage>
 
     Widget body = Scaffold(
       backgroundColor: Colors.black,
-      body: Stack(
-        children: [
-          Positioned.fill(
-            child: _blurArtworkBytes != null
-                ? AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 600),
-                    child: Image.memory(
-                      _blurArtworkBytes!,
-                      key: ValueKey(_currentLoadingSongId),
-                      fit: BoxFit.cover,
-                      width: double.infinity,
-                      height: double.infinity,
-                    ),
-                  )
-                : Container(color: const Color(0xFF121212)),
-          ),
+      body: Listener(
+        // 💡 活跃手指计数：捕获页面内任意指针按下/抬起（含按钮点击、
+        // 进度条拖动），用于"倒计时到点时手指还按着则不隐藏"的判断；
+        // Listener 不参与手势竞争，不影响子组件手势；控件显隐由
+        // 点击手势切换（见下方 GestureDetector onTap）
+        onPointerDown: (_) => _onPointerDown(),
+        onPointerUp: (_) => _onPointerUp(),
+        onPointerCancel: (_) => _onPointerUp(),
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: _blurArtworkBytes != null
+                  ? AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 600),
+                      child: Image.memory(
+                        _blurArtworkBytes!,
+                        key: ValueKey(_currentLoadingSongId),
+                        fit: BoxFit.cover,
+                        width: double.infinity,
+                        height: double.infinity,
+                      ),
+                    )
+                  : Container(color: const Color(0xFF121212)),
+            ),
 
-          Positioned.fill(
-            child: ClipRect(
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
-                child: Container(color: Colors.black.withOpacity(0.2)),
+            Positioned.fill(
+              child: ClipRect(
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
+                  child: Container(color: Colors.black.withOpacity(0.2)),
+                ),
               ),
             ),
-          ),
 
-          // 💡 网格渐变背景：按配置决定动/静渲染；
-          // 关闭动效时取进度 0.5 的一帧做静态渲染（动画控制器已停止，无额外开销）
-          Positioned.fill(
-            child: _meshAnimationDisabled
-                ? Opacity(
-                    opacity: 0.65,
-                    child: MeshGradient(
-                      points: _buildMeshPoints(0.5),
-                      options: MeshGradientOptions(blend: 4.0),
+            // 💡 网格渐变背景：按配置决定动/静渲染；
+            // 关闭动效时取进度 0.5 的一帧做静态渲染（动画控制器已停止，无额外开销）
+            Positioned.fill(
+              child: _meshAnimationDisabled
+                  ? Opacity(
+                      opacity: 0.65,
+                      child: MeshGradient(
+                        points: _buildMeshPoints(0.5),
+                        options: MeshGradientOptions(blend: 4.0),
+                      ),
+                    )
+                  : AnimatedBuilder(
+                      animation: _meshAnimationController,
+                      builder: (context, child) {
+                        final progress = _meshAnimationController.value;
+                        return Opacity(
+                          opacity: 0.65,
+                          child: MeshGradient(
+                            points: _buildMeshPoints(progress),
+                            options: MeshGradientOptions(blend: 4.0),
+                          ),
+                        );
+                      },
                     ),
-                  )
-                : AnimatedBuilder(
-                    animation: _meshAnimationController,
-                    builder: (context, child) {
-                      final progress = _meshAnimationController.value;
-                      return Opacity(
-                        opacity: 0.65,
-                        child: MeshGradient(
-                          points: _buildMeshPoints(progress),
-                          options: MeshGradientOptions(blend: 4.0),
-                        ),
-                      );
-                    },
-                  ),
-          ),
+            ),
 
-          Positioned.fill(
-            child: Container(color: Colors.black.withOpacity(0.25)),
-          ),
+            Positioned.fill(
+              child: Container(color: Colors.black.withOpacity(0.25)),
+            ),
 
-          // 💡 方式B：用计算出的 contentPadding 替代 SafeArea，
-          // 保证旋转后内容避开状态栏/挖孔区，且方向随旋转角度正确变化
-          Padding(
-            padding: contentPadding,
-            child: isLandscape
-                ? Stack(
-                    children: [
-                      // 💡 横屏歌词层：占满安全区内全屏，四向微调内缩后歌词在其中居中；
-                      // 点击屏幕任意处仅用于重新显示 Header（横屏纯展示，不触发 Seek）
-                      Positioned.fill(
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: _revealLandscapeHeader,
-                          child: LayoutBuilder(
-                            builder: (context, constraints) {
-                              return Padding(
-                                padding: _landscapeLyricPositionInsets(
-                                  constraints.biggest,
-                                ),
-                                child: _buildLyricArea(isLandscape: true),
-                              );
-                            },
+            // 💡 方式B：用计算出的 contentPadding 替代 SafeArea，
+            // 保证旋转后内容避开状态栏/挖孔区，且方向随旋转角度正确变化
+            Padding(
+              padding: contentPadding,
+              child: isLandscape
+                  ? Stack(
+                      children: [
+                        // 💡 横屏歌词层：占满安全区内全屏，四向微调内缩后歌词在其中居中。
+                        // 点击非控件区域：唤出 Header；控件区在显示/隐藏间切换
+                        // （点击手势会透传到这里：单行视图 onTap 回调 /
+                        // 多行纯展示模式不消费手势）
+                        Positioned.fill(
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: _onLandscapeTap,
+                            child: LayoutBuilder(
+                              builder: (context, constraints) {
+                                return Padding(
+                                  padding: _landscapeLyricPositionInsets(
+                                    constraints.biggest,
+                                  ),
+                                  child: _buildLyricArea(isLandscape: true),
+                                );
+                              },
+                            ),
                           ),
                         ),
-                      ),
-                      // 💡 横屏 Header 浮动在歌词层上方；横屏锁定后（或锁定状态点击屏幕后）
-                      // 1 秒自动整体隐藏；未锁定时常显
-                      if (_landscapeHeaderVisible)
-                        Positioned(
-                          top: 0,
-                          left: 0,
-                          right: 0,
-                          child: _buildHeader(widget.currentSong),
-                        ),
-                    ],
-                  )
-                : Column(
-                    children: [
-                      _buildHeader(widget.currentSong),
-                      Expanded(child: _buildLyricArea(isLandscape: false)),
-                    ],
-                  ),
-          ),
-        ],
+                        // 💡 横屏 Header 浮动在歌词层上方；横屏锁定后（或锁定状态点击屏幕后）
+                        // 按 landscapeHeaderHideMs 自动整体隐藏；未锁定时常显
+                        if (_landscapeHeaderVisible)
+                          Positioned(
+                            top: 0,
+                            left: 0,
+                            right: 0,
+                            child: _buildHeader(widget.currentSong),
+                          ),
+                        // 💡 横屏控件区（进度条 + 播放控制 + 收藏，由调用方注入）：
+                        // 横屏下永远自动隐藏（不管锁没锁）；点击非控件区域切换显隐，
+                        // 无操作 controlsAutoHideMs 后自动隐藏；锁定状态下不出现；
+                        // 点击控件上的按钮不会触发展开/收起（手势由按钮消费）
+                        if (widget.landscapeControls != null &&
+                            _landscapeControlsVisible)
+                          Positioned(
+                            left: 0,
+                            right: 0,
+                            bottom: 0,
+                            child: widget.landscapeControls!,
+                          ),
+                      ],
+                    )
+                  : Column(
+                      children: [
+                        _buildHeader(widget.currentSong),
+                        Expanded(child: _buildLyricArea(isLandscape: false)),
+                      ],
+                    ),
+            ),
+          ],
+        ),
       ),
     );
 
@@ -1580,7 +1966,7 @@ class _LyricsPageState extends State<LyricsPage>
     );
   }
 
-  // 💡 歌词区域（加载中 / 暂无歌词 / 横屏单行视图 / 竖屏滚动列表），横竖屏共用
+  // 💡 歌词区域（加载中 / 暂无歌词 / 横屏单行视图 / 横屏多行纯展示列表 / 竖屏滚动列表），横竖屏共用
   Widget _buildLyricArea({required bool isLandscape}) {
     if (_isLoadingLyrics) {
       return const Center(
@@ -1596,14 +1982,65 @@ class _LyricsPageState extends State<LyricsPage>
       );
     }
     if (isLandscape) {
-      // 💡 横屏：只渲染当前播放行（新行从底部滑入）；支持卡拉OK逐字；点击不触发 Seek
+      final LandscapeLyricStyleConfig landscapeConfig =
+          _effectiveLandscapeConfig;
+
+      // 💡 横屏多行模式：用横屏配置里独立的多行样式字段组装 LyricStyleConfig，
+      // 复用竖屏的 CanvasLyricView 渲染滚动列表外观；但为【纯展示】——
+      // isLocked = true 禁止点击与拖动（点击手势透传给上层用于唤出/收起控件区），
+      // 歌词只随播放进度自动滚动跟随当前行；
+      // 样式（选中/未选中字号、透明度、块间距、焦点位置等）与竖屏完全独立配置
+      if (landscapeConfig.displayMode == LandscapeLyricDisplayMode.multiLine) {
+        final LyricStyleConfig multiLineStyle = LyricStyleConfig(
+          activePrimaryFontSize: landscapeConfig.multiLineActivePrimaryFontSize,
+          activeSecondaryFontSize:
+              landscapeConfig.multiLineActiveSecondaryFontSize,
+          inactiveMinPrimaryFontSize:
+              landscapeConfig.multiLineInactiveMinPrimaryFontSize,
+          inactiveMinSecondaryFontSize:
+              landscapeConfig.multiLineInactiveMinSecondaryFontSize,
+          lineSpacing: landscapeConfig.lineSpacing,
+          blockPadding: landscapeConfig.multiLineBlockPadding,
+          horizontalPadding: landscapeConfig.horizontalPadding,
+          activeOpacity: landscapeConfig.activeOpacity,
+          activeSecondaryOpacity: landscapeConfig.activeSecondaryOpacity,
+          inactiveBaseOpacity: landscapeConfig.multiLineInactiveBaseOpacity,
+          opacityDecayFactor: landscapeConfig.multiLineOpacityDecayFactor,
+          animationDurationMs: landscapeConfig.animationDurationMs,
+          viewportFocusRatio: landscapeConfig.multiLineViewportFocusRatio,
+          filterHeaderMetadata: widget.styleConfig.filterHeaderMetadata,
+          customMetadataKeywords: widget.styleConfig.customMetadataKeywords,
+          lyricAlignment: landscapeConfig.lyricAlignment,
+          displayOrder: landscapeConfig.displayOrder,
+          karaokeEnabled: landscapeConfig.karaokeEnabled,
+          karaokeHighlightColor: landscapeConfig.karaokeHighlightColor,
+          karaokeHighlightFontWeight:
+              landscapeConfig.karaokeHighlightFontWeight,
+          karaokeTranslationEnabled: landscapeConfig.karaokeTranslationEnabled,
+        );
+
+        return CanvasLyricView(
+          lyricLines: _lyricLines,
+          currentIndex: _currentLyricIndex,
+          isLocked: true, // 💡 横屏多行纯展示：禁止点击与拖动
+          displayOrder: landscapeConfig.displayOrder,
+          styleConfig: multiLineStyle,
+          position: widget.position, // 💡 播放进度（卡拉OK逐字高亮）
+          onLyricTap: (time) {
+            widget.onSeek?.call(time);
+          },
+        );
+      }
+
+      // 💡 横屏单行模式：只渲染当前播放行（新行从底部滑入）；支持卡拉OK逐字；
+      // 点击不触发 Seek，用于唤出/收起 Header 与控件区
       return LandscapeLyricView(
         lyricLines: _lyricLines,
         currentIndex: _currentLyricIndex,
-        displayOrder: _effectiveLandscapeConfig.displayOrder,
-        styleConfig: _effectiveLandscapeConfig,
+        displayOrder: landscapeConfig.displayOrder,
+        styleConfig: landscapeConfig,
         position: widget.position, // 💡 播放进度（卡拉OK逐字高亮）
-        onTap: _revealLandscapeHeader, // 💡 点击屏幕重新显示横屏 Header
+        onTap: _onLandscapeTap, // 💡 点击非控件区域：唤出 Header、切换控件区显隐
       );
     }
     return CanvasLyricView(
@@ -1648,8 +2085,10 @@ class _LyricsPageState extends State<LyricsPage>
     // 💡 按当前生效方向读取配置：横屏/竖屏可独立控制是否隐藏歌曲信息、Header 边距等
     final bool isLandscape = _effectiveOrientation == Orientation.landscape;
     final LandscapeLyricStyleConfig landscapeConfig = _effectiveLandscapeConfig;
+    // 💡 歌曲开头强制展示期间无视 hideSongInfo（封面+标题始终展示）；
+    // 其余横屏状态仍受 hideSongInfo 控制；竖屏沿用基础配置
     final bool hideSongInfo = isLandscape
-        ? landscapeConfig.hideSongInfo
+        ? (landscapeConfig.hideSongInfo && !_songHeaderForceShow)
         : widget.styleConfig.hideSongInfo;
 
     // 💡 lockToPortrait=false 且横屏：状态栏已被 build 中的逻辑自动隐藏，
@@ -1731,7 +2170,8 @@ class _LyricsPageState extends State<LyricsPage>
 
           // 💡 手动旋转按钮：仅 lockToPortrait=true（固定竖屏）且页面未锁定时显示；
           // lockToPortrait=false 时隐藏（方向交由系统物理旋转控制）；
-          // 单击每次顺时针旋转 90°（0→90→180→270→0 循环）；长按复位回到 0°（竖屏）
+          // 单击按横屏配置的 rotationMode 旋转（0→90→180→270→0 循环 或 两步往返）；
+          // 长按复位回到 0°（竖屏）
           if (widget.styleConfig.lockToPortrait && !_isLocked)
             GestureDetector(
               onLongPress: () {
@@ -1747,12 +2187,7 @@ class _LyricsPageState extends State<LyricsPage>
                   color: Colors.white54,
                   size: 22,
                 ),
-                onPressed: () {
-                  setState(() {
-                    _manualQuarterTurns = (_manualQuarterTurns + 1) % 4;
-                  });
-                  _applySystemUiMode();
-                },
+                onPressed: _rotateNext,
               ),
             ),
 
@@ -1766,16 +2201,23 @@ class _LyricsPageState extends State<LyricsPage>
               final bool nowLocked = !_isLocked;
               setState(() {
                 _isLocked = nowLocked;
+                // 💡 手动切换锁定后，歌曲开头强制展示结束，Header 回归基础显隐规则
+                _songHeaderForceShow = false;
                 if (!nowLocked) {
                   // 💡 解锁：横屏 Header 恢复常显（配合下方取消隐藏倒计时）
                   _landscapeHeaderVisible = true;
+                } else {
+                  // 💡 锁定瞬间：控件区立即隐藏并清理挂起状态（锁定后控件永不出现）
+                  _landscapeControlsVisible = false;
+                  _controlsHidePending = false;
                 }
               });
               widget.onLockChanged?.call(nowLocked);
               if (nowLocked) {
-                // 💡 横屏下锁定后：Header（锁/旋转两个图标）1 秒自动隐藏；
-                // 未锁定状态下不隐藏，保持常显
+                // 💡 横屏下锁定后：Header（锁/旋转两个图标）按 landscapeHeaderHideMs
+                // 自动隐藏；未锁定状态下不隐藏，保持常显
                 _armLandscapeHeaderHide();
+                _landscapeControlsHideTimer?.cancel();
               } else {
                 _landscapeHeaderHideTimer?.cancel();
               }
@@ -2059,7 +2501,12 @@ class _CanvasLyricViewState extends State<CanvasLyricView>
     }
 
     return GestureDetector(
-      onTapUp: _handleTapUp,
+      // 💡 锁定（或无回调）时不注册点按识别器：点击手势直接透传给上层
+      // （横屏多行纯展示模式下，由上层接收点击以唤出/收起 Header/控件区）；
+      // 未锁定时点击仍由本视图消费，用于点击歌词行跳转
+      onTapUp: (widget.isLocked || widget.onLyricTap == null)
+          ? null
+          : _handleTapUp,
       onPanStart: _onPanStart,
       onPanUpdate: _onPanUpdate,
       onPanEnd: _onPanEnd,
@@ -2562,14 +3009,14 @@ class LyricPainter extends CustomPainter {
 /// 4. 支持卡拉OK逐字高亮：按"顶行实际显示的文本"选时间轴
 ///    （译文在上且无译文时顶行回退原文、仍用原文逐字），
 ///    仅正在播放的行高亮，与竖屏同一套规则；
-/// 5. 横屏纯展示：点击【不】触发 Seek，点击屏幕由上层用于重新显示 Header。
+/// 5. 横屏纯展示：点击【不】触发 Seek，点击屏幕由上层用于重新显示 Header/控件区。
 class LandscapeLyricView extends StatefulWidget {
   final List<LyricLine> lyricLines;
   final int currentIndex;
   final LyricDisplayOrder displayOrder;
   final LandscapeLyricStyleConfig styleConfig;
   final Duration position; // 💡 当前播放进度（卡拉OK逐字高亮用）
-  final VoidCallback? onTap; // 💡 点击屏幕（上层用于重新显示横屏 Header；横屏不触发 Seek）
+  final VoidCallback? onTap; // 💡 点击屏幕（上层用于重新显示横屏 Header/控件区；横屏不触发 Seek）
 
   const LandscapeLyricView({
     super.key,

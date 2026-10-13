@@ -1,12 +1,16 @@
 import 'dart:typed_data';
 import 'dart:io';
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../setting/lyrics/lyric_settings_page.dart';
+import '../../favorite/data/repositories/favorite_repository.dart';
+import '../../favorite/presentation/providers/favorite_provider.dart';
 import '../models/play_mode.dart';
 import '../player_provider.dart';
+import 'landscape_player_controls.dart';
 import 'lyrics_page.dart';
 import 'music_player_page.dart';
 import 'playlist_page.dart';
@@ -23,6 +27,14 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
 
   // 记录歌词页是否处于锁定状态。
   bool _isLyricsLocked = false;
+
+  // 记录歌词页当前是否处于横屏（由 LyricsPage 的 onLandscapeChanged 回调驱动）。
+  //
+  // 两种横屏都涵盖：系统物理旋转（lockToPortrait=false）与
+  // 旋转按钮内部旋转（lockToPortrait=true，MediaQuery 仍是竖屏，
+  // 只有 LyricsPage 内部知道真实生效方向）。
+  // 横屏时禁用 PageView 滑动，禁止左右滑到其他页面。
+  bool _isLyricsLandscape = false;
 
   // 记录当前 PageView 的索引。
   int _currentPageIndex = 1;
@@ -83,6 +95,18 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
         : null;
 
     // ===============================================================
+    // 当前歌曲收藏状态（横屏控件区的心形按钮用；无歌曲时不显示）
+    // ===============================================================
+
+    final String? favoriteSongId = currentSong?.id;
+
+    final bool? isFavorite = favoriteSongId == null
+        ? null
+        : ref
+              .watch(favoriteStatusProvider(favoriteSongId))
+              .maybeWhen(data: (value) => value, orElse: () => false);
+
+    // ===============================================================
     // 当前播放模式
     // ===============================================================
 
@@ -135,7 +159,11 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
             });
           },
 
-          physics: _isLyricsLocked
+          // 💡 横屏歌词页禁止滑动（锁定或横屏时都禁止左右滑到其他页面）；
+          // 横屏多行模式为纯展示（无拖动手势），不受影响
+          physics:
+              (_isLyricsLocked ||
+                  (_currentPageIndex == 2 && _isLyricsLandscape))
               ? const NeverScrollableScrollPhysics()
               : const PageScrollPhysics(parent: ClampingScrollPhysics()),
 
@@ -249,7 +277,7 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
               landscapeStyleConfig: lyricSettings?.landscape,
 
               // -------------------------------------------------------
-              // 歌词点击跳转
+              // 歌词点击跳转（仅竖屏生效；横屏单行/多行均不通过歌词跳转）
               // -------------------------------------------------------
               onSeek: (position) {
                 player.seek(position);
@@ -267,6 +295,52 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
                   _isLyricsLocked = isLocked;
                 });
               },
+
+              // -------------------------------------------------------
+              // 横屏状态变化通知
+              //
+              // 横屏（系统旋转或旋转按钮内部旋转）时禁用 PageView 滑动，
+              // 禁止左右滑到其他页面。
+              // -------------------------------------------------------
+              onLandscapeChanged: (isLandscape) {
+                setState(() {
+                  _isLyricsLandscape = isLandscape;
+                });
+              },
+
+              // -------------------------------------------------------
+              // 横屏底部控件区（进度条 + 5 个播放控制按钮 + 收藏）
+              //
+              // 本组件构建后注入 LyricsPage；LyricsPage 只负责摆放与
+              // 自动隐藏（点击屏幕显示，无操作 controlsAutoHideMs 后隐藏，
+              // 手指按着不隐藏，锁定状态下不出现），
+              // 业务逻辑（播放控制 / 收藏切换）全部在本页完成。
+              // -------------------------------------------------------
+              landscapeControls: LandscapePlayerControls(
+                position: position,
+                duration: _parseSongDuration(currentSong?.duration),
+                isPlaying: isPlaying,
+                playMode: playMode,
+                isFavorite: isFavorite,
+                onSeek: (target) {
+                  player.seek(target);
+                },
+                onPlayPausePressed: () {
+                  player.togglePlayPause();
+                },
+                onPreviousPressed: () {
+                  player.previous();
+                },
+                onNextPressed: () {
+                  player.next();
+                },
+                onPlayModeChanged: (mode) {
+                  player.setPlayMode(mode);
+                },
+                onToggleFavorite: () {
+                  unawaited(_toggleFavorite());
+                },
+              ),
 
               // -------------------------------------------------------
               // 封面
@@ -300,5 +374,84 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
         ),
       ),
     );
+  }
+
+  // =================================================================
+  // 收藏切换（横屏控件区心形按钮）
+  //
+  // 逻辑与详情页 TopOverlayLayer._toggleFavorite 一致（横屏下不弹 Toast）。
+  // =================================================================
+
+  Future<void> _toggleFavorite() async {
+    final songId = ref.read(currentSongProvider).value?.id;
+
+    if (songId == null) {
+      return;
+    }
+
+    final bool isFavorite = ref
+        .read(favoriteStatusProvider(songId))
+        .maybeWhen(data: (value) => value, orElse: () => false);
+
+    final repository = FavoriteRepository();
+
+    if (isFavorite) {
+      await repository.removeFavorite(songId);
+    } else {
+      await repository.addFavorite(songId);
+    }
+
+    if (!mounted) {
+      return;
+    }
+
+    ref.invalidate(favoriteSongsProvider);
+    ref.invalidate(favoriteCountProvider);
+    ref.invalidate(favoriteStatusProvider(songId));
+  }
+
+  // =================================================================
+  // 歌曲时长解析（SongModel.duration -> Duration）
+  //
+  // 与详情页 MusicPlayerPage._parseDuration 同一套逻辑，
+  // 支持毫秒字符串与 "时:分:秒.毫秒" / "分:秒.毫秒" 两种格式。
+  // =================================================================
+
+  Duration _parseSongDuration(String? value) {
+    if (value == null) {
+      return Duration.zero;
+    }
+
+    final milliseconds = int.tryParse(value);
+
+    if (milliseconds != null) {
+      return Duration(milliseconds: milliseconds);
+    }
+
+    final parts = value.split(':');
+
+    if (parts.length == 3) {
+      final hours = int.tryParse(parts[0]) ?? 0;
+
+      final minutes = int.tryParse(parts[1]) ?? 0;
+
+      final seconds = double.tryParse(parts[2]) ?? 0;
+
+      return Duration(
+        hours: hours,
+        minutes: minutes,
+        milliseconds: (seconds * 1000).round(),
+      );
+    }
+
+    if (parts.length == 2) {
+      final minutes = int.tryParse(parts[0]) ?? 0;
+
+      final seconds = double.tryParse(parts[1]) ?? 0;
+
+      return Duration(minutes: minutes, milliseconds: (seconds * 1000).round());
+    }
+
+    return Duration.zero;
   }
 }

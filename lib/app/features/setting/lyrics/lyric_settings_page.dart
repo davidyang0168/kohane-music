@@ -57,7 +57,8 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
   final Map<String, TextEditingController> _textControllers = {};
 
   // ─────────────────────────────────────────────────────────────
-  // 高级配置字段规格（竖屏/横屏字段集不同，分开定义）
+  // 高级配置字段规格（竖屏/横屏字段集不同，分开定义；
+  // 卡拉OK开关/高亮颜色/隐藏歌曲信息/横屏锁定常亮 已上移至"基础配置"卡片）
   // ─────────────────────────────────────────────────────────────
 
   /// 竖屏高级配置（不含基础配置已覆盖的项）
@@ -66,6 +67,7 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
     _Spec.d(
       'activeSecondaryFontSize',
       '选中副歌词字号',
+      desc: '当前播放行译文（第二行）的字号',
       min: 12,
       max: 24,
       divisions: 12,
@@ -75,6 +77,7 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
     _Spec.d(
       'inactiveMinPrimaryFontSize',
       '未选中主歌词最小字号',
+      desc: '歌词远离当前行时缩小到的最小字号',
       min: 10,
       max: 18,
       divisions: 8,
@@ -84,16 +87,25 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
     _Spec.d(
       'inactiveMinSecondaryFontSize',
       '未选中副歌词最小字号',
+      desc: '译文远离当前行时缩小到的最小字号',
       min: 8,
       max: 14,
       divisions: 6,
       unit: ' sp',
       fractionDigits: 0,
     ),
-    _Spec.d('lineSpacing', '主副歌词行间距', min: 2, max: 16, divisions: 28),
+    _Spec.d(
+      'lineSpacing',
+      '主副歌词行间距',
+      desc: '同一行原文与译文之间的垂直距离',
+      min: 2,
+      max: 16,
+      divisions: 28,
+    ),
     _Spec.d(
       'blockPadding',
       '歌词块上下间距',
+      desc: '每句歌词上下的留白距离',
       min: 12,
       max: 40,
       divisions: 28,
@@ -103,6 +115,7 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
     _Spec.d(
       'horizontalPadding',
       '歌词左右边距',
+      desc: '歌词距离屏幕左右边缘的距离',
       min: 16,
       max: 48,
       divisions: 32,
@@ -113,6 +126,7 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
     _Spec.d(
       'activeOpacity',
       '选中行不透明度',
+      desc: '当前播放行歌词的不透明度',
       min: 0,
       max: 1,
       divisions: 20,
@@ -121,6 +135,7 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
     _Spec.d(
       'activeSecondaryOpacity',
       '选中行副歌词不透明度',
+      desc: '当前播放行译文的不透明度',
       min: 0,
       max: 1,
       divisions: 20,
@@ -129,6 +144,7 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
     _Spec.d(
       'inactiveBaseOpacity',
       '未选中行基础不透明度',
+      desc: '非当前行歌词的基础不透明度',
       min: 0,
       max: 1,
       divisions: 20,
@@ -137,6 +153,7 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
     _Spec.d(
       'opacityDecayFactor',
       '不透明度衰减系数',
+      desc: '每远离当前一行，不透明度减少的数值',
       min: 0.03,
       max: 0.2,
       divisions: 17,
@@ -146,6 +163,7 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
     _Spec.i(
       'animationDurationMs',
       '滚动动画时长',
+      desc: '切换歌词或点击歌词跳转时的滚动动画时长',
       min: 200,
       max: 800,
       divisions: 30,
@@ -154,6 +172,7 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
     _Spec.d(
       'viewportFocusRatio',
       '当前行焦点位置',
+      desc: '当前播放行位于屏幕高度的比例，0.5 为正中央',
       min: 0.2,
       max: 0.6,
       divisions: 40,
@@ -162,13 +181,9 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
     // 解析与过滤
     _Spec.sw('filterHeaderMetadata', '自动过滤开头制作人员信息', '过滤歌词开头的作词/作曲等元数据行'),
     _Spec.tx('customMetadataKeywords', '自定义过滤关键字', '以 "|" 分隔，修改后需重新加载歌词才会生效'),
-    // 卡拉OK逐字
-    _Spec.sw('karaokeEnabled', '启用卡拉OK逐字高亮', '需要歌词原文行带逐字时间轴'),
-    _Spec.cl('karaokeHighlightColor', '已唱部分高亮颜色'),
-    _Spec.wt('karaokeHighlightFontWeight', '已唱部分字重'),
+    // 卡拉OK逐字（开关与颜色在"基础配置"中调节）
+    _Spec.wt('karaokeHighlightFontWeight', '已唱部分字重', '卡拉OK已唱部分歌词的粗细'),
     _Spec.sw('karaokeTranslationEnabled', '译文行逐行高亮', '译文行同样需要带逐字时间轴'),
-    // 显示
-    _Spec.sw('hideSongInfo', '隐藏顶部歌曲信息', '沉浸模式：Header 只保留右侧操作按钮'),
     // 边距微调（lockToPortrait=false 系统横屏时生效）
     _Spec.d(
       'headerTopPaddingWhenStatusBarHidden',
@@ -228,13 +243,14 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
     ),
   ];
 
-  /// 横屏高级配置（横屏类字段集与竖屏不同，独立定义）
+  /// 横屏高级配置（横屏类字段集与竖屏不同，独立定义；
+  /// 卡拉OK开关/高亮颜色/隐藏歌曲信息/锁定常亮 已上移至"基础配置"卡片）
   static const _landscapeAdvancedSpec = <_Spec>[
     // 字号与间距
     _Spec.d(
       'activeSecondaryFontSize',
       '副歌词字号',
-      desc: '横屏唯一固定字号；主歌词字号在剩余空间内自适应',
+      desc: '单行模式唯一固定字号；主歌词字号在剩余空间内自适应',
       min: 12,
       max: 24,
       divisions: 12,
@@ -251,10 +267,18 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
       unit: ' sp',
       fractionDigits: 0,
     ),
-    _Spec.d('lineSpacing', '主副歌词行间距', min: 2, max: 16, divisions: 28),
+    _Spec.d(
+      'lineSpacing',
+      '主副歌词行间距',
+      desc: '同一行原文与译文之间的垂直距离',
+      min: 2,
+      max: 16,
+      divisions: 28,
+    ),
     _Spec.d(
       'horizontalPadding',
       '歌词左右边距',
+      desc: '歌词距离屏幕左右边缘的距离',
       min: 16,
       max: 48,
       divisions: 32,
@@ -265,6 +289,7 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
     _Spec.d(
       'activeOpacity',
       '选中行不透明度',
+      desc: '当前播放行歌词的不透明度',
       min: 0,
       max: 1,
       divisions: 20,
@@ -273,6 +298,7 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
     _Spec.d(
       'activeSecondaryOpacity',
       '选中行副歌词不透明度',
+      desc: '当前播放行译文的不透明度',
       min: 0,
       max: 1,
       divisions: 20,
@@ -282,15 +308,120 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
     _Spec.i(
       'animationDurationMs',
       '换行动画时长',
+      desc: '单行模式换行 / 多行模式滚动的动画时长',
       min: 200,
       max: 800,
       divisions: 30,
       unit: ' ms',
     ),
-    // 卡拉OK逐字
-    _Spec.sw('karaokeEnabled', '启用卡拉OK逐字高亮', '横屏仅当前播放行逐字高亮'),
-    _Spec.cl('karaokeHighlightColor', '已唱部分高亮颜色'),
-    _Spec.wt('karaokeHighlightFontWeight', '已唱部分字重'),
+    // 横屏控件区 / Header / 歌曲开头展示时长
+    _Spec.i(
+      'controlsAutoHideMs',
+      '控件自动隐藏时长',
+      desc: '横屏进度条与播放按钮无操作后自动隐藏的等待时间（不管锁没锁都自动隐藏）',
+      min: 1000,
+      max: 10000,
+      divisions: 90,
+      unit: ' ms',
+    ),
+    _Spec.i(
+      'landscapeHeaderHideMs',
+      '横屏Header隐藏时长',
+      desc: '横屏锁定后 Header（锁/旋转按钮）自动隐藏的等待时间',
+      min: 500,
+      max: 5000,
+      divisions: 45,
+      unit: ' ms',
+    ),
+    _Spec.i(
+      'songHeaderShowMs',
+      '歌曲开头Header显示时长',
+      desc: '横屏下每首新歌开始时 Header（封面+标题）强制展示的时长',
+      min: 1000,
+      max: 10000,
+      divisions: 90,
+      unit: ' ms',
+    ),
+    // 多行模式样式（仅横屏歌词模式 = 多行时生效，与竖屏独立配置）
+    _Spec.d(
+      'multiLineActivePrimaryFontSize',
+      '多行·选中主歌词字号',
+      desc: '多行模式当前播放行原文的字号',
+      min: 16,
+      max: 32,
+      divisions: 16,
+      unit: ' sp',
+      fractionDigits: 0,
+    ),
+    _Spec.d(
+      'multiLineActiveSecondaryFontSize',
+      '多行·选中副歌词字号',
+      desc: '多行模式当前播放行译文的字号',
+      min: 12,
+      max: 24,
+      divisions: 12,
+      unit: ' sp',
+      fractionDigits: 0,
+    ),
+    _Spec.d(
+      'multiLineInactiveMinPrimaryFontSize',
+      '多行·未选中主歌词最小字号',
+      desc: '多行模式非当前行原文缩小到的最小字号',
+      min: 10,
+      max: 18,
+      divisions: 8,
+      unit: ' sp',
+      fractionDigits: 0,
+    ),
+    _Spec.d(
+      'multiLineInactiveMinSecondaryFontSize',
+      '多行·未选中副歌词最小字号',
+      desc: '多行模式非当前行译文缩小到的最小字号',
+      min: 8,
+      max: 14,
+      divisions: 6,
+      unit: ' sp',
+      fractionDigits: 0,
+    ),
+    _Spec.d(
+      'multiLineBlockPadding',
+      '多行·歌词块上下间距',
+      desc: '多行模式每句歌词上下的留白距离',
+      min: 12,
+      max: 40,
+      divisions: 28,
+      unit: ' px',
+      fractionDigits: 0,
+    ),
+    _Spec.d(
+      'multiLineViewportFocusRatio',
+      '多行·当前行焦点位置',
+      desc: '多行模式当前播放行位于屏幕高度的比例，0.5 为正中央',
+      min: 0.2,
+      max: 0.6,
+      divisions: 40,
+      fractionDigits: 2,
+    ),
+    _Spec.d(
+      'multiLineInactiveBaseOpacity',
+      '多行·未选中行不透明度',
+      desc: '多行模式非当前行歌词的基础不透明度',
+      min: 0,
+      max: 1,
+      divisions: 20,
+      fractionDigits: 2,
+    ),
+    _Spec.d(
+      'multiLineOpacityDecayFactor',
+      '多行·不透明度衰减系数',
+      desc: '多行模式每远离当前一行，不透明度减少的数值',
+      min: 0.03,
+      max: 0.2,
+      divisions: 17,
+      fractionDigits: 2,
+    ),
+    // 卡拉OK逐字（开关与颜色在"基础配置"中调节）
+    _Spec.wt('karaokeHighlightFontWeight', '已唱部分字重', '卡拉OK已唱部分歌词的粗细'),
     _Spec.sw('karaokeTranslationEnabled', '译文行逐字高亮', '译文行同样需要带逐字时间轴'),
     // 歌词位置微调（lockToPortrait=true 手动旋转）
     _Spec.pos(
@@ -300,13 +431,6 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
     ),
     // 歌词位置微调（lockToPortrait=false 系统横屏）
     _Spec.pos('systemRotationPosition', '歌词位置微调（系统旋转横屏）', '语义同上，仅在系统旋转进入横屏时生效'),
-    // 其他
-    _Spec.sw(
-      'keepScreenOnWhenLocked',
-      '横屏锁定后保持屏幕常亮',
-      '依赖 wakelock_plus 插件，防锁定后自动熄屏',
-    ),
-    _Spec.sw('hideSongInfo', '隐藏顶部歌曲信息', '横屏沉浸式默认隐藏，Header 只留旋转/锁定按钮'),
     // 边距微调（lockToPortrait=false 系统横屏时生效）
     _Spec.d(
       'headerTopPaddingWhenStatusBarHidden',
@@ -375,6 +499,19 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
   static const _orderOptions = <MapEntry<String, String>>[
     MapEntry('译文在上', 'translationFirst'),
     MapEntry('原文在上', 'originalFirst'),
+  ];
+
+  static const _landscapeModeOptions = <MapEntry<String, String>>[
+    MapEntry('单行模式', 'singleLine'),
+    MapEntry('多行模式', 'multiLine'),
+  ];
+
+  static const _landscapeRotationModeOptions = <MapEntry<String, String>>[
+    MapEntry('竖屏 & 90°横屏', 'portraitToLandscape90'),
+    MapEntry('竖屏 & 270°横屏', 'portraitToLandscape270'),
+    MapEntry('顺时针循环', 'clockwiseCycle'),
+    MapEntry('逆时针循环', 'counterClockwiseCycle'),
+    MapEntry('180°翻转', 'flip180'),
   ];
 
   static const _weightOptions = <MapEntry<String, FontWeight>>[
@@ -620,9 +757,22 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
                               _update(_portrait, 'lockToPortrait', v),
                         ),
                         _buildDivider(),
+                        // 旋转方式（旋转按钮单击行为）
+                        _choiceTile<String>(
+                          title: '旋转方式',
+                          desc:
+                              '仅「旋转按钮」横屏方式生效；\n'
+                              '单击按所选方式旋转，长按复位回竖屏',
+                          options: _landscapeRotationModeOptions,
+                          value: _landscape['rotationMode'].toString(),
+                          onChanged: (v) =>
+                              _update(_landscape, 'rotationMode', v),
+                        ),
+                        _buildDivider(),
                         // 选中的主歌词字号（仅竖屏，横屏主歌词字号自适应）
                         _sliderTile(
                           title: '选中的主歌词字号（竖屏）',
+                          desc: '横屏主歌词字号在可用空间内自适应，不在此项调节',
                           value: _dv(_portrait, 'activePrimaryFontSize'),
                           min: 16,
                           max: 32,
@@ -636,6 +786,7 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
                         // 歌词对齐方式（竖屏）
                         _choiceTile<TextAlign>(
                           title: '歌词对齐方式（竖屏）',
+                          desc: '竖屏歌词的水平对齐方式',
                           options: _alignOptions,
                           value: _alignOf(_portrait),
                           onChanged: (v) =>
@@ -645,6 +796,7 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
                         // 歌词对齐方式（横屏）
                         _choiceTile<TextAlign>(
                           title: '歌词对齐方式（横屏）',
+                          desc: '横屏歌词的水平对齐方式',
                           options: _alignOptions,
                           value: _alignOf(_landscape),
                           onChanged: (v) =>
@@ -654,7 +806,7 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
                         // 歌词显示顺序（竖屏）：原文在上 还是 译文在上
                         _choiceTile<String>(
                           title: '歌词显示顺序（竖屏）',
-                          desc: '当前行原文与译文的上下顺序',
+                          desc: '竖屏当前行原文与译文的上下顺序',
                           options: _orderOptions,
                           value: _portrait['displayOrder'].toString(),
                           onChanged: (v) =>
@@ -664,10 +816,23 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
                         // 歌词显示顺序（横屏）
                         _choiceTile<String>(
                           title: '歌词显示顺序（横屏）',
+                          desc: '横屏当前行原文与译文的上下顺序',
                           options: _orderOptions,
                           value: _landscape['displayOrder'].toString(),
                           onChanged: (v) =>
                               _update(_landscape, 'displayOrder', v),
+                        ),
+                        _buildDivider(),
+                        // 横屏歌词模式：单行 / 多行
+                        _choiceTile<String>(
+                          title: '横屏歌词模式',
+                          desc:
+                              '单行：大字体只显示当前播放行；\n'
+                              '多行：类似竖屏的滚动列表外观（纯展示，不可滑动/点击）',
+                          options: _landscapeModeOptions,
+                          value: _landscape['displayMode'].toString(),
+                          onChanged: (v) =>
+                              _update(_landscape, 'displayMode', v),
                         ),
                         _buildDivider(),
                         // 是否开启动态效果（同时作用于横竖屏）
@@ -684,30 +849,79 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
                             _scheduleSave();
                           },
                         ),
+                        _buildDivider(),
+                        // —— 卡拉OK逐字 · 竖屏（自高级配置上移至基础配置）——
+                        _switchTile(
+                          title: '启用卡拉OK逐字高亮（竖屏）',
+                          desc: '需要歌词原文行带逐字时间轴',
+                          value: _bv(_portrait, 'karaokeEnabled'),
+                          onChanged: (v) =>
+                              _update(_portrait, 'karaokeEnabled', v),
+                        ),
+                        _buildDivider(),
+                        _colorTile(
+                          title: '已唱部分高亮颜色（竖屏）',
+                          desc: '卡拉OK已唱部分的歌词颜色',
+                          current: Color(
+                            _iv(_portrait, 'karaokeHighlightColor'),
+                          ),
+                          onChanged: (c) => _update(
+                            _portrait,
+                            'karaokeHighlightColor',
+                            c.value,
+                          ),
+                        ),
+                        _buildDivider(),
+                        _switchTile(
+                          title: '隐藏顶部歌曲信息（竖屏）',
+                          desc: '沉浸模式：Header 只保留右侧操作按钮',
+                          value: _bv(_portrait, 'hideSongInfo'),
+                          onChanged: (v) =>
+                              _update(_portrait, 'hideSongInfo', v),
+                        ),
+                        _buildDivider(),
+                        // —— 卡拉OK逐字 · 横屏（自高级配置上移至基础配置）——
+                        _switchTile(
+                          title: '启用卡拉OK逐字高亮（横屏）',
+                          desc: '横屏仅当前播放行逐字高亮，需要歌词带逐字时间轴',
+                          value: _bv(_landscape, 'karaokeEnabled'),
+                          onChanged: (v) =>
+                              _update(_landscape, 'karaokeEnabled', v),
+                        ),
+                        _buildDivider(),
+                        _colorTile(
+                          title: '已唱部分高亮颜色（横屏）',
+                          desc: '卡拉OK已唱部分的歌词颜色',
+                          current: Color(
+                            _iv(_landscape, 'karaokeHighlightColor'),
+                          ),
+                          onChanged: (c) => _update(
+                            _landscape,
+                            'karaokeHighlightColor',
+                            c.value,
+                          ),
+                        ),
+                        _buildDivider(),
+                        _switchTile(
+                          title: '隐藏顶部歌曲信息（横屏）',
+                          desc: '横屏沉浸式默认隐藏，Header 只留旋转/锁定按钮',
+                          value: _bv(_landscape, 'hideSongInfo'),
+                          onChanged: (v) =>
+                              _update(_landscape, 'hideSongInfo', v),
+                        ),
+                        _buildDivider(),
+                        // 横屏锁定防熄屏（自高级配置上移至基础配置）
+                        _switchTile(
+                          title: '横屏锁定后保持屏幕常亮',
+                          desc: '依赖 wakelock_plus 插件，防锁定后自动熄屏',
+                          value: _bv(_landscape, 'keepScreenOnWhenLocked'),
+                          onChanged: (v) =>
+                              _update(_landscape, 'keepScreenOnWhenLocked', v),
+                        ),
                       ]),
                       const SizedBox(height: 20),
 
-                      // 2. 高级配置 · 竖屏
-                      _buildSectionHeader('高级配置 · 竖屏'),
-                      const SizedBox(height: 8),
-                      _buildCardGroup(
-                        _buildSpecTiles(_portrait, 'p', _portraitAdvancedSpec),
-                      ),
-                      const SizedBox(height: 20),
-
-                      // 3. 高级配置 · 横屏
-                      _buildSectionHeader('高级配置 · 横屏'),
-                      const SizedBox(height: 8),
-                      _buildCardGroup(
-                        _buildSpecTiles(
-                          _landscape,
-                          'l',
-                          _landscapeAdvancedSpec,
-                        ),
-                      ),
-                      const SizedBox(height: 20),
-
-                      // 4. 其他
+                      // 2. 其他（恢复默认设置，紧随基础配置）
                       _buildSectionHeader('其他'),
                       const SizedBox(height: 8),
                       _buildCardGroup([
@@ -719,6 +933,26 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
                           onTap: _restoreDefaults,
                         ),
                       ]),
+                      const SizedBox(height: 20),
+
+                      // 3. 高级配置 · 竖屏
+                      _buildSectionHeader('高级配置 · 竖屏'),
+                      const SizedBox(height: 8),
+                      _buildCardGroup(
+                        _buildSpecTiles(_portrait, 'p', _portraitAdvancedSpec),
+                      ),
+                      const SizedBox(height: 20),
+
+                      // 4. 高级配置 · 横屏
+                      _buildSectionHeader('高级配置 · 横屏'),
+                      const SizedBox(height: 8),
+                      _buildCardGroup(
+                        _buildSpecTiles(
+                          _landscape,
+                          'l',
+                          _landscapeAdvancedSpec,
+                        ),
+                      ),
 
                       // 统一保留底部 100 像素留白
                       const SizedBox(height: 100),
@@ -1010,7 +1244,10 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
     );
   }
 
-  /// 选项配置项（横屏方式 / 对齐方式 / 显示顺序 / 字重）
+  /// 选项配置项（横屏方式 / 旋转方式 / 对齐方式 / 显示顺序 / 字重 / 横屏歌词模式）
+  ///
+  /// 选项 chips 用 Wrap 布局：超宽时自动换行（如旋转方式 5 个）；
+  /// 外层 SizedBox 撑满整行后由 spaceEvenly 均匀分布，选项少时不会一侧空出大片
   Widget _choiceTile<T>({
     required String title,
     String? desc,
@@ -1039,18 +1276,23 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
             ),
           ],
           const SizedBox(height: 10),
-          Row(
-            children: [
-              for (final option in options)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: _buildChip(
+          // 💡 外层 SizedBox 撑满整行：Wrap 默认按内容收缩宽度，
+          // 不撑满的话 spaceEvenly 没有剩余空间可分配（否则修改无效）
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.start,
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final option in options)
+                  _buildChip(
                     option.key,
                     option.value == value,
                     () => onChanged(option.value),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ],
       ),
@@ -1420,6 +1662,9 @@ class _Spec {
 /// 字段名与配置类字段一一对应；特殊类型编码方式：
 /// - lyricAlignment: 字符串（"left"/"center"/"right"）
 /// - displayOrder: 字符串（"originalFirst"/"translationFirst"）
+/// - displayMode: 字符串（"singleLine"/"multiLine"）
+/// - rotationMode: 字符串（"clockwiseCycle"/"counterClockwiseCycle"/
+///   "flip180"/"portraitToLandscape90"/"portraitToLandscape270"）
 /// - karaokeHighlightColor: int（ARGB 值）
 /// - karaokeHighlightFontWeight: int（FontWeight.value，如 400/500/700）
 /// - manualRotationPosition / systemRotationPosition: 嵌套对象
@@ -1427,6 +1672,9 @@ class _Spec {
 ///
 /// 旧数据兼容：早期版本存在顶层 lockToPortrait 字段，
 /// 现已废弃（权威值为 portrait.lockToPortrait），顶层字段被直接忽略。
+/// 新增字段（displayMode / rotationMode / multiLine* / controlsAutoHideMs /
+/// landscapeHeaderHideMs / songHeaderShowMs）在旧数据中缺失时
+/// 自动回退默认值。
 class LyricSettingsCodec {
   LyricSettingsCodec._();
 
@@ -1477,6 +1725,8 @@ class LyricSettingsCodec {
     LandscapeLyricStyleConfig c,
   ) {
     return {
+      'displayMode': c.displayMode.name,
+      'rotationMode': c.rotationMode.name,
       'activeSecondaryFontSize': c.activeSecondaryFontSize,
       'minPrimaryFontSize': c.minPrimaryFontSize,
       'lineSpacing': c.lineSpacing,
@@ -1514,6 +1764,19 @@ class LyricSettingsCodec {
       'rotatedExtraPaddingBottom': c.rotatedExtraPaddingBottom,
       'rotatedExtraPaddingHorizontal': c.rotatedExtraPaddingHorizontal,
       'hideSongInfo': c.hideSongInfo,
+      'multiLineActivePrimaryFontSize': c.multiLineActivePrimaryFontSize,
+      'multiLineActiveSecondaryFontSize': c.multiLineActiveSecondaryFontSize,
+      'multiLineInactiveMinPrimaryFontSize':
+          c.multiLineInactiveMinPrimaryFontSize,
+      'multiLineInactiveMinSecondaryFontSize':
+          c.multiLineInactiveMinSecondaryFontSize,
+      'multiLineInactiveBaseOpacity': c.multiLineInactiveBaseOpacity,
+      'multiLineOpacityDecayFactor': c.multiLineOpacityDecayFactor,
+      'multiLineBlockPadding': c.multiLineBlockPadding,
+      'multiLineViewportFocusRatio': c.multiLineViewportFocusRatio,
+      'controlsAutoHideMs': c.controlsAutoHideMs,
+      'landscapeHeaderHideMs': c.landscapeHeaderHideMs,
+      'songHeaderShowMs': c.songHeaderShowMs,
     };
   }
 
@@ -1628,6 +1891,8 @@ class LyricSettingsCodec {
     const d = LandscapeLyricStyleConfig();
 
     return LandscapeLyricStyleConfig(
+      displayMode: _displayMode(j, 'displayMode', d.displayMode),
+      rotationMode: _rotationMode(j, 'rotationMode', d.rotationMode),
       activeSecondaryFontSize: _d(
         j,
         'activeSecondaryFontSize',
@@ -1712,6 +1977,53 @@ class LyricSettingsCodec {
         d.rotatedExtraPaddingHorizontal,
       ),
       hideSongInfo: _b(j, 'hideSongInfo', d.hideSongInfo),
+      multiLineActivePrimaryFontSize: _d(
+        j,
+        'multiLineActivePrimaryFontSize',
+        d.multiLineActivePrimaryFontSize,
+      ),
+      multiLineActiveSecondaryFontSize: _d(
+        j,
+        'multiLineActiveSecondaryFontSize',
+        d.multiLineActiveSecondaryFontSize,
+      ),
+      multiLineInactiveMinPrimaryFontSize: _d(
+        j,
+        'multiLineInactiveMinPrimaryFontSize',
+        d.multiLineInactiveMinPrimaryFontSize,
+      ),
+      multiLineInactiveMinSecondaryFontSize: _d(
+        j,
+        'multiLineInactiveMinSecondaryFontSize',
+        d.multiLineInactiveMinSecondaryFontSize,
+      ),
+      multiLineInactiveBaseOpacity: _d(
+        j,
+        'multiLineInactiveBaseOpacity',
+        d.multiLineInactiveBaseOpacity,
+      ),
+      multiLineOpacityDecayFactor: _d(
+        j,
+        'multiLineOpacityDecayFactor',
+        d.multiLineOpacityDecayFactor,
+      ),
+      multiLineBlockPadding: _d(
+        j,
+        'multiLineBlockPadding',
+        d.multiLineBlockPadding,
+      ),
+      multiLineViewportFocusRatio: _d(
+        j,
+        'multiLineViewportFocusRatio',
+        d.multiLineViewportFocusRatio,
+      ),
+      controlsAutoHideMs: _i(j, 'controlsAutoHideMs', d.controlsAutoHideMs),
+      landscapeHeaderHideMs: _i(
+        j,
+        'landscapeHeaderHideMs',
+        d.landscapeHeaderHideMs,
+      ),
+      songHeaderShowMs: _i(j, 'songHeaderShowMs', d.songHeaderShowMs),
     );
   }
 
@@ -1819,6 +2131,38 @@ class LyricSettingsCodec {
       for (final o in LyricDisplayOrder.values) {
         if (o.name == v) {
           return o;
+        }
+      }
+    }
+    return fallback;
+  }
+
+  static LandscapeLyricDisplayMode _displayMode(
+    Map<String, dynamic> j,
+    String key,
+    LandscapeLyricDisplayMode fallback,
+  ) {
+    final v = j[key];
+    if (v is String) {
+      for (final m in LandscapeLyricDisplayMode.values) {
+        if (m.name == v) {
+          return m;
+        }
+      }
+    }
+    return fallback;
+  }
+
+  static LandscapeRotationMode _rotationMode(
+    Map<String, dynamic> j,
+    String key,
+    LandscapeRotationMode fallback,
+  ) {
+    final v = j[key];
+    if (v is String) {
+      for (final m in LandscapeRotationMode.values) {
+        if (m.name == v) {
+          return m;
         }
       }
     }
