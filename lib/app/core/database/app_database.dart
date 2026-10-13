@@ -14,20 +14,16 @@ class AppDatabase {
   /// 当前数据库版本。
   ///
   /// v1：
-  /// - 初始数据库
+  /// - 完整初始结构。
+  ///   历史迭代（favorite_songs 表、songs.file_modified 列、
+  ///   user_profile 表及其 card_background 列、
+  ///   app_settings 全部默认记录）已统一合并到 v1，
+  ///   不再保留增量迁移。
   ///
-  /// v2：
-  /// - 新增 favorite_songs 收藏表
-  ///
-  /// v3：
-  /// - songs 表新增 file_modified 列（文件修改时间，用于增量扫描）
-  ///
-  /// v4：
-  /// - 新增 user_profile 用户资料表（昵称、头像）
-  ///
-  /// v5：
-  /// - user_profile 表新增 card_background 列（卡片背景）
-  static const int _databaseVersion = 5;
+  /// 注意：
+  /// 之后再修改表结构时，从这里升到 v2 并新增
+  /// onUpgrade 中的迁移块，恢复增量升级流程。
+  static const int _databaseVersion = 1;
 
   Database? _db;
 
@@ -45,7 +41,7 @@ class AppDatabase {
       path,
       version: _databaseVersion,
       onCreate: _onCreate,
-      onUpgrade: _onUpgrade,
+      onDowngrade: _onDowngrade,
     );
 
     // 仅在 Debug 模式下开启网页工作台
@@ -64,6 +60,8 @@ class AppDatabase {
   /// 创建数据库。
   ///
   /// 所有表的 CREATE TABLE 都统一放在这里。
+  ///
+  /// 这里是最终完整结构，包含历史全部迭代内容。
   Future<void> _onCreate(Database db, int version) async {
     // ============================================================
     // 音乐库
@@ -274,6 +272,28 @@ class AppDatabase {
     ''');
 
     // ============================================================
+    // 用户资料
+    //
+    // 单行数据（id 固定为 1），存昵称、头像、卡片背景。
+    // ============================================================
+
+    await db.execute('''
+      CREATE TABLE user_profile (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+
+        nickname TEXT NOT NULL DEFAULT 'Kohane Music',
+
+        -- 头像：本地文件路径或 http(s) 网络地址，空字符串表示默认头像
+        avatar TEXT NOT NULL DEFAULT '',
+
+        -- 卡片背景
+        card_background TEXT NOT NULL DEFAULT '',
+
+        updated_at INTEGER NOT NULL
+      )
+    ''');
+
+    // ============================================================
     // 默认播放统计阈值
     // ============================================================
 
@@ -383,59 +403,104 @@ class AppDatabase {
       'full_description':
           '「全部歌曲」页面记忆的歌曲排序规则。值为排序规则 ID（default / name_asc / name_desc / last_played_asc / last_played_desc / added_asc / added_desc / most_played_asc / most_played_desc）。',
     });
+
+    // ============================================================
+    // 播放模式
+    //
+    // 记录的初始化统一放在这里（AppDatabase），
+    // PlayerDatabase.savePlayMode 只负责更新 value。
+    // ============================================================
+
+    await db.insert('app_settings', {
+      'key': 'play_mode',
+      'value': 'sequence',
+      'short_description': '播放模式',
+      'full_description':
+          '用户在播放器页面手动选择的播放模式'
+          '（sequence 顺序播放 / shuffle 随机播放 /'
+          ' singleLoop 单曲循环 / loop 列表循环）。'
+          ' App 启动时自动恢复。',
+    });
+
+    // ============================================================
+    // 歌词样式配置
+    //
+    // 记录的初始化统一放在这里（AppDatabase），
+    // LyricSettingsPage._save 只负责更新 value。
+    // 值为 {} 表示未自定义，读取侧使用内置默认值。
+    // ============================================================
+
+    await db.insert('app_settings', {
+      'key': 'lyric_style_config',
+      'value': '{}',
+      'short_description': '歌词样式配置',
+      'full_description':
+          '歌词页竖屏/横屏样式、解析过滤与行为配置（JSON）。'
+          '值为 {} 表示未自定义，使用内置默认值。',
+    });
+
+    // ============================================================
+    // 同步配置
+    //
+    // 记录的初始化统一放在这里（AppDatabase），
+    // SyncRepository.saveConfig 只负责更新 value。
+    // 值为 {} 表示未配置（SyncRepository.loadConfig 视为 null）。
+    // ============================================================
+
+    await db.insert('app_settings', {
+      'key': 'sync_config',
+      'value': '{}',
+      'short_description': '同步配置',
+      'full_description':
+          '数据同步（当前仅 WebDAV）的服务器地址、账号、密码、'
+          '远端目录与自动备份频率配置，JSON 格式。'
+          '值为 {} 表示未配置。',
+    });
+
+    // ============================================================
+    // 最后备份时间
+    //
+    // 记录的初始化统一放在这里（AppDatabase），
+    // SyncRepository 只负责更新 value。
+    // 0 表示从未备份。
+    // ============================================================
+
+    await db.insert('app_settings', {
+      'key': 'sync_last_backup_at',
+      'value': '0',
+      'short_description': '最后备份时间',
+      'full_description':
+          '最近一次成功备份本地数据库到远端服务器的时间戳（毫秒），'
+          '0 表示从未备份。',
+    });
+
+    // ============================================================
+    // 记住 WebDAV 信息
+    //
+    // 记录的初始化统一放在这里（AppDatabase），
+    // WebdavProfileStore.setRememberEnabled 只负责更新 value。
+    // ============================================================
+
+    await db.insert('app_settings', {
+      'key': 'sync_remember_webdav',
+      'value': '1',
+      'short_description': '记住 WebDAV 信息',
+      'full_description':
+          '是否将 WebDAV 服务器地址、用户名、远端目录持久化到'
+          '系统 Music 目录的 .kohane_music.json 隐藏文件中，'
+          '默认开启。',
+    });
   }
 
-  /// 数据库升级。
-  Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
-    // ============================================================
-    // v1 -> v2
-    // ============================================================
-    if (oldVersion < 2) {
-      await db.execute('''
-        CREATE TABLE favorite_songs (
-          song_id TEXT PRIMARY KEY,
-          added_at INTEGER NOT NULL,
-          sort_order INTEGER NOT NULL DEFAULT 0
-        )
-      ''');
-    }
-
-    // ============================================================
-    // v2 -> v3
-    // ============================================================
-    if (oldVersion < 3) {
-      // songs 表新增 file_modified 列，用于增量扫描判断文件是否变更
-      await db.execute('ALTER TABLE songs ADD COLUMN file_modified INTEGER');
-    }
-
-    // ============================================================
-    // v3 -> v4
-    // ============================================================
-    if (oldVersion < 4) {
-      // 用户资料表：单行数据（id 固定为 1），存昵称和头像
-      await db.execute('''
-        CREATE TABLE user_profile (
-          id INTEGER PRIMARY KEY CHECK (id = 1),
-
-          nickname TEXT NOT NULL DEFAULT 'Kohane Music',
-
-          -- 头像：本地文件路径或 http(s) 网络地址，空字符串表示默认头像
-          avatar TEXT NOT NULL DEFAULT '',
-
-          updated_at INTEGER NOT NULL
-        )
-      ''');
-    }
-
-        // ============================================================
-    // v4 -> v5
-    // ============================================================
-    if (oldVersion < 5) {
-      // user_profile 表新增 card_background 列（卡片背景）
-      await db.execute(
-        "ALTER TABLE user_profile ADD COLUMN card_background TEXT NOT NULL DEFAULT ''",
-      );
-    }
+  /// 数据库降级（空操作）。
+  ///
+  /// 历史版本（v2~v8 的开发迭代）的物理结构与本 v1 完全一致，
+  /// 旧数据库文件无需任何改动即可直接使用。
+  ///
+  /// 不提供本回调时，sqflite 在检测到库文件版本高于
+  /// 请求版本（开发设备上的旧库）会直接抛异常。
+  Future<void> _onDowngrade(Database db, int oldVersion, int newVersion) async {
+    // 空操作：旧文件结构已兼容，无需降级处理。
   }
 
   /// 获取数据库文件路径（用于同步备份复制数据库文件）。

@@ -129,6 +129,7 @@ class _SettingPageState extends ConsumerState<SettingPage>
                     icon: Icons.subtitles_outlined,
                     iconBgColor: const Color(0xFF6C5CE7),
                     title: '歌词设置',
+                    subtitle: '设置播放页的歌词展示样式',
                     onTap: () {
                       context.push('/setting/lyrics');
                     },
@@ -535,12 +536,18 @@ class _SettingPageState extends ConsumerState<SettingPage>
       return;
     }
 
-    await ref
-        .read(userProfileProvider.notifier)
-        .updateProfile(current.copyWith(nickname: trimmed));
+    try {
+      await ref
+          .read(userProfileProvider.notifier)
+          .updateProfile(current.copyWith(nickname: trimmed));
 
-    if (mounted) {
-      KohaneToast.success(context, '昵称已保存');
+      if (mounted) {
+        KohaneToast.success(context, '昵称已保存');
+      }
+    } catch (e) {
+      if (mounted) {
+        KohaneToast.error(context, '昵称保存失败：$e');
+      }
     }
   }
 

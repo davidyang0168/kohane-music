@@ -1,4 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 网络访问权限：WebDAV 同步、网络头像等所有网络功能依赖它。
+         注意：debug/profile 构建会自动注入该权限，release 不会，
+         所以必须在主 manifest 显式声明，否则正式包无法联网。 -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+
     <!-- 传统文件访问权限（Android 12及以下） -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />

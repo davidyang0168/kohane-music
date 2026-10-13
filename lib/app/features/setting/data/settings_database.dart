@@ -147,6 +147,37 @@ class SettingsDatabase {
     );
   }
 
+  /// 只更新已存在配置的 value（不 insert）。
+  ///
+  /// 记录的初始化统一由 AppDatabase 负责
+  /// （新装 onCreate / 升级 onUpgrade），
+  /// 到调用本方法时记录必然已存在。
+  /// 若记录不存在，本次更新静默无效——这是有意行为，
+  /// 用于发现"忘记在 AppDatabase 初始化"的配置项。
+  Future<void> updateSettingValue({
+    required String key,
+    required String value,
+  }) async {
+    final db = await _appDatabase.database;
+
+    await db.update(
+      'app_settings',
+      {'value': value},
+      where: 'key = ?',
+      whereArgs: [key],
+    );
+  }
+
+  /// 只更新已存在配置的 JSON value（不 insert）。
+  ///
+  /// 规则与 [updateSettingValue] 一致。
+  Future<void> updateSettingJson({
+    required String key,
+    required Map<String, dynamic> value,
+  }) {
+    return updateSettingValue(key: key, value: jsonEncode(value));
+  }
+
   /// 删除配置。
   Future<void> deleteSetting(String key) async {
     final db = await _appDatabase.database;

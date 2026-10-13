@@ -176,9 +176,11 @@ class _SyncSettingsPageState extends ConsumerState<SyncSettingsPage> {
                         for (final text in const [
                           'http://',
                           'https://',
+                          'webdav',
+                          'com',
+                          'cn',
                           '/',
                           '.',
-                          'webdav',
                           ':',
                         ])
                           _buildQuickInputButton(text),

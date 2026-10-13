@@ -474,13 +474,14 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
   }
 
   /// 保存到数据库，并通知播放器侧重新读取配置（修改即时生效）。
+  ///
+  /// 只更新 value；lyric_style_config 记录的初始化
+  /// 由 AppDatabase（onCreate / onUpgrade v8）完成。
   Future<void> _save() async {
     try {
-      await _db.setSettingJson(
+      await _db.updateSettingJson(
         key: LyricSettingsCodec.storageKey,
         value: _toJson(),
-        shortDescription: '歌词样式配置',
-        fullDescription: '歌词页竖屏/横屏样式、解析过滤与行为配置（JSON）',
       );
 
       if (!mounted) {

@@ -11,7 +11,7 @@ import '../services/webdav_service.dart';
 /// 同步仓库。
 ///
 /// 负责：
-/// - 同步配置的读写（app_settings 表）
+/// - 同步配置的读写（app_settings 表，记录由 AppDatabase 初始化，这里只更新）
 /// - 备份/恢复数据库文件
 /// - 启动时服务器检查与自动备份
 class SyncRepository {
@@ -37,7 +37,12 @@ class SyncRepository {
   // 配置读写
   // ============================================================
 
-  /// 读取同步配置，未配置或数据损坏时返回 null
+  /// 读取同步配置。
+  ///
+  /// 以下情况都返回 null（按未配置处理）：
+  /// - 记录不存在
+  /// - JSON 损坏
+  /// - 记录为种子值 {}（服务器地址为空，即从未配置过）
   Future<SyncConfig?> loadConfig() async {
     final json = await _settingsDatabase.getSettingJson(_syncConfigKey);
 
@@ -46,23 +51,31 @@ class SyncRepository {
     }
 
     try {
-      return SyncConfig.fromJson(json);
+      final config = SyncConfig.fromJson(json);
+
+      // 种子值 {} 会被解析成全默认（空服务器地址），
+      // 视为"未配置"
+      if (config.serverUrl.trim().isEmpty) {
+        return null;
+      }
+
+      return config;
     } catch (_) {
       return null;
     }
   }
 
-  /// 保存同步配置
+  /// 保存同步配置（只更新 value，记录由 AppDatabase 初始化）。
   Future<void> saveConfig(SyncConfig config) {
-    return _settingsDatabase.setSettingJson(
+    return _settingsDatabase.updateSettingJson(
       key: _syncConfigKey,
       value: config.toJson(),
-      shortDescription: '同步配置',
-      fullDescription: '数据同步（当前仅 WebDAV）的服务器地址、账号、密码、远端目录与自动备份频率配置，JSON 格式。',
     );
   }
 
-  /// 最后备份时间戳（毫秒），未备份过返回 null
+  /// 最后备份时间戳（毫秒）。
+  ///
+  /// 从未备份过（记录不存在或为种子值 0）时返回 null。
   Future<int?> getLastBackupAt() async {
     final raw = await _settingsDatabase.getSetting(_lastBackupKey);
 
@@ -70,15 +83,20 @@ class SyncRepository {
       return null;
     }
 
-    return int.tryParse(raw);
+    final parsed = int.tryParse(raw);
+
+    if (parsed == null || parsed <= 0) {
+      return null;
+    }
+
+    return parsed;
   }
 
+  /// 记录最后备份时间（只更新 value，记录由 AppDatabase 初始化）。
   Future<void> _setLastBackupAt(int timestamp) {
-    return _settingsDatabase.setSetting(
+    return _settingsDatabase.updateSettingValue(
       key: _lastBackupKey,
       value: timestamp.toString(),
-      shortDescription: '最后备份时间',
-      fullDescription: '最近一次成功备份本地数据库到远端服务器的时间戳（毫秒）。',
     );
   }
 
@@ -193,6 +211,20 @@ class SyncRepository {
 
     try {
       final dbFile = File(await AppDatabase.instance.databasePath);
+
+      // 先删除可能残留的旧 WAL / SHM / journal 文件，
+      // 否则旧日志可能被应用到新恢复的数据库上，
+      // 造成数据回滚或表结构错乱
+      for (final suffix in ['-wal', '-shm', '-journal']) {
+        try {
+          final leftover = File('${dbFile.path}$suffix');
+
+          if (await leftover.exists()) {
+            await leftover.delete();
+          }
+        } catch (_) {}
+      }
+
       await tempFile.copy(dbFile.path);
     } finally {
       await AppDatabase.instance.database;

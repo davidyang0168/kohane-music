@@ -25,7 +25,9 @@ import '../models/play_mode.dart';
 /// playback_state 行只在第一次 replaceQueue 之后才存在，
 /// 而用户可能在尚未播放任何歌曲时就已经切换过播放模式。
 ///
-/// app_settings 表的读写统一通过 SettingsDatabase 完成。
+/// play_mode 记录的初始化（insert）统一放在 AppDatabase
+/// （新装 onCreate / 升级 onUpgrade），
+/// 这里只负责读取和更新 value。
 class PlayerDatabase {
   PlayerDatabase._();
 
@@ -203,26 +205,18 @@ class PlayerDatabase {
 
   /// 保存用户手动选择的播放模式。
   ///
-  /// 使用 app_settings 表而不是给 playback_state 加列：
-  ///
-  /// 1. 和 library_sort_rule / playlist_sort_rule 风格一致；
-  /// 2. 不需要升级数据库版本；
-  /// 3. playback_state 行只在第一次播放之后才存在，
-  ///    用户首次启动就切换模式时那里没有行可写。
-  ///
-  /// 读写统一走 SettingsDatabase：
-  /// 描述信息只在第一次插入时使用，
-  /// 后续更新只改 value。
+  /// 只负责更新 value：
+  /// play_mode 记录的初始化（insert）统一由
+  /// AppDatabase（onCreate / onUpgrade v7）完成，
+  /// 到这个方法执行时记录必然已存在。
   Future<void> savePlayMode(PlayMode mode) async {
-    await _settings.setSetting(
-      key: _playModeKey,
-      value: mode.name,
-      shortDescription: '播放模式',
-      fullDescription:
-          '用户在播放器页面手动选择的播放模式'
-          '（sequence 顺序播放 / shuffle 随机播放 /'
-          ' singleLoop 单曲循环 / loop 列表循环）。'
-          ' App 启动时自动恢复。',
+    final db = await database;
+
+    await db.update(
+      'app_settings',
+      {'value': mode.name},
+      where: 'key = ?',
+      whereArgs: [_playModeKey],
     );
   }
 

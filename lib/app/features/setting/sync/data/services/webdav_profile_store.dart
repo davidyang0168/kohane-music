@@ -11,7 +11,8 @@ import '../../../data/settings_database.dart';
 /// 用途：App 卸载重装后 app_settings 会被清除，但该文件不会，
 /// 重新进入同步设置页时可自动回填输入框。
 ///
-/// 勾选状态本身记录在 app_settings 的 sync_remember_webdav 中。
+/// 勾选状态本身记录在 app_settings 的 sync_remember_webdav 中，
+/// 记录由 AppDatabase 初始化，这里只负责更新 value。
 class WebdavProfileStore {
   WebdavProfileStore._();
 
@@ -41,13 +42,11 @@ class WebdavProfileStore {
     return raw == '1' || raw == 'true';
   }
 
+  /// 记录勾选状态（只更新 value，记录由 AppDatabase 初始化）。
   static Future<void> setRememberEnabled(bool enabled) {
-    return SettingsDatabase().setSetting(
+    return SettingsDatabase().updateSettingValue(
       key: _rememberKey,
       value: enabled ? '1' : '0',
-      shortDescription: '记住 WebDAV 信息',
-      fullDescription:
-          '是否将 WebDAV 服务器地址、用户名、远端目录持久化到系统 Music 目录的 .kohane_music.json 隐藏文件中，默认开启。',
     );
   }
 
