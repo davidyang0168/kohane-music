@@ -45,9 +45,19 @@ class KohaneEdgeSidebar extends StatefulWidget {
 
   /// 侧边栏「页面」列表的切换回调。
   ///
-  /// 参数为分支下标（0 首页 / 1 歌单 / 2 乐库 / 3 我的），
+  /// 参数为 [pageItems] 里的下标，
   /// 由底部导航 Shell 注入，未注入时列表项点击只收起侧边栏。
   static void Function(int index)? onSelectPage;
+
+  /// 侧边栏「页面」列表项：
+  /// 与底部导航可见配置保持一致（顺序、数量都一致），
+  /// 由底部导航 Shell 在配置变化时注入。
+  static List<(IconData, String)> pageItems = const [
+    (Icons.home_outlined, '首页'),
+    (Icons.queue_music_outlined, '歌单'),
+    (Icons.library_music_outlined, '乐库'),
+    (Icons.person_outline_rounded, '我的'),
+  ];
 
   /// 请求所有已打开的侧边栏复位（收起）。
   ///
@@ -86,15 +96,6 @@ class _KohaneEdgeSidebarState extends State<KohaneEdgeSidebar>
   /// 快速滑动的速度阈值（逻辑像素/秒），
   /// 超过时不再看进度，直接按滑动方向决定展开或收回。
   static const double _kFlingVelocity = 350.0;
-
-  /// 侧边栏「页面」列表项：
-  /// 图标与底部导航栏四个 Tab 保持一致。
-  static const List<(IconData, String)> _pageItems = [
-    (Icons.home_outlined, '首页'),
-    (Icons.queue_music_outlined, '歌单'),
-    (Icons.library_music_outlined, '乐库'),
-    (Icons.person_outline_rounded, '我的'),
-  ];
 
   /// 所有已挂载的侧边栏状态，
   /// 供 [KohaneEdgeSidebar.requestReset] 统一复位。
@@ -480,10 +481,10 @@ class _KohaneEdgeSidebarState extends State<KohaneEdgeSidebar>
             ),
           ),
 
-          for (var i = 0; i < _pageItems.length; i++)
+          for (var i = 0; i < KohaneEdgeSidebar.pageItems.length; i++)
             ListTile(
-              leading: Icon(_pageItems[i].$1),
-              title: Text(_pageItems[i].$2),
+              leading: Icon(KohaneEdgeSidebar.pageItems[i].$1),
+              title: Text(KohaneEdgeSidebar.pageItems[i].$2),
               onTap: () => _selectPage(i),
             ),
 

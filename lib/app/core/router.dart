@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:kohane/app/features/bottom_navigation_bar/nav_config_provider.dart';
 import 'package:kohane/app/features/favorite/presentation/favorite_page.dart';
 import 'package:kohane/app/features/home/system_playlist_page.dart';
 import 'package:kohane/app/features/songs/data/models/song_source.dart';
@@ -231,7 +233,21 @@ class AppRouter {
     initialLocation: '/home',
 
     // 路由重定向守卫
-    redirect: (BuildContext context, GoRouterState state) => null,
+    //
+    // 底部导航配置里不包含「首页」时，
+    // 默认进入第一个配置的页面。
+    redirect: (BuildContext context, GoRouterState state) async {
+      final config = await ProviderScope.containerOf(
+        context,
+        listen: false,
+      ).read(bottomNavConfigProvider.future);
+
+      if (state.matchedLocation == '/home' && !config.contains('home')) {
+        return '/${config.first}';
+      }
+
+      return null;
+    },
 
     // 全局 404 错误处理页面
     errorBuilder: (context, state) {

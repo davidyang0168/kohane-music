@@ -11,6 +11,7 @@ import '../../core/widget/kohane_floating_bottom_bar.dart';
 import '../player/player_provider.dart';
 import '../songs/data/models/song_model.dart';
 import '../songs/presentation/providers/song_list_provider.dart';
+import 'nav_config_provider.dart';
 
 /// 页面底部的导航栏
 class MusicBottomNavigationBarPage extends ConsumerStatefulWidget {
@@ -28,30 +29,6 @@ class MusicBottomNavigationBarPage extends ConsumerStatefulWidget {
 
 class _MusicBottomNavigationBarPageState
     extends ConsumerState<MusicBottomNavigationBarPage> {
-  // 定义底部导航项配置
-  final List<FloatingBottomNavItem> _navItems = const [
-    FloatingBottomNavItem(
-      icon: Icons.home_outlined,
-      activeIcon: Icons.home_rounded,
-      label: '首页',
-    ),
-    FloatingBottomNavItem(
-      icon: Icons.queue_music_outlined,
-      activeIcon: Icons.queue_music_rounded,
-      label: '歌单',
-    ),
-    FloatingBottomNavItem(
-      icon: Icons.library_music_outlined,
-      activeIcon: Icons.library_music_rounded,
-      label: '乐库',
-    ),
-    FloatingBottomNavItem(
-      icon: Icons.person_outline_rounded,
-      activeIcon: Icons.person_rounded,
-      label: '我的',
-    ),
-  ];
-
   @override
   void initState() {
     super.initState();
@@ -82,9 +59,90 @@ class _MusicBottomNavigationBarPageState
 
   @override
   Widget build(BuildContext context) {
+    // 注意：
+    // 播放器进度、歌曲列表、导航配置等变化频繁的 Provider
+    // 都放在 [_BottomNavigationBarView] 里监听，
+    // 本 Widget 不 watch 任何 Provider。
+    //
+    // 这样这些数据变化只会重建底部导航条自身，
+    // 不会重建 body 里的分支切换容器
+    // （KohaneAnimatedBranchContainer 内部有滚动驱动的动画，
+    // 重建它可能触发边界异常）。
+    return Scaffold(
+      extendBody: true,
+      body: widget.navigationShell,
+      bottomNavigationBar: _BottomNavigationBarView(
+        navigationShell: widget.navigationShell,
+      ),
+    );
+  }
+
+  /// 侧边栏「页面」列表选中：
+  /// 复位侧边栏并切换分支路由。
+  ///
+  /// [index] 是侧边栏「页面」列表里的下标，
+  /// 与可见导航配置一一对应。
+  void _onPageSelect(int index) {
+    KohaneEdgeSidebar.requestReset();
+
+    final config =
+        ref.read(bottomNavConfigProvider).value ??
+        BottomNavConfigNotifier.defaultConfig;
+
+    if (index < 0 || index >= config.length) {
+      return;
+    }
+
+    final branchIndex = kBottomNavBranchOrder.indexOf(config[index]);
+
+    if (branchIndex < 0) {
+      return;
+    }
+
+    widget.navigationShell.goBranch(
+      branchIndex,
+      initialLocation: branchIndex == widget.navigationShell.currentIndex,
+    );
+  }
+}
+
+/// 底部导航条视图。
+///
+/// 单独监听播放器状态、歌曲列表和导航配置：
+/// 这些数据每一帧/每次保存都会变化，
+/// 放在独立 Widget 里可以让变化只重建导航条自身，
+/// 不影响上层 Scaffold 与分支切换容器。
+class _BottomNavigationBarView extends ConsumerStatefulWidget {
+  final StatefulNavigationShell navigationShell;
+
+  const _BottomNavigationBarView({required this.navigationShell});
+
+  @override
+  ConsumerState<_BottomNavigationBarView> createState() =>
+      _BottomNavigationBarViewState();
+}
+
+class _BottomNavigationBarViewState
+    extends ConsumerState<_BottomNavigationBarView> {
+  @override
+  Widget build(BuildContext context) {
     // 1. 监听播放器当前状态与歌曲列表
     final playerState = ref.watch(playerControllerProvider);
     final songsAsync = ref.watch(songsProvider);
+
+    // 2. 底部导航配置：分支 id 列表（数量 2 或 4，顺序即显示顺序）。
+    //
+    // 配置读取完成前先用默认配置，避免首帧闪烁。
+    final navConfigAsync = ref.watch(bottomNavConfigProvider);
+    final navConfig =
+        navConfigAsync.value ?? BottomNavConfigNotifier.defaultConfig;
+
+    // 同步注入侧边栏「页面」列表：
+    // 与底部导航可见配置保持一致（顺序、数量）。
+    KohaneEdgeSidebar.pageItems = [
+      for (final id in navConfig)
+        (kBottomNavBranchMeta[id]!.icon, kBottomNavBranchMeta[id]!.label),
+    ];
 
     // 获取正在播放状态
     final isPlaying = playerState?.isPlaying ?? false;
@@ -115,23 +173,26 @@ class _MusicBottomNavigationBarPageState
       }
     }
 
-    return Scaffold(
-      extendBody: true,
-      body: widget.navigationShell,
-      bottomNavigationBar: _buildBottomNavigationBar(
-        isPlaying: isPlaying,
-        progress: progress,
-        currentSong: currentSong,
-      ),
-    );
-  }
+    // 可见的导航项。
+    final navItems = [
+      for (final id in navConfig)
+        FloatingBottomNavItem(
+          icon: kBottomNavBranchMeta[id]!.icon,
+          activeIcon: kBottomNavBranchMeta[id]!.activeIcon,
+          label: kBottomNavBranchMeta[id]!.label,
+        ),
+    ];
 
-  /// 底部导航条的具体实现
-  Widget _buildBottomNavigationBar({
-    required bool isPlaying,
-    required double progress,
-    required SongModel? currentSong,
-  }) {
+    // 当前分支 id → 在可见配置里的下标。
+    //
+    // 当前分支被配置隐藏时（例如站在「乐库」时把它从导航里移除），
+    // 下标为 -1，这里收敛到 0：
+    // 底部栏要求 selectedIndex 必须是有效下标。
+    final currentBranchId =
+        kBottomNavBranchOrder[widget.navigationShell.currentIndex];
+    final selectedIndexRaw = navConfig.indexOf(currentBranchId);
+    final selectedIndex = selectedIndexRaw < 0 ? 0 : selectedIndexRaw;
+
     // 当前歌曲的调色板。
     //
     // 没有歌曲时使用默认颜色。
@@ -141,10 +202,10 @@ class _MusicBottomNavigationBarPageState
       backgroundColor: Colors.white.withValues(alpha: 0.5),
 
       // 当前选中的 Tab。
-      selectedIndex: widget.navigationShell.currentIndex,
+      selectedIndex: selectedIndex,
 
-      // Tab 列表。
-      items: _navItems,
+      // Tab 列表（按配置动态生成）。
+      items: navItems,
 
       // 当前播放状态。
       isPlaying: isPlaying,
@@ -229,30 +290,41 @@ class _MusicBottomNavigationBarPageState
     );
   }
 
-  /// 切换分支路由
+  /// 切换分支路由。
+  ///
+  /// [index] 是可见导航项里的下标，
+  /// 先转换成固定分支下标再跳转。
   void _onTap(int index) {
     // 点击底部导航条任意按钮时，
     // 把四个顶级页面上可能打开的侧边栏全部复位。
     KohaneEdgeSidebar.requestReset();
 
+    final branchIndex = _branchIndexOfVisible(index);
+
+    if (branchIndex < 0) {
+      return;
+    }
+
     widget.navigationShell.goBranch(
-      index,
+      branchIndex,
       // 如果再次点击当前已选中的 Tab，支持回到该分支的顶层路由
-      initialLocation: index == widget.navigationShell.currentIndex,
+      initialLocation: branchIndex == widget.navigationShell.currentIndex,
     );
   }
 
-  /// 侧边栏「页面」列表选中：
-  /// 复位侧边栏并切换分支路由。
+  /// 把「可见配置里的下标」转换为「固定分支下标」。
   ///
-  /// 切换逻辑与 [_onTap] 保持一致。
-  void _onPageSelect(int index) {
-    KohaneEdgeSidebar.requestReset();
+  /// 配置读取失败或下标越界时返回 -1，调用方直接放弃本次跳转。
+  int _branchIndexOfVisible(int visibleIndex) {
+    final config =
+        ref.read(bottomNavConfigProvider).value ??
+        BottomNavConfigNotifier.defaultConfig;
 
-    widget.navigationShell.goBranch(
-      index,
-      initialLocation: index == widget.navigationShell.currentIndex,
-    );
+    if (visibleIndex < 0 || visibleIndex >= config.length) {
+      return -1;
+    }
+
+    return kBottomNavBranchOrder.indexOf(config[visibleIndex]);
   }
 
   /// 中央唱片点击：圆盘飞入详情（羽化）+ 四钮靠拢 + 详情淡入（首页透出）。
