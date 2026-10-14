@@ -370,35 +370,29 @@ class _CustomFloatingBottomBarState extends State<KohaneFloatingBottomBar>
   /// - 顶层：一个“呼吸”的选中胶囊指示器，通过位置插值
   ///   从旧 Tab 平滑滑动到新 Tab。
   ///
-  /// 图标与指示器宽度都按等分宽度计算，
-  /// 因此指示器中心始终与对应 Tab 的图标中心对齐。
+  /// 间距策略（与圆盘视觉对齐）：
+  /// 把「N 个 Tab + 中央圆盘」看作 N+1 个等分槽位，
+  /// 圆盘独占中间一格，左右 Tab 对称落在剩余槽位中心。
+  /// 这样「首页↔歌单」与「歌单↔圆盘」的中心间距一致，右侧同理。
+  /// 若单槽宽度略小于圆盘直径，圆盘可轻微溢出槽位，
+  /// 外层 Tab 仍保持等分，相当于首页略向左、我的略向右让出空间。
   Widget _buildSlidingNavItems() {
     final totalItems = widget.items.length;
     final halfLength = (totalItems / 2).ceil();
+    // Tab + 中央圆盘 共 slotCount 个等分槽。
+    final slotCount = totalItems + 1;
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        // 计算每个 Tab 的等分宽度：
-        // 总宽度减去中央唱片占位（centerSpacing）后平均分配。
-        final itemWidth =
-            (constraints.maxWidth - widget.centerSpacing) / totalItems;
+        final slotWidth = constraints.maxWidth / slotCount;
 
-        // 第 i 个 Tab 的左边缘坐标。
-        //
-        // 中央占位插在 index == halfLength 的位置，
-        // 因此右半部分的 Tab 需要额外偏移 centerSpacing。
-        double leftOf(int index) {
-          return index * itemWidth +
-              (index >= halfLength ? widget.centerSpacing : 0.0);
-        }
+        // Tab index -> 槽位 index（圆盘占用 halfLength 号槽，右侧 Tab 顺延 +1）。
+        int slotOf(int index) => index < halfLength ? index : index + 1;
 
-        // 第 i 个 Tab 的图标中心 X 坐标。
-        //
-        // 指示器以图标中心为锚点做对称呼吸，
-        // 保证膨胀时不会单边冲向中央唱片。
-        double centerOf(int index) {
-          return leftOf(index) + itemWidth / 2;
-        }
+        // 第 i 个 Tab 的左边缘 / 图标中心（均以等分槽为准）。
+        double leftOf(int index) => slotOf(index) * slotWidth;
+
+        double centerOf(int index) => leftOf(index) + slotWidth / 2;
 
         final activeBg =
             widget.activeBackgroundColor ?? Colors.white.withOpacity(0.85);
@@ -423,12 +417,12 @@ class _CustomFloatingBottomBarState extends State<KohaneFloatingBottomBar>
             // 呼吸期间指示器以中心为锚点对称加宽，
             // 模拟“甩过去时拉长”，同时不会偏向任何一侧。
             //
-            // 宽度上限 = Tab 等分宽度 - 8px 安全边距，
+            // 宽度上限 = 单槽宽度 - 8px 安全边距，
             // 保证指示器与中央唱片之间始终留有间隙。
             final indicatorWidth = math.min(
               widget.indicatorMaxWidth *
                   (1 + widget.indicatorStretchWidthFactor * stretch),
-              itemWidth - 8.0,
+              slotWidth - 8.0,
             );
             final indicatorHeight =
                 48.0 + widget.indicatorExpandExtent * stretch;
@@ -459,14 +453,15 @@ class _CustomFloatingBottomBarState extends State<KohaneFloatingBottomBar>
                   ),
                 ),
 
-                // ------- 底层：等宽图标 Row（点击 + 着色） -------
+                // ------- 底层：等分槽图标 Row（点击 + 着色） -------
+                // 每个 Tab 固定 slotWidth，中间插入同宽圆盘占位，
+                // 保证相邻槽中心间距处处相等。
                 Row(
                   children: [
                     for (int i = 0; i < totalItems; i++) ...[
-                      // 中央唱片占位。
-                      if (i == halfLength)
-                        SizedBox(width: widget.centerSpacing),
-                      Expanded(
+                      if (i == halfLength) SizedBox(width: slotWidth),
+                      SizedBox(
+                        width: slotWidth,
                         child: GestureDetector(
                           behavior: HitTestBehavior.opaque,
                           onTap: () => widget.onTap(i),

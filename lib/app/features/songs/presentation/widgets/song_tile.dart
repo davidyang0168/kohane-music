@@ -28,6 +28,9 @@ class SongTile extends StatelessWidget {
   /// 批量编辑模式：复选框变化回调。
   final ValueChanged<bool?>? onCheckboxChanged;
 
+  /// 封面外层 Key，供封面飞行动画读取起点矩形。
+  final Key? coverKey;
+
   const SongTile({
     super.key,
     required this.song,
@@ -43,6 +46,7 @@ class SongTile extends StatelessWidget {
     this.showCheckbox = false,
     this.isSelected = false,
     this.onCheckboxChanged,
+    this.coverKey,
   });
 
   @override
@@ -224,25 +228,29 @@ class SongTile extends StatelessWidget {
   Widget _buildCover(SongTileColors colors) {
     final coverPath = song.coverThumbnailPath ?? song.coverOriginalPath;
 
-    return Container(
-      width: 40.w,
-      height: 40.w,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(12.r),
-        color: colors.placeholder,
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(12.r),
-        child: (coverPath != null && coverPath.isNotEmpty)
-            ? Image.file(
-                File(coverPath),
-                width: 48.w,
-                height: 48.w,
-                fit: BoxFit.cover,
-                errorBuilder: (context, error, stackTrace) =>
-                    _buildPlaceholderIcon(colors),
-              )
-            : _buildPlaceholderIcon(colors),
+    // coverKey 挂在封面外层，供列表点击后封面飞到中央圆盘读取起点。
+    return KeyedSubtree(
+      key: coverKey,
+      child: Container(
+        width: 40.w,
+        height: 40.w,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12.r),
+          color: colors.placeholder,
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(12.r),
+          child: (coverPath != null && coverPath.isNotEmpty)
+              ? Image.file(
+                  File(coverPath),
+                  width: 48.w,
+                  height: 48.w,
+                  fit: BoxFit.cover,
+                  errorBuilder: (context, error, stackTrace) =>
+                      _buildPlaceholderIcon(colors),
+                )
+              : _buildPlaceholderIcon(colors),
+        ),
       ),
     );
   }

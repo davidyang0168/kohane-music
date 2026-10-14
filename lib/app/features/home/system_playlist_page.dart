@@ -199,72 +199,16 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
   /// 启动一次封面飞行。
   ///
   /// 起点 [fromRect] 由调用方在 postFrameCallback 中读取后传入；
-  /// 终点在本方法内一次性读取确定，
-  /// 飞行途中不再重新解析。
-  ///
-  /// 优先使用 [KohaneDiscCoverSlot.stableRect]（连续多帧不动才采纳）；
-  /// 若尚无稳定值（圆盘刚出现 / 刚换歌），最多再等 8 帧后再起飞。
+  /// 终点由 [KohaneCoverFlight.flyToDisc] 用稳定矩形确定。
+  /// 无封面时飞黑色占位，不跳过动画。
   void _startCoverFlight({required SongModel song, required Rect fromRect}) {
-    final coverPath = song.coverThumbnailPath;
+    final coverPath = song.coverThumbnailPath ?? song.coverOriginalPath;
 
-    // 无封面时跳过飞行，直接走原有播放流程。
-    if (coverPath == null ||
-        coverPath.isEmpty ||
-        !File(coverPath).existsSync()) {
-      return;
-    }
-
-    final stable = KohaneDiscCoverSlot.stableRect;
-
-    if (stable != null) {
-      _doCoverFly(fromRect: fromRect, toRect: stable, coverPath: coverPath);
-      return;
-    }
-
-    // 尚无稳定值：再等最多约 8 帧，优先等出 stableRect，
-    // 超时则回退到当帧 globalRect（Key 已在无 Transform 外层，瞬时值也可用）。
-    var attempts = 0;
-
-    void trySample() {
-      if (!mounted) {
-        return;
-      }
-
-      attempts++;
-
-      final discRect =
-          KohaneDiscCoverSlot.stableRect ?? KohaneDiscCoverSlot.globalRect;
-
-      if (discRect != null &&
-          (KohaneDiscCoverSlot.stableRect != null || attempts >= 8)) {
-        _doCoverFly(fromRect: fromRect, toRect: discRect, coverPath: coverPath);
-        return;
-      }
-
-      if (attempts < 8) {
-        WidgetsBinding.instance.addPostFrameCallback((_) => trySample());
-      }
-    }
-
-    WidgetsBinding.instance.addPostFrameCallback((_) => trySample());
-  }
-
-  /// 真正发起一次封面飞行（终点已确定）。
-  void _doCoverFly({
-    required Rect fromRect,
-    required Rect toRect,
-    required String coverPath,
-  }) {
-    KohaneCoverFlight.fly(
+    KohaneCoverFlight.flyToDisc(
       context: context,
       fromRect: fromRect,
-      toRect: toRect,
+      coverPath: coverPath,
       fromBorderRadius: BorderRadius.circular(12),
-      child: Image.file(
-        File(coverPath),
-        fit: BoxFit.cover,
-        gaplessPlayback: true,
-      ),
     );
   }
 

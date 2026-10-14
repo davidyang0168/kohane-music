@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../../../core/widget/kohane_cover_flight.dart';
 import '../../../../core/widget/kohane_toast.dart';
 import '../../../../core/widget/kohane_track_scrollbar.dart';
 import '../../../player/models/play_request.dart';
@@ -86,6 +87,17 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
 
   /// 批量编辑模式下已选中的歌曲 id。
   final Set<String> _selectedSongIds = {};
+
+  /// 各行封面 GlobalKey，按歌曲 id 缓存，
+  /// 点击播放时用于读取封面起点矩形。
+  final Map<String, GlobalKey> _songCoverKeys = {};
+
+  GlobalKey _coverKeyFor(String songId) {
+    return _songCoverKeys.putIfAbsent(
+      songId,
+      () => GlobalKey(debugLabel: 'song-cover-$songId'),
+    );
+  }
 
   static const List<List<Color>> _fallbackGradients = [
     [Color(0xFFA29BFE), Color(0xFF6C5CE7)],
@@ -204,6 +216,9 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
                                 index: index,
                                 song: widget.songList[index],
                                 source: widget.source,
+                                coverKey: _coverKeyFor(
+                                  widget.songList[index].id,
+                                ),
                                 onTap: () {
                                   _songTileOnTap(index: index);
                                 },
@@ -811,6 +826,9 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
       return;
     }
 
+    // 切换到新歌曲：从左侧封面飞到中央圆盘（无封面则黑色占位）。
+    _flySongCoverToDisc(clickedSong);
+
     await controller.play(
       PlayRequest(
         source: widget.source,
@@ -818,6 +836,40 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
         index: index,
       ),
     );
+  }
+
+  /// 歌曲列表左侧封面 → 中央圆盘飞行。
+  ///
+  /// 无封面时由 [KohaneCoverFlight.flyToDisc] 使用黑色占位。
+  void _flySongCoverToDisc(SongModel song) {
+    final coverPath = song.coverThumbnailPath ?? song.coverOriginalPath;
+    final coverKey = _songCoverKeys[song.id];
+
+    if (coverKey == null) {
+      return;
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+
+      final renderObject = coverKey.currentContext?.findRenderObject();
+
+      if (renderObject is! RenderBox || !renderObject.attached) {
+        return;
+      }
+
+      final fromRect =
+          renderObject.localToGlobal(Offset.zero) & renderObject.size;
+
+      KohaneCoverFlight.flyToDisc(
+        context: context,
+        fromRect: fromRect,
+        coverPath: coverPath,
+        fromBorderRadius: BorderRadius.circular(12),
+      );
+    });
   }
 }
 
@@ -837,6 +889,9 @@ class _SongTileAdapter extends ConsumerWidget {
   /// 批量编辑模式：复选框变化回调。
   final ValueChanged<bool?>? onCheckboxChanged;
 
+  /// 封面 Key，供飞行动画读取起点。
+  final Key? coverKey;
+
   const _SongTileAdapter({
     required this.index,
     required this.song,
@@ -846,6 +901,7 @@ class _SongTileAdapter extends ConsumerWidget {
     this.showCheckbox = false,
     this.isSelected = false,
     this.onCheckboxChanged,
+    this.coverKey,
   });
 
   @override
@@ -878,6 +934,7 @@ class _SongTileAdapter extends ConsumerWidget {
         showCheckbox: showCheckbox,
         isSelected: isSelected,
         onCheckboxChanged: onCheckboxChanged,
+        coverKey: coverKey,
       ),
     );
   }

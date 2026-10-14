@@ -7,7 +7,5 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await AudioServiceInitializer.init(); 
 
-  print('hello');
-
   runApp(MyApp());
 }
