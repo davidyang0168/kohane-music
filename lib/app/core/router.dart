@@ -17,6 +17,7 @@ import '../features/setting/about_page.dart';
 import '../features/setting/lyrics/lyric_settings_page.dart';
 import '../features/setting/music_library_management/repair_index_page.dart';
 import '../features/setting/music_library_management/scan_directories_page.dart';
+import '../features/setting/nav_bar/nav_bar_settings_page.dart';
 import '../features/setting/page.dart';
 import '../features/setting/statistics/statistics_page.dart';
 import '../features/setting/sync/sync_settings_page.dart';
@@ -204,6 +205,11 @@ List<StatefulShellBranch> _branchesRoutes = [
           GoRoute(
             path: 'lyrics',
             builder: (context, state) => const LyricSettingsPage(),
+          ),
+          // 导航栏配置
+          GoRoute(
+            path: 'nav_bar',
+            builder: (context, state) => const NavBarSettingsPage(),
           ),
           // 同步设置
           GoRoute(

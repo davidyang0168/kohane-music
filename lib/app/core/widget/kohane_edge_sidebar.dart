@@ -50,8 +50,8 @@ class KohaneEdgeSidebar extends StatefulWidget {
   static void Function(int index)? onSelectPage;
 
   /// 侧边栏「页面」列表项：
-  /// 与底部导航可见配置保持一致（顺序、数量都一致），
-  /// 由底部导航 Shell 在配置变化时注入。
+  /// 固定展示全部页面（与底部导航配置无关），
+  /// 顺序与底部分支顺序一致。
   static List<(IconData, String)> pageItems = const [
     (Icons.home_outlined, '首页'),
     (Icons.queue_music_outlined, '歌单'),

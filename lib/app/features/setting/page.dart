@@ -6,7 +6,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:kohane/app/core/widget/kohane_action_sheet_item.dart';
-import 'package:kohane/app/features/bottom_navigation_bar/nav_config_provider.dart';
 import 'package:kohane/app/features/setting/backup/local_backup_flow.dart';
 import 'package:kohane/app/features/setting/music_library_management/scan_directories_page.dart';
 import 'package:kohane/app/core/widget/kohane_toast.dart';
@@ -45,11 +44,6 @@ class _SettingPageState extends ConsumerState<SettingPage>
   /// 上次点击同步按钮的时间，用于 5 秒节流
   DateTime? _lastSyncTapAt;
 
-  /// 底部导航配置的本地编辑状态：
-  /// 首次从 Provider 读到配置后初始化，
-  /// 点击保存前不写入数据库。
-  List<String>? _navEdit;
-
   @override
   void initState() {
     super.initState();
@@ -69,10 +63,6 @@ class _SettingPageState extends ConsumerState<SettingPage>
 
   @override
   Widget build(BuildContext context) {
-    // 底部导航配置：首次读到后初始化本地编辑状态。
-    final navConfigAsync = ref.watch(bottomNavConfigProvider);
-    _navEdit ??= navConfigAsync.value;
-
     // 用边缘手势侧边栏包裹：
     // 左右边缘滑动可拖出侧边栏，
     // 子页面（统计、同步设置等）没有此手势。
@@ -170,6 +160,16 @@ class _SettingPageState extends ConsumerState<SettingPage>
                         context.push('/setting/sync');
                       },
                     ),
+                    _buildDivider(),
+                    _buildListTile(
+                      icon: Icons.navigation_rounded,
+                      iconBgColor: const Color(0xFFFDCB6E),
+                      title: '导航栏',
+                      subtitle: '配置底部导航显示的页面、顺序与数量',
+                      onTap: () {
+                        context.push('/setting/nav_bar');
+                      },
+                    ),
                     // _buildDivider(),
                     // _buildListTile(
                     //   icon: Icons.equalizer_rounded,
@@ -194,16 +194,7 @@ class _SettingPageState extends ConsumerState<SettingPage>
                   ]),
                   const SizedBox(height: 20),
 
-                  // 5. 导航栏配置
-                  _buildSectionHeader('导航栏'),
-                  const SizedBox(height: 8),
-                  if (_navEdit != null)
-                    _buildNavBarCard()
-                  else
-                    const SizedBox.shrink(),
-                  const SizedBox(height: 20),
-
-                  // 6. 备份与恢复
+                  // 5. 备份与恢复
                   _buildSectionHeader('备份与恢复'),
                   const SizedBox(height: 8),
                   _buildCardGroup([
@@ -884,176 +875,6 @@ class _SettingPageState extends ConsumerState<SettingPage>
       ),
       child: Column(children: children),
     );
-  }
-
-  // ============================================================
-  // 导航栏配置
-  //
-  // 调整底部导航显示的页面、顺序与数量（2 个或 4 个）。
-  // 编辑的是本地状态 [_navEdit]，点保存才写入数据库。
-  // ============================================================
-
-  /// 导航栏配置卡片。
-  Widget _buildNavBarCard() {
-    final navEdit = _navEdit!;
-
-    // 还可以添加的页面（未出现在当前编辑配置里）。
-    final available = kBottomNavBranchOrder
-        .where((id) => !navEdit.contains(id))
-        .toList();
-
-    return _buildCardGroup([
-      // 说明
-      const Padding(
-        padding: EdgeInsets.fromLTRB(16, 12, 16, 4),
-        child: Text(
-          '底部导航显示 2 个或 4 个页面，顺序即显示顺序',
-          style: TextStyle(fontSize: 12, color: Colors.grey),
-        ),
-      ),
-
-      // 已选页面（按当前顺序）。
-      for (var i = 0; i < navEdit.length; i++) _buildNavEditItem(i),
-
-      // 未选页面（可添加）。
-      if (available.isNotEmpty) ...[
-        const Divider(height: 16, indent: 16, endIndent: 16),
-        for (final id in available) _buildNavAddItem(id),
-      ],
-
-      const Divider(height: 16, indent: 16, endIndent: 16),
-
-      // 保存按钮。
-      Padding(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-        child: SizedBox(
-          width: double.infinity,
-          child: ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF6C5CE7),
-              foregroundColor: Colors.white,
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-              padding: const EdgeInsets.symmetric(vertical: 12),
-            ),
-            onPressed: _saveNavConfig,
-            icon: const Icon(Icons.save_outlined, size: 18),
-            label: const Text('保存导航配置'),
-          ),
-        ),
-      ),
-    ]);
-  }
-
-  /// 已选页面行：上移 / 下移 / 移除。
-  Widget _buildNavEditItem(int index) {
-    final navEdit = _navEdit!;
-    final id = navEdit[index];
-    final meta = kBottomNavBranchMeta[id]!;
-
-    return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-      leading: Icon(meta.icon),
-      title: Text(
-        meta.label,
-        style: const TextStyle(
-          fontSize: 15,
-          fontWeight: FontWeight.w600,
-          color: Color(0xFF2D3436),
-        ),
-      ),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // 上移
-          IconButton(
-            icon: const Icon(Icons.arrow_upward_rounded, size: 20),
-            color: const Color(0xFF6C5CE7),
-            onPressed: index == 0
-                ? null
-                : () {
-                    setState(() {
-                      final temp = navEdit[index - 1];
-                      navEdit[index - 1] = navEdit[index];
-                      navEdit[index] = temp;
-                    });
-                  },
-          ),
-          // 下移
-          IconButton(
-            icon: const Icon(Icons.arrow_downward_rounded, size: 20),
-            color: const Color(0xFF6C5CE7),
-            onPressed: index == navEdit.length - 1
-                ? null
-                : () {
-                    setState(() {
-                      final temp = navEdit[index + 1];
-                      navEdit[index + 1] = navEdit[index];
-                      navEdit[index] = temp;
-                    });
-                  },
-          ),
-          // 移除（至少保留 2 个）。
-          //
-          // 数量约束（2 个或 4 个）在保存时校验，
-          // 这里只保证不会删到 2 个以下。
-          IconButton(
-            icon: const Icon(Icons.remove_circle_outline_rounded, size: 20),
-            color: const Color(0xFFFF7675),
-            onPressed: navEdit.length <= 2
-                ? null
-                : () {
-                    setState(() {
-                      navEdit.removeAt(index);
-                    });
-                  },
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// 未选页面行：点击添加。
-  Widget _buildNavAddItem(String id) {
-    final meta = kBottomNavBranchMeta[id]!;
-
-    return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-      leading: Icon(meta.icon, color: Colors.grey),
-      title: Text(
-        meta.label,
-        style: const TextStyle(fontSize: 15, color: Colors.grey),
-      ),
-      trailing: IconButton(
-        icon: const Icon(Icons.add_circle_outline_rounded, size: 20),
-        color: const Color(0xFF00B894),
-        onPressed: () {
-          setState(() {
-            _navEdit!.add(id);
-          });
-        },
-      ),
-    );
-  }
-
-  /// 保存导航配置。
-  ///
-  /// 数量必须是 2 个或 4 个，否则提示且不保存。
-  Future<void> _saveNavConfig() async {
-    final config = List<String>.of(_navEdit!);
-
-    if (config.length != 2 && config.length != 4) {
-      KohaneToast.warning(context, '导航数量只能是 2 个或 4 个');
-      return;
-    }
-
-    await ref.read(bottomNavConfigProvider.notifier).save(config);
-
-    if (mounted) {
-      KohaneToast.success(context, '导航配置已保存');
-    }
   }
 
   /// 通用列表项 ListTile

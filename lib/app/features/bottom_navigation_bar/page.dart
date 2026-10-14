@@ -80,28 +80,18 @@ class _MusicBottomNavigationBarPageState
   /// 侧边栏「页面」列表选中：
   /// 复位侧边栏并切换分支路由。
   ///
-  /// [index] 是侧边栏「页面」列表里的下标，
-  /// 与可见导航配置一一对应。
+  /// [index] 是固定分支下标（侧边栏展示全部页面，
+  /// 顺序与 kBottomNavBranchOrder 一致）。
   void _onPageSelect(int index) {
     KohaneEdgeSidebar.requestReset();
 
-    final config =
-        ref.read(bottomNavConfigProvider).value ??
-        BottomNavConfigNotifier.defaultConfig;
-
-    if (index < 0 || index >= config.length) {
-      return;
-    }
-
-    final branchIndex = kBottomNavBranchOrder.indexOf(config[index]);
-
-    if (branchIndex < 0) {
+    if (index < 0 || index >= kBottomNavBranchOrder.length) {
       return;
     }
 
     widget.navigationShell.goBranch(
-      branchIndex,
-      initialLocation: branchIndex == widget.navigationShell.currentIndex,
+      index,
+      initialLocation: index == widget.navigationShell.currentIndex,
     );
   }
 }
@@ -136,13 +126,6 @@ class _BottomNavigationBarViewState
     final navConfigAsync = ref.watch(bottomNavConfigProvider);
     final navConfig =
         navConfigAsync.value ?? BottomNavConfigNotifier.defaultConfig;
-
-    // 同步注入侧边栏「页面」列表：
-    // 与底部导航可见配置保持一致（顺序、数量）。
-    KohaneEdgeSidebar.pageItems = [
-      for (final id in navConfig)
-        (kBottomNavBranchMeta[id]!.icon, kBottomNavBranchMeta[id]!.label),
-    ];
 
     // 获取正在播放状态
     final isPlaying = playerState?.isPlaying ?? false;
@@ -287,6 +270,8 @@ class _BottomNavigationBarViewState
       /// 选中图标放大的增量，
       /// 建议范围 2 ~ 10。
       iconExpandSize: 10.0,
+
+      centerTopOffset: 0,
     );
   }
 

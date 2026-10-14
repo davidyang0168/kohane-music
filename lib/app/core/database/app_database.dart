@@ -20,10 +20,15 @@ class AppDatabase {
   ///   app_settings 全部默认记录）已统一合并到 v1，
   ///   不再保留增量迁移。
   ///
+  /// v2：
+  /// - app_settings 新增 bottom_nav_items 默认记录
+  ///   （底部导航栏配置，JSON 数组）。
+  ///   迁移见 [_onUpgrade]，只补缺失记录，已保存的用户配置不动。
+  ///
   /// 注意：
-  /// 之后再修改表结构时，从这里升到 v2 并新增
+  /// 之后再修改表结构时，从这里升到 v3 并新增
   /// onUpgrade 中的迁移块，恢复增量升级流程。
-  static const int _databaseVersion = 1;
+  static const int _databaseVersion = 2;
 
   Database? _db;
 
@@ -41,6 +46,7 @@ class AppDatabase {
       path,
       version: _databaseVersion,
       onCreate: _onCreate,
+      onUpgrade: _onUpgrade,
       onDowngrade: _onDowngrade,
     );
 
@@ -376,6 +382,17 @@ class AppDatabase {
     });
 
     // ============================================================
+    // 底部导航栏配置
+    //
+    // 记录的初始化统一放在这里（AppDatabase），
+    // BottomNavConfigNotifier.save 只负责更新 value。
+    // 值为分支 id 的 JSON 数组，顺序即底部导航从左到右的顺序，
+    // 数量只能为 2 或 4，非法时读取侧回退默认配置。
+    // ============================================================
+
+    await _insertBottomNavItemsDefault(db);
+
+    // ============================================================
     // 默认扫描目录
     // ============================================================
 
@@ -489,6 +506,47 @@ class AppDatabase {
           '是否将 WebDAV 服务器地址、用户名、远端目录持久化到'
           '系统 Music 目录的 .kohane_music.json 隐藏文件中，'
           '默认开启。',
+    });
+  }
+
+  /// 数据库升级。
+  ///
+  /// v1 → v2：
+  /// - app_settings 补插 bottom_nav_items 默认记录。
+  ///
+  /// 只补缺失记录：
+  /// 已有该 key（用户保存过配置）时不做任何事，
+  /// 避免覆盖用户数据。
+  Future<void> _onUpgrade(
+    Database db,
+    int oldVersion,
+    int newVersion,
+  ) async {
+    if (oldVersion < 2) {
+      final rows = await db.query(
+        'app_settings',
+        where: 'key = ?',
+        whereArgs: ['bottom_nav_items'],
+      );
+
+      if (rows.isEmpty) {
+        await _insertBottomNavItemsDefault(db);
+      }
+    }
+  }
+
+  /// 插入 bottom_nav_items 默认记录。
+  ///
+  /// [_onCreate]（新安装）与 [_onUpgrade]（v1 老库迁移）共用。
+  Future<void> _insertBottomNavItemsDefault(Database db) async {
+    await db.insert('app_settings', {
+      'key': 'bottom_nav_items',
+      'value': '["home","playlist","song_list","setting"]',
+      'short_description': '底部导航栏配置',
+      'full_description':
+          '底部导航栏显示的分支列表（JSON 数组，值为 home / playlist /'
+          ' song_list / setting），顺序即底部导航从左到右的顺序，'
+          ' 数量只能为 2 或 4，非法时读取侧回退默认配置。',
     });
   }
 
