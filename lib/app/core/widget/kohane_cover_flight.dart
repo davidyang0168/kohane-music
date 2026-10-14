@@ -43,6 +43,13 @@ class KohaneCoverFlight {
     }
   }
 
+  /// 全局飞行互斥锁：同一时刻只允许一次 Overlay 飞行，
+  /// 避免返回时重复起飞导致图片循环飞、页面无法点击。
+  static bool _busy = false;
+
+  /// 当前是否有封面飞行在进行。
+  static bool get isBusy => _busy;
+
   /// 执行一次封面飞行。
   static void fly({
     required BuildContext context,
@@ -57,17 +64,28 @@ class KohaneCoverFlight {
     /// 接近终点时是否通知中央圆盘做落地弹跳。
     /// 飞向播放页时应为 false，避免离场时圆盘误弹跳。
     bool notifyDiscOnArrival = true,
-    /// 接近终点时飞行层是否渐隐（圆盘→播放页时开启，
-    /// 避免与详情页上下羽化封面硬切重叠）。
+    /// 接近终点时飞行层是否整体渐隐。
     bool fadeOutNearEnd = false,
     /// 渐隐起始进度（曲线变换后的 t，0~1），默认 0.62。
     double fadeOutStart = 0.62,
     /// 进入渐隐区间时回调一次（用于提前显示播放页封面做交叉溶解）。
     VoidCallback? onFadeOutStarted,
+    /// 是否在飞行过程中逐步加上与播放页一致的上下边缘羽化
+    /// （圆盘→详情：羽化加强；详情→圆盘：羽化减弱）。
+    bool edgeFade = false,
+    /// true = 从强羽化到无羽化（详情→圆盘）；false = 从无到强（圆盘→详情）。
+    bool edgeFadeReverse = false,
   }) {
     final overlay = Overlay.maybeOf(context);
 
     if (overlay == null) {
+      onCompleted?.call();
+      return;
+    }
+
+    // 已有飞行在进行：直接跳过，不排队、不叠加。
+    if (_busy) {
+      _log('skip fly: another flight in progress');
       onCompleted?.call();
       return;
     }
@@ -97,6 +115,8 @@ class KohaneCoverFlight {
       return;
     }
 
+    _busy = true;
+
     // 圆角默认值：源一般为小圆角封面，终点为圆形圆盘。
     final sourceRadius = fromBorderRadius ?? BorderRadius.circular(12);
     final targetRadius = toBorderRadius ?? BorderRadius.circular(999);
@@ -109,6 +129,15 @@ class KohaneCoverFlight {
     );
 
     late final OverlayEntry entry;
+
+    void finish() {
+      if (entry.mounted) {
+        entry.remove();
+      }
+      controller.dispose();
+      _busy = false;
+      onCompleted?.call();
+    }
 
     entry = OverlayEntry(
       builder: (overlayContext) {
@@ -134,6 +163,42 @@ class KohaneCoverFlight {
               }
             }
 
+            // 上下边缘羽化强度（与 MusicPlayerPage 封面 ShaderMask 同思路）。
+            final double fadeStrength;
+            if (!edgeFade) {
+              fadeStrength = 0.0;
+            } else if (edgeFadeReverse) {
+              fadeStrength = 1.0 - t;
+            } else {
+              fadeStrength = t;
+            }
+
+            Widget content = SizedBox.expand(child: child);
+
+            if (fadeStrength > 0.001) {
+              // 与播放页一致的目标 stops：0.0, 0.35, 0.55, 1.0
+              final topOpaque = 0.02 + (0.35 - 0.02) * fadeStrength;
+              final bottomOpaque = 0.98 - (0.98 - 0.55) * fadeStrength;
+
+              content = ShaderMask(
+                blendMode: BlendMode.dstIn,
+                shaderCallback: (bounds) {
+                  return LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: const [
+                      Colors.transparent,
+                      Colors.black,
+                      Colors.black,
+                      Colors.transparent,
+                    ],
+                    stops: [0.0, topOpaque, bottomOpaque, 1.0],
+                  ).createShader(bounds);
+                },
+                child: content,
+              );
+            }
+
             return Positioned(
               left: rect.left,
               top: rect.top,
@@ -144,7 +209,7 @@ class KohaneCoverFlight {
                   opacity: opacity,
                   child: ClipRRect(
                     borderRadius: radius,
-                    child: SizedBox.expand(child: child),
+                    child: content,
                   ),
                 ),
               ),
@@ -172,16 +237,15 @@ class KohaneCoverFlight {
         KohaneDiscCoverSlot.notifyCoverArrived();
       }
 
-      if (fadeOutNearEnd &&
-          !fadeOutStarted &&
-          t >= fadeOutStart) {
+      if (fadeOutNearEnd && !fadeOutStarted && t >= fadeOutStart) {
         fadeOutStarted = true;
         onFadeOutStarted?.call();
       }
     });
 
     controller.addStatusListener((status) {
-      if (status == AnimationStatus.completed) {
+      if (status == AnimationStatus.completed ||
+          status == AnimationStatus.dismissed) {
         if (notifyDiscOnArrival && !arrivalNotified) {
           arrivalNotified = true;
           KohaneDiscCoverSlot.notifyCoverArrived();
@@ -190,9 +254,288 @@ class KohaneCoverFlight {
           fadeOutStarted = true;
           onFadeOutStarted?.call();
         }
+        finish();
+      }
+    });
+
+    controller.forward();
+  }
+
+  /// 圆盘 → 详情：封面飞行 + 上下羽化 + 底栏四钮靠拢 + 详情页淡入。
+  ///
+  /// 曲线非匀速：位移 easeInOutCubic，页面 opacity easeOutCubic，
+  /// 底栏挤压 easeInOutCubic。到位瞬间详情 opacity=1、封面接上。
+  static void runDiscToPlayer({
+    required BuildContext context,
+    required Rect fromRect,
+    required Rect toRect,
+    required Widget child,
+    Duration duration = const Duration(milliseconds: 520),
+    VoidCallback? onCompleted,
+  }) {
+    final overlay = Overlay.maybeOf(context);
+    if (overlay == null || _busy) {
+      onCompleted?.call();
+      return;
+    }
+
+    final screenRect = Offset.zero & MediaQuery.of(context).size;
+    if (toRect.width < 8 ||
+        toRect.height < 8 ||
+        !toRect.overlaps(screenRect.inflate(100))) {
+      onCompleted?.call();
+      return;
+    }
+
+    _busy = true;
+    KohaneDiscCoverSlot.discCoverVisible.value = false;
+    KohaneDiscCoverSlot.playerCoverVisible.value = false;
+    KohaneDiscCoverSlot.playerPageOpacity.value = 0;
+    KohaneDiscCoverSlot.barCollapse.value = 0;
+
+    final controller = AnimationController(vsync: const _SimpleVsync(), duration: duration);
+    final moveT = CurvedAnimation(parent: controller, curve: Curves.easeInOutCubic);
+    final pageT = CurvedAnimation(parent: controller, curve: Curves.easeOutCubic);
+    final barT = CurvedAnimation(parent: controller, curve: Curves.easeInOutCubic);
+
+    final sourceRadius = BorderRadius.circular(999);
+    final targetRadius = BorderRadius.zero;
+
+    late final OverlayEntry entry;
+
+    void finish() {
+      if (entry.mounted) {
         entry.remove();
-        controller.dispose();
-        onCompleted?.call();
+      }
+      controller.dispose();
+      KohaneDiscCoverSlot.playerPageOpacity.value = 1;
+      KohaneDiscCoverSlot.barCollapse.value = 1;
+      KohaneDiscCoverSlot.playerCoverVisible.value = true;
+      // 停留在详情时圆盘保持隐藏；底栏保持挤压态。
+      KohaneDiscCoverSlot.discCoverVisible.value = false;
+      _busy = false;
+      onCompleted?.call();
+    }
+
+    entry = OverlayEntry(
+      builder: (ctx) {
+        return AnimatedBuilder(
+          animation: controller,
+          builder: (_, __) {
+            final t = moveT.value;
+            final rect = Rect.lerp(fromRect, toRect, t)!;
+            final radius = BorderRadius.lerp(sourceRadius, targetRadius, t)!;
+            final fadeStrength = t;
+            final topOpaque = 0.02 + (0.35 - 0.02) * fadeStrength;
+            final bottomOpaque = 0.98 - (0.98 - 0.55) * fadeStrength;
+
+            Widget content = SizedBox.expand(child: child);
+            if (fadeStrength > 0.001) {
+              content = ShaderMask(
+                blendMode: BlendMode.dstIn,
+                shaderCallback: (bounds) {
+                  return LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: const [
+                      Colors.transparent,
+                      Colors.black,
+                      Colors.black,
+                      Colors.transparent,
+                    ],
+                    stops: [0.0, topOpaque, bottomOpaque, 1.0],
+                  ).createShader(bounds);
+                },
+                child: content,
+              );
+            }
+
+            // 末端与真实封面交叉：最后 18% 飞行层渐隐。
+            double layerOpacity = 1.0;
+            if (t > 0.82) {
+              layerOpacity = (1.0 - (t - 0.82) / 0.18).clamp(0.0, 1.0);
+            }
+
+            return Positioned(
+              left: rect.left,
+              top: rect.top,
+              width: rect.width,
+              height: rect.height,
+              child: IgnorePointer(
+                child: Opacity(
+                  opacity: layerOpacity,
+                  child: ClipRRect(borderRadius: radius, child: content),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    overlay.insert(entry);
+
+    var coverRevealed = false;
+    controller.addListener(() {
+      KohaneDiscCoverSlot.playerPageOpacity.value = pageT.value;
+      KohaneDiscCoverSlot.barCollapse.value = barT.value;
+      if (!coverRevealed && moveT.value >= 0.82) {
+        coverRevealed = true;
+        KohaneDiscCoverSlot.playerCoverVisible.value = true;
+      }
+      entry.markNeedsBuild();
+    });
+
+    controller.addStatusListener((status) {
+      if (status == AnimationStatus.completed ||
+          status == AnimationStatus.dismissed) {
+        finish();
+      }
+    });
+
+    controller.forward();
+  }
+
+  /// 详情 → 圆盘：封面下移成圆 + 详情淡出 + 首页透出 + 到位后四钮外扩挤压。
+  ///
+  /// 底栏在 t&lt;0.72 保持挤压，之后 easeOutCubic 外扩；
+  /// 详情 opacity 用 easeInCubic 降到 0，与圆盘到位同步。
+  static void runPlayerToDisc({
+    required BuildContext context,
+    required Rect fromRect,
+    required Rect toRect,
+    required Widget child,
+    Duration duration = const Duration(milliseconds: 500),
+    VoidCallback? onCompleted,
+  }) {
+    final overlay = Overlay.maybeOf(context);
+    if (overlay == null || _busy) {
+      onCompleted?.call();
+      return;
+    }
+
+    final screenRect = Offset.zero & MediaQuery.of(context).size;
+    if (toRect.width < 8 ||
+        toRect.height < 8 ||
+        !toRect.overlaps(screenRect.inflate(100))) {
+      onCompleted?.call();
+      return;
+    }
+
+    _busy = true;
+    KohaneDiscCoverSlot.isClosingToDisc = true;
+    KohaneDiscCoverSlot.playerCoverVisible.value = false;
+    KohaneDiscCoverSlot.discCoverVisible.value = false;
+    KohaneDiscCoverSlot.playerPageOpacity.value = 1;
+    // 进入详情时底栏已是挤压态。
+    KohaneDiscCoverSlot.barCollapse.value = 1;
+
+    final controller = AnimationController(vsync: const _SimpleVsync(), duration: duration);
+    final moveT = CurvedAnimation(parent: controller, curve: Curves.easeInOutCubic);
+    final pageT = CurvedAnimation(parent: controller, curve: Curves.easeInCubic);
+
+    final sourceRadius = BorderRadius.zero;
+    final targetRadius = BorderRadius.circular(999);
+
+    late final OverlayEntry entry;
+    var arrivalNotified = false;
+
+    void finish() {
+      if (entry.mounted) {
+        entry.remove();
+      }
+      controller.dispose();
+      KohaneDiscCoverSlot.playerPageOpacity.value = 0;
+      KohaneDiscCoverSlot.barCollapse.value = 0;
+      KohaneDiscCoverSlot.playerCoverVisible.value = true;
+      KohaneDiscCoverSlot.discCoverVisible.value = true;
+      _busy = false;
+      onCompleted?.call();
+    }
+
+    entry = OverlayEntry(
+      builder: (ctx) {
+        return AnimatedBuilder(
+          animation: controller,
+          builder: (_, __) {
+            final t = moveT.value;
+            final rect = Rect.lerp(fromRect, toRect, t)!;
+            final radius = BorderRadius.lerp(sourceRadius, targetRadius, t)!;
+            // 羽化从强到弱。
+            final fadeStrength = 1.0 - t;
+            final topOpaque = 0.02 + (0.35 - 0.02) * fadeStrength;
+            final bottomOpaque = 0.98 - (0.98 - 0.55) * fadeStrength;
+
+            Widget content = SizedBox.expand(child: child);
+            if (fadeStrength > 0.001) {
+              content = ShaderMask(
+                blendMode: BlendMode.dstIn,
+                shaderCallback: (bounds) {
+                  return LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: const [
+                      Colors.transparent,
+                      Colors.black,
+                      Colors.black,
+                      Colors.transparent,
+                    ],
+                    stops: [0.0, topOpaque, bottomOpaque, 1.0],
+                  ).createShader(bounds);
+                },
+                child: content,
+              );
+            }
+
+            return Positioned(
+              left: rect.left,
+              top: rect.top,
+              width: rect.width,
+              height: rect.height,
+              child: IgnorePointer(
+                child: ClipRRect(borderRadius: radius, child: content),
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    overlay.insert(entry);
+
+    controller.addListener(() {
+      final raw = controller.value;
+      final tMove = moveT.value;
+      // 详情页逐渐透明。
+      KohaneDiscCoverSlot.playerPageOpacity.value = 1.0 - pageT.value;
+
+      // 前 68% 保持四钮靠拢；之后圆盘接触底栏，四钮大幅外扩并过冲再弹回。
+      // easeOutBack 冲过终点 → collapse 短暂 < 0（槽比常态更宽，四钮超出原位）。
+      if (raw < 0.68) {
+        KohaneDiscCoverSlot.barCollapse.value = 1.0;
+      } else {
+        final expandT = Curves.easeOutBack.transform((raw - 0.68) / 0.32);
+        KohaneDiscCoverSlot.barCollapse.value = 1.0 - expandT;
+      }
+
+      // 接近圆盘时弹跳。
+      if (!arrivalNotified && raw >= 0.88) {
+        arrivalNotified = true;
+        KohaneDiscCoverSlot.discCoverVisible.value = true;
+        KohaneDiscCoverSlot.notifyCoverArrived();
+      }
+
+      entry.markNeedsBuild();
+    });
+
+    controller.addStatusListener((status) {
+      if (status == AnimationStatus.completed ||
+          status == AnimationStatus.dismissed) {
+        if (!arrivalNotified) {
+          KohaneDiscCoverSlot.discCoverVisible.value = true;
+          KohaneDiscCoverSlot.notifyCoverArrived();
+        }
+        finish();
       }
     });
 
@@ -330,8 +673,25 @@ class KohaneDiscCoverSlot {
   static final ValueNotifier<bool> discCoverVisible = ValueNotifier<bool>(true);
 
   /// 播放页请求关闭（系统返回 / 侧滑）时回调。
-  /// 由 MusicPlayerPage 注册，执行封面飞回后再 pop。
+  /// 由 MusicPlayerPage 注册，执行封面飞回动画（不在此直接 pop）。
   static VoidCallback? onPlayerCloseRequested;
+
+  /// 飞回圆盘动画结束后回调。
+  /// 由 PlayerMainPage 注册：打开 canPop 并真正 pop 一次，
+  /// 避免 canPop:false 时 maybePop 再次触发 onPopInvoked 导致循环飞。
+  static VoidCallback? onPlayerCloseFlightCompleted;
+
+  /// 正在从详情飞回圆盘并准备关闭（动画中或等待 pop）。
+  /// PopScope 在此期间不再次启动关闭流程。
+  static bool isClosingToDisc = false;
+
+  /// 底栏挤压进度：0 = 有圆盘槽（四钮+圆盘），1 = 圆盘离开后四钮均分。
+  static final ValueNotifier<double> barCollapse = ValueNotifier<double>(0);
+
+  /// 播放详情页整体透明度：进入 0→1，退出 1→0（与飞行同步）。
+  static final ValueNotifier<double> playerPageOpacity = ValueNotifier<double>(
+    1,
+  );
 
   /// 估算播放页中间封面的全局矩形（与 MusicPlayerPage 布局参数一致）。
   ///

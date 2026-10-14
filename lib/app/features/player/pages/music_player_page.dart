@@ -62,6 +62,26 @@ class _MusicPlayerPageState extends ConsumerState<MusicPlayerPage>
   /// 与 [_coverFuture] 对应的歌曲 id。
   String? _coverSongId;
 
+  /// 正在执行「飞回圆盘」关闭，防止重复触发。
+  bool _isClosingWithFlight = false;
+
+  @override
+  void initState() {
+    super.initState();
+    KohaneDiscCoverSlot.onPlayerCloseRequested = _handleBackPressed;
+  }
+
+  @override
+  void dispose() {
+    if (KohaneDiscCoverSlot.onPlayerCloseRequested == _handleBackPressed) {
+      KohaneDiscCoverSlot.onPlayerCloseRequested = null;
+    }
+    // 页面销毁时确保可见状态复位，避免残留隐藏。
+    KohaneDiscCoverSlot.playerCoverVisible.value = true;
+    KohaneDiscCoverSlot.discCoverVisible.value = true;
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
@@ -206,7 +226,7 @@ class _MusicPlayerPageState extends ConsumerState<MusicPlayerPage>
     bottomStop = bottomStop.clamp(topStop + 0.1, 1.0);
 
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: Colors.transparent,
       body: Stack(
         children: [
           Positioned.fill(
@@ -219,14 +239,18 @@ class _MusicPlayerPageState extends ConsumerState<MusicPlayerPage>
             bottom: bottomControlsHeight,
             left: 0,
             right: 0,
-            // 封面始终显示；进入/返回仅走路由页过渡，不再用 Overlay 飞行
-            // 隐藏封面，避免 visible 状态残留导致封面消失、页面像卡死。
             child: KeyedSubtree(
               key: KohaneDiscCoverSlot.playerCoverKey,
-              child: RepaintBoundary(
-                child: _buildCenterCover(
-                  highResCover,
-                  fallbackPath: fallbackCoverPath,
+              child: ValueListenableBuilder<bool>(
+                valueListenable: KohaneDiscCoverSlot.playerCoverVisible,
+                builder: (context, visible, child) {
+                  return Opacity(opacity: visible ? 1 : 0, child: child);
+                },
+                child: RepaintBoundary(
+                  child: _buildCenterCover(
+                    highResCover,
+                    fallbackPath: fallbackCoverPath,
+                  ),
                 ),
               ),
             ),
@@ -261,7 +285,7 @@ class _MusicPlayerPageState extends ConsumerState<MusicPlayerPage>
               source: source,
               songId: songId,
               extension: extension,
-              onBackPressed: widget.onBackPressed,
+              onBackPressed: _handleBackPressed,
               onPlayPausePressed: widget.onPlayPausePressed,
               onPreviousPressed: widget.onPreviousPressed,
               onNextPressed: widget.onNextPressed,
@@ -271,6 +295,63 @@ class _MusicPlayerPageState extends ConsumerState<MusicPlayerPage>
           ),
         ],
       ),
+    );
+  }
+
+  /// 返回：封面飞回圆盘 + 详情淡出 + 四钮外扩；到位瞬间详情已透明并 pop。
+  void _handleBackPressed() {
+    if (_isClosingWithFlight ||
+        KohaneCoverFlight.isBusy ||
+        KohaneDiscCoverSlot.isClosingToDisc) {
+      return;
+    }
+
+    final fromRect =
+        KohaneDiscCoverSlot.playerCoverRect ??
+        KohaneDiscCoverSlot.estimatePlayerCoverRect(context);
+
+    final toRect =
+        KohaneDiscCoverSlot.stableRect ?? KohaneDiscCoverSlot.globalRect;
+
+    final songAsync = ref.read(currentSongProvider);
+    final song = songAsync.hasValue ? songAsync.value : null;
+    final coverPath =
+        song?.coverThumbnailPath ?? song?.coverOriginalPath;
+
+    if (toRect == null) {
+      KohaneDiscCoverSlot.playerPageOpacity.value = 0;
+      KohaneDiscCoverSlot.barCollapse.value = 0;
+      KohaneDiscCoverSlot.playerCoverVisible.value = true;
+      KohaneDiscCoverSlot.discCoverVisible.value = true;
+      KohaneDiscCoverSlot.onPlayerCloseFlightCompleted?.call();
+      return;
+    }
+
+    _isClosingWithFlight = true;
+
+    final Widget flightChild;
+    if (coverPath != null &&
+        coverPath.isNotEmpty &&
+        File(coverPath).existsSync()) {
+      flightChild = Image.file(
+        File(coverPath),
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+      );
+    } else {
+      flightChild = const ColoredBox(color: Colors.black);
+    }
+
+    KohaneCoverFlight.runPlayerToDisc(
+      context: context,
+      fromRect: fromRect,
+      toRect: toRect,
+      child: flightChild,
+      onCompleted: () {
+        _isClosingWithFlight = false;
+        // 详情 opacity 已在动画中到 0；立刻真正 pop。
+        KohaneDiscCoverSlot.onPlayerCloseFlightCompleted?.call();
+      },
     );
   }
 

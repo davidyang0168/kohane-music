@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/widget/kohane_cover_flight.dart';
 import '../../setting/lyrics/lyric_settings_page.dart';
 import '../../favorite/data/repositories/favorite_repository.dart';
 import '../../favorite/presentation/providers/favorite_provider.dart';
@@ -45,19 +46,63 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
   // 用 identical 对比检测"配置已变化"，以此同步锁定状态。
   Object? _lastLyricSettings;
 
+  /// 飞回圆盘结束后允许一次真正的 pop。
+  ///
+  /// 根因修复：若始终 canPop:false，飞行结束后 maybePop 只会再次
+  /// 触发 onPopInvoked → 再次起飞 → 图片循环飞且页面关不掉。
+  bool _allowPopOnce = false;
+
   @override
   void initState() {
     super.initState();
 
     // 默认初始页为播放页。
     _pageController = PageController(initialPage: 1);
+
+    // 飞回动画结束后：放行一次 pop。
+    KohaneDiscCoverSlot.onPlayerCloseFlightCompleted = _popAfterFlight;
   }
 
   @override
   void dispose() {
+    if (KohaneDiscCoverSlot.onPlayerCloseFlightCompleted == _popAfterFlight) {
+      KohaneDiscCoverSlot.onPlayerCloseFlightCompleted = null;
+    }
+    KohaneDiscCoverSlot.isClosingToDisc = false;
     _pageController.dispose();
 
     super.dispose();
+  }
+
+  /// 飞回结束后真正关闭播放页（只 pop 一次）。
+  void _popAfterFlight() {
+    if (!mounted) {
+      KohaneDiscCoverSlot.isClosingToDisc = false;
+      KohaneDiscCoverSlot.barCollapse.value = 0;
+      KohaneDiscCoverSlot.playerPageOpacity.value = 1;
+      return;
+    }
+    setState(() {
+      _allowPopOnce = true;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        KohaneDiscCoverSlot.isClosingToDisc = false;
+        return;
+      }
+      // canPop 已为 true，此次 pop 会真正离场，不会再进 onPopInvoked 起飞分支。
+      Navigator.of(context).pop();
+      KohaneDiscCoverSlot.isClosingToDisc = false;
+      // 复位，供下次进入详情使用。
+      KohaneDiscCoverSlot.barCollapse.value = 0;
+      KohaneDiscCoverSlot.playerPageOpacity.value = 1;
+      KohaneDiscCoverSlot.discCoverVisible.value = true;
+      if (mounted) {
+        setState(() {
+          _allowPopOnce = false;
+        });
+      }
+    });
   }
 
   @override
@@ -139,20 +184,46 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
     final bool canPop = !(_currentPageIndex == 2 && _isLyricsLocked);
 
     return PopScope(
-      canPop: canPop,
+      // 默认拦截返回以先播飞回动画；仅 _allowPopOnce 时放行一次真正 pop。
+      // 歌词锁定时始终不可 pop。
+      canPop: canPop && _allowPopOnce,
 
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) {
+          _allowPopOnce = false;
+          KohaneDiscCoverSlot.isClosingToDisc = false;
           return;
         }
-        // 歌词页锁定时不允许返回；其余情况由系统/导航正常 pop（无飞回动画）。
+        // 歌词锁定：不处理。
+        if (!canPop) {
+          return;
+        }
+        // 已在关闭流程或飞行中：绝不二次起飞。
+        if (KohaneCoverFlight.isBusy ||
+            KohaneDiscCoverSlot.isClosingToDisc ||
+            _allowPopOnce) {
+          return;
+        }
+        final close = KohaneDiscCoverSlot.onPlayerCloseRequested;
+        if (close != null) {
+          close();
+        }
       },
 
-      child: Scaffold(
-        backgroundColor: Colors.black,
+      child: ValueListenableBuilder<double>(
+        valueListenable: KohaneDiscCoverSlot.playerPageOpacity,
+        builder: (context, opacity, child) {
+          return Opacity(
+            opacity: opacity.clamp(0.0, 1.0),
+            child: child,
+          );
+        },
+        child: Scaffold(
+          // 半透明黑底：过渡中首页可透出，opacity=1 时接近不透。
+          backgroundColor: Colors.black.withValues(alpha: 0.92),
 
-        body: PageView(
-          controller: _pageController,
+          body: PageView(
+            controller: _pageController,
 
           onPageChanged: (index) {
             setState(() {
@@ -372,6 +443,7 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
               },
             ),
           ],
+        ),
         ),
       ),
     );

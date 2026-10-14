@@ -225,9 +225,81 @@ class _MusicBottomNavigationBarPageState
     );
   }
 
-  /// 中央唱片点击事件：进入播放详情页（路由上滑淡入，无封面飞行）。
+  /// 中央唱片点击：圆盘飞入详情（羽化）+ 四钮靠拢 + 详情淡入（首页透出）。
   void _onCenterTap() {
+    if (KohaneCoverFlight.isBusy || KohaneDiscCoverSlot.isClosingToDisc) {
+      return;
+    }
+
+    final fromRect =
+        KohaneDiscCoverSlot.stableRect ?? KohaneDiscCoverSlot.globalRect;
+
+    final playerState = ref.read(playerControllerProvider);
+    final currentSongId = playerState?.currentSongId;
+    SongModel? currentSong;
+    final songsAsync = ref.read(songsProvider);
+    songsAsync.whenData((songList) {
+      if (currentSongId != null) {
+        try {
+          currentSong = songList.firstWhere((e) => e.id == currentSongId);
+        } catch (_) {
+          currentSong = null;
+        }
+      }
+    });
+
+    final coverPath =
+        currentSong?.coverThumbnailPath ?? currentSong?.coverOriginalPath;
+
+    // 详情页初始透明，由联动动画把 opacity 拉到 1。
+    KohaneDiscCoverSlot.playerPageOpacity.value = 0;
+    KohaneDiscCoverSlot.playerCoverVisible.value = false;
+    if (fromRect != null) {
+      KohaneDiscCoverSlot.discCoverVisible.value = false;
+    }
+
     context.push('/player');
+
+    if (fromRect == null) {
+      KohaneDiscCoverSlot.playerPageOpacity.value = 1;
+      KohaneDiscCoverSlot.playerCoverVisible.value = true;
+      KohaneDiscCoverSlot.discCoverVisible.value = true;
+      KohaneDiscCoverSlot.barCollapse.value = 0;
+      return;
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        KohaneDiscCoverSlot.playerPageOpacity.value = 1;
+        KohaneDiscCoverSlot.playerCoverVisible.value = true;
+        KohaneDiscCoverSlot.discCoverVisible.value = true;
+        return;
+      }
+
+      final toRect =
+          KohaneDiscCoverSlot.playerCoverRect ??
+          KohaneDiscCoverSlot.estimatePlayerCoverRect(context);
+
+      final Widget flightChild;
+      if (coverPath != null &&
+          coverPath.isNotEmpty &&
+          File(coverPath).existsSync()) {
+        flightChild = Image.file(
+          File(coverPath),
+          fit: BoxFit.cover,
+          gaplessPlayback: true,
+        );
+      } else {
+        flightChild = const ColoredBox(color: Colors.black);
+      }
+
+      KohaneCoverFlight.runDiscToPlayer(
+        context: context,
+        fromRect: fromRect,
+        toRect: toRect,
+        child: flightChild,
+      );
+    });
   }
 
   /// 中央唱片封面：音频封面 Widget

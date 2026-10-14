@@ -340,8 +340,7 @@ class _CustomFloatingBottomBarState extends State<KohaneFloatingBottomBar>
                       child: KeyedSubtree(
                         key: KohaneDiscCoverSlot.artworkKey,
                         child: ValueListenableBuilder<bool>(
-                          valueListenable:
-                              KohaneDiscCoverSlot.discCoverVisible,
+                          valueListenable: KohaneDiscCoverSlot.discCoverVisible,
                           builder: (context, visible, child) {
                             return Opacity(
                               opacity: visible ? 1 : 0,
@@ -392,97 +391,160 @@ class _CustomFloatingBottomBarState extends State<KohaneFloatingBottomBar>
   /// 这样「首页↔歌单」与「歌单↔圆盘」的中心间距一致，右侧同理。
   /// 若单槽宽度略小于圆盘直径，圆盘可轻微溢出槽位，
   /// 外层 Tab 仍保持等分，相当于首页略向左、我的略向右让出空间。
+  ///
+  /// 边缘保护（图标始终在背景中心）：
+  /// 指示器以 Tab 中心为锚点向两侧对称膨胀，
+  /// 若第 1 / 最后 1 个 Tab 贴边布局，呼吸拉宽后指示器会画出导航栏。
+  /// 这里按指示器峰值宽度反推左右安全内距 sideInset，
+  /// 整排 Tab（含 gap 计算）在扣除内距后的可用宽度里布局，
+  /// 保证任意时刻指示器边缘都不越界，且图标永远居中于背景。
   Widget _buildSlidingNavItems() {
     final totalItems = widget.items.length;
     final halfLength = (totalItems / 2).ceil();
-    // Tab + 中央圆盘 共 slotCount 个等分槽。
-    final slotCount = totalItems + 1;
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final slotWidth = constraints.maxWidth / slotCount;
-
-        // Tab index -> 槽位 index（圆盘占用 halfLength 号槽，右侧 Tab 顺延 +1）。
-        int slotOf(int index) => index < halfLength ? index : index + 1;
-
-        // 第 i 个 Tab 的左边缘 / 图标中心（均以等分槽为准）。
-        double leftOf(int index) => slotOf(index) * slotWidth;
-
-        double centerOf(int index) => leftOf(index) + slotWidth / 2;
-
-        final activeBg =
-            widget.activeBackgroundColor ?? Colors.white.withOpacity(0.85);
-        final activeColor = widget.activeColor ?? const Color(0xFF4A6572);
-        final inactiveColor = widget.inactiveColor ?? Colors.black45;
-
-        return AnimatedBuilder(
-          animation: _slideController,
-          builder: (context, child) {
-            // 位置插值进度：0.0 = 旧 Tab，1.0 = 新 Tab。
-            final t = _slideAnimation.value;
-            // 呼吸（挤压）因子：0.0 -> 1.0 -> 0.0。
-            final stretch = _itemExpandAnimation.value;
-
-            // 指示器中心点：旧 Tab 图标中心 -> 新 Tab 图标中心。
-            final indicatorCenterX = lerpDouble(
-              centerOf(_previousIndex),
-              centerOf(widget.selectedIndex),
-              t,
-            )!;
-
-            // 呼吸期间指示器以中心为锚点对称加宽，
-            // 模拟“甩过去时拉长”，同时不会偏向任何一侧。
+    // 监听圆盘↔详情过渡时的底栏挤压进度。
+    return ValueListenableBuilder<double>(
+      valueListenable: KohaneDiscCoverSlot.barCollapse,
+      builder: (context, collapse, _) {
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            // ---------------------------------------------------------
+            // 等距布局（按「元素边缘间距」而非等分槽）：
             //
-            // 宽度上限 = 单槽宽度 - 8px 安全边距，
-            // 保证指示器与中央唱片之间始终留有间隙。
-            final indicatorWidth = math.min(
-              widget.indicatorMaxWidth *
-                  (1 + widget.indicatorStretchWidthFactor * stretch),
-              slotWidth - 8.0,
+            // 目标：以下 4 段空白等宽
+            //   1↔2、2↔圆盘左缘、圆盘右缘↔3、3↔4
+            //
+            // collapse=0：圆盘占位 = centerSize
+            // collapse=1：圆盘占位 = 0，四钮均分
+            // collapse<0：过冲外扩（圆盘占位 > centerSize），四钮超出常态再弹回
+            //
+            // 空间不够时 gap 变小，1/4 自然更靠左右边缘，让出中间。
+            // ---------------------------------------------------------
+            const double iconExtent = 28.0;
+            final double discExtent = widget.centerSize;
+
+            // 允许 collapse 略小于 0（过冲），圆盘槽被拉得更宽。
+            final double discSlotWidth = (discExtent * (1.0 - collapse)).clamp(
+              0.0,
+              discExtent * 1.55,
             );
-            final indicatorHeight =
-                48.0 + widget.indicatorExpandExtent * stretch;
 
-            // 以中心锚点换算出左边缘坐标。
-            final indicatorLeft = indicatorCenterX - indicatorWidth / 2;
+            final bool hasDiscSlot = discSlotWidth > 0.5;
+            final int gapCount = hasDiscSlot ? totalItems : totalItems - 1;
 
-            return Stack(
-              children: [
-                // ------- 顶层：滑动 + 呼吸的选中指示器 -------
-                Positioned(
-                  left: indicatorLeft,
-                  top: (constraints.maxHeight - indicatorHeight) / 2,
-                  child: Container(
-                    width: indicatorWidth,
-                    height: indicatorHeight,
-                    decoration: BoxDecoration(
-                      color: activeBg,
-                      borderRadius: BorderRadius.circular(indicatorHeight / 2),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withOpacity(0.12 * stretch),
-                          blurRadius: 12,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+            // 指示器峰值宽度（呼吸拉到最宽时）。
+            // 用配置上限估算，不依赖 gap（gap 本身依赖内距，避免循环计算）。
+            final double peakIndicatorWidth =
+                widget.indicatorMaxWidth *
+                (1 + widget.indicatorStretchWidthFactor);
 
-                // ------- 底层：等分槽图标 Row（点击 + 着色） -------
-                // 每个 Tab 固定 slotWidth，中间插入同宽圆盘占位，
-                // 保证相邻槽中心间距处处相等。
-                Row(
+            // 左右安全内距：让第 1 / 最后 1 个 Tab 的中心点到边缘
+            // 至少能容纳半个峰值宽度的指示器。
+            //
+            // (峰值宽度 - 图标宽度) / 2 即中心点需要内移的距离；
+            // 不为负时取 0（指示器比图标窄时无需内距）。
+            final double sideInset = math.max(
+              0.0,
+              (peakIndicatorWidth - iconExtent) / 2,
+            );
+
+            // 扣除两侧内距后的实际可用布局宽度。
+            final double availableWidth = math.max(
+              0.0,
+              constraints.maxWidth - sideInset * 2,
+            );
+
+            // 空间不足时 gap 可为 0，1/4 贴内距边，把空间让给圆盘两侧。
+            final double gap = gapCount > 0
+                ? math.max(
+                    0.0,
+                    (availableWidth - totalItems * iconExtent - discSlotWidth) /
+                        gapCount,
+                  )
+                : 0.0;
+
+            // 各 Tab 左边缘：icon0, G, icon1, G, [disc, G], icon2, G, icon3
+            // 整体从 sideInset 起步，而非贴导航栏边缘。
+            final List<double> tabLefts = List<double>.filled(totalItems, 0);
+            {
+              double x = sideInset;
+              for (int i = 0; i < totalItems; i++) {
+                if (i == halfLength && hasDiscSlot) {
+                  x += discSlotWidth + gap;
+                }
+                tabLefts[i] = x;
+                x += iconExtent + gap;
+              }
+            }
+
+            double centerOf(int index) => tabLefts[index] + iconExtent / 2;
+
+            final activeBg =
+                widget.activeBackgroundColor ?? Colors.white.withOpacity(0.85);
+            final activeColor = widget.activeColor ?? const Color(0xFF4A6572);
+            final inactiveColor = widget.inactiveColor ?? Colors.black45;
+
+            return AnimatedBuilder(
+              animation: _slideController,
+              builder: (context, child) {
+                final t = _slideAnimation.value;
+                final stretch = _itemExpandAnimation.value;
+
+                final indicatorCenterX = lerpDouble(
+                  centerOf(_previousIndex),
+                  centerOf(widget.selectedIndex),
+                  t,
+                )!;
+
+                final indicatorWidth = math.min(
+                  widget.indicatorMaxWidth *
+                      (1 + widget.indicatorStretchWidthFactor * stretch),
+                  iconExtent + math.max(gap, 0) - 4.0,
+                );
+                final indicatorHeight =
+                    48.0 + widget.indicatorExpandExtent * stretch;
+
+                // 指示器以 Tab 中心为锚点对称膨胀。
+                // 由于 Tab 已内移 sideInset（>= 半个峰值宽度 - 半个图标宽度），
+                // 任意 stretch 下指示器边缘都不会超出导航栏，
+                // 且图标始终位于背景正中心。
+                final indicatorLeft = indicatorCenterX - indicatorWidth / 2;
+
+                return Stack(
+                  clipBehavior: Clip.none,
                   children: [
-                    for (int i = 0; i < totalItems; i++) ...[
-                      if (i == halfLength) SizedBox(width: slotWidth),
-                      SizedBox(
-                        width: slotWidth,
+                    Positioned(
+                      left: indicatorLeft,
+                      top: (constraints.maxHeight - indicatorHeight) / 2,
+                      child: Container(
+                        width: indicatorWidth,
+                        height: indicatorHeight,
+                        decoration: BoxDecoration(
+                          color: activeBg,
+                          borderRadius: BorderRadius.circular(
+                            indicatorHeight / 2,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withOpacity(0.12 * stretch),
+                              blurRadius: 12,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    // 绝对定位各 Tab，保证 1-2 / 2-盘 / 盘-3 / 3-4 等距。
+                    for (int i = 0; i < totalItems; i++)
+                      Positioned(
+                        left: tabLefts[i],
+                        width: iconExtent,
+                        top: 0,
+                        bottom: 0,
                         child: GestureDetector(
                           behavior: HitTestBehavior.opaque,
                           onTap: () => widget.onTap(i),
-                          child: SizedBox(
-                            height: constraints.maxHeight,
+                          child: Center(
                             child: Icon(
                               (i == widget.selectedIndex &&
                                       widget.items[i].activeIcon != null)
@@ -500,10 +562,9 @@ class _CustomFloatingBottomBarState extends State<KohaneFloatingBottomBar>
                           ),
                         ),
                       ),
-                    ],
                   ],
-                ),
-              ],
+                );
+              },
             );
           },
         );
@@ -778,8 +839,7 @@ class _RotatingAlbumDiskState extends State<RotatingAlbumDisk>
       child: AnimatedBuilder(
         animation: Listenable.merge([_tapController, _arriveController]),
         builder: (context, child) {
-          final scale =
-              _tapScaleAnimation.value * _arriveScaleAnimation.value;
+          final scale = _tapScaleAnimation.value * _arriveScaleAnimation.value;
           return Transform.scale(scale: scale, child: child);
         },
         child: Stack(
