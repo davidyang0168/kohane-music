@@ -54,6 +54,16 @@ class KohaneCoverFlight {
     Duration duration = const Duration(milliseconds: 450),
     Curve curve = Curves.easeOutCubic,
     VoidCallback? onCompleted,
+    /// 接近终点时是否通知中央圆盘做落地弹跳。
+    /// 飞向播放页时应为 false，避免离场时圆盘误弹跳。
+    bool notifyDiscOnArrival = true,
+    /// 接近终点时飞行层是否渐隐（圆盘→播放页时开启，
+    /// 避免与详情页上下羽化封面硬切重叠）。
+    bool fadeOutNearEnd = false,
+    /// 渐隐起始进度（曲线变换后的 t，0~1），默认 0.62。
+    double fadeOutStart = 0.62,
+    /// 进入渐隐区间时回调一次（用于提前显示播放页封面做交叉溶解）。
+    VoidCallback? onFadeOutStarted,
   }) {
     final overlay = Overlay.maybeOf(context);
 
@@ -113,15 +123,29 @@ class KohaneCoverFlight {
 
             final radius = BorderRadius.lerp(sourceRadius, targetRadius, t)!;
 
+            // 接近终点渐隐：t 从 fadeOutStart → 1.0，透明度 1 → 0。
+            double opacity = 1.0;
+            if (fadeOutNearEnd && fadeOutStart < 1.0) {
+              if (t <= fadeOutStart) {
+                opacity = 1.0;
+              } else {
+                opacity = (1.0 - (t - fadeOutStart) / (1.0 - fadeOutStart))
+                    .clamp(0.0, 1.0);
+              }
+            }
+
             return Positioned(
               left: rect.left,
               top: rect.top,
               width: rect.width,
               height: rect.height,
               child: IgnorePointer(
-                child: ClipRRect(
-                  borderRadius: radius,
-                  child: SizedBox.expand(child: child),
+                child: Opacity(
+                  opacity: opacity,
+                  child: ClipRRect(
+                    borderRadius: radius,
+                    child: SizedBox.expand(child: child),
+                  ),
                 ),
               ),
             );
@@ -137,20 +161,34 @@ class KohaneCoverFlight {
     // 飞行接近终点（约接触圆盘）时通知中央圆盘做弹跳缩放，
     // 略早于 completed，让放大与落地叠在同一瞬间。
     var arrivalNotified = false;
+    var fadeOutStarted = false;
 
     controller.addListener(() {
-      if (!arrivalNotified && controller.value >= 0.88) {
+      final raw = controller.value;
+      final t = curve.transform(raw);
+
+      if (notifyDiscOnArrival && !arrivalNotified && raw >= 0.88) {
         arrivalNotified = true;
         KohaneDiscCoverSlot.notifyCoverArrived();
+      }
+
+      if (fadeOutNearEnd &&
+          !fadeOutStarted &&
+          t >= fadeOutStart) {
+        fadeOutStarted = true;
+        onFadeOutStarted?.call();
       }
     });
 
     controller.addStatusListener((status) {
       if (status == AnimationStatus.completed) {
-        // 若因曲线提前结束未触发，兜底再通知一次（内部去重由监听方自行处理）。
-        if (!arrivalNotified) {
+        if (notifyDiscOnArrival && !arrivalNotified) {
           arrivalNotified = true;
           KohaneDiscCoverSlot.notifyCoverArrived();
+        }
+        if (fadeOutNearEnd && !fadeOutStarted) {
+          fadeOutStarted = true;
+          onFadeOutStarted?.call();
         }
         entry.remove();
         controller.dispose();
@@ -274,6 +312,51 @@ class KohaneDiscCoverSlot {
   static final GlobalKey artworkKey = GlobalKey(
     debugLabel: 'kohane-disc-cover',
   );
+
+  /// 播放详情页中间封面区域 Key，供圆盘 ↔ 播放页共享元素飞行读取终点/起点。
+  static final GlobalKey playerCoverKey = GlobalKey(
+    debugLabel: 'kohane-player-cover',
+  );
+
+  /// 播放页封面是否显示。
+  ///
+  /// 圆盘飞入播放页期间先隐藏，落地后显示，避免与飞行层叠闪白。
+  /// 播放页返回圆盘时同样先隐藏再飞。
+  static final ValueNotifier<bool> playerCoverVisible = ValueNotifier<bool>(
+    true,
+  );
+
+  /// 底部圆盘封面是否显示（飞行离场/返场期间可临时隐藏）。
+  static final ValueNotifier<bool> discCoverVisible = ValueNotifier<bool>(true);
+
+  /// 播放页请求关闭（系统返回 / 侧滑）时回调。
+  /// 由 MusicPlayerPage 注册，执行封面飞回后再 pop。
+  static VoidCallback? onPlayerCloseRequested;
+
+  /// 估算播放页中间封面的全局矩形（与 MusicPlayerPage 布局参数一致）。
+  ///
+  /// 用于 push 后首帧尚未完成布局时的飞行终点兜底。
+  static Rect estimatePlayerCoverRect(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final padding = MediaQuery.paddingOf(context);
+    final topBarHeight = padding.top + 56.0;
+    const bottomControlsHeight = 300.0;
+    return Rect.fromLTRB(
+      0,
+      topBarHeight,
+      size.width,
+      size.height - bottomControlsHeight,
+    );
+  }
+
+  /// 读取播放页封面当前全局矩形。
+  static Rect? get playerCoverRect {
+    final renderObject = playerCoverKey.currentContext?.findRenderObject();
+    if (renderObject is! RenderBox || !renderObject.attached) {
+      return null;
+    }
+    return renderObject.localToGlobal(Offset.zero) & renderObject.size;
+  }
 
   /// 封面飞行接触圆盘时的监听列表。
   ///

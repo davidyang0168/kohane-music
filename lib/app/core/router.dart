@@ -47,8 +47,42 @@ List<RouteBase> _routes = [
 
   // ============================================================
   // 播放页主页
+  //
+  // 方案 B：自下而上轻微滑入 + 淡入；返回时反向下滑淡出。
+  // 仅使用路由页过渡，不使用 Overlay 封面飞行，
+  // 避免返回时飞行层残留/循环导致无法点击。
   // ============================================================
-  GoRoute(path: '/player', builder: (context, state) => PlayerMainPage()),
+  GoRoute(
+    path: '/player',
+    pageBuilder: (context, state) {
+      return CustomTransitionPage<void>(
+        key: state.pageKey,
+        child: const PlayerMainPage(),
+        transitionDuration: const Duration(milliseconds: 340),
+        reverseTransitionDuration: const Duration(milliseconds: 280),
+        barrierColor: Colors.black,
+        opaque: true,
+        transitionsBuilder: (context, animation, secondaryAnimation, child) {
+          final curved = CurvedAnimation(
+            parent: animation,
+            curve: Curves.easeOutCubic,
+            reverseCurve: Curves.easeInCubic,
+          );
+          return FadeTransition(
+            opacity: curved,
+            child: SlideTransition(
+              // 自下而上约 12% 屏高，手感接近面板升起，又不至于拖沓。
+              position: Tween<Offset>(
+                begin: const Offset(0, 0.12),
+                end: Offset.zero,
+              ).animate(curved),
+              child: ColoredBox(color: Colors.black, child: child),
+            ),
+          );
+        },
+      );
+    },
+  ),
 ];
 
 // ============================================================

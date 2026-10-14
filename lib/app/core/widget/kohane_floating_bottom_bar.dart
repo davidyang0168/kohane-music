@@ -332,25 +332,41 @@ class _CustomFloatingBottomBarState extends State<KohaneFloatingBottomBar>
                     //
                     // Key 挂在整颗圆盘外层（无 RotationTransition / 点击缩放），
                     // 供封面飞行动画读取稳定的全局矩形，避免旋转相位导致坐标漂移。
+                    //
+                    // discCoverVisible：圆盘 ↔ 播放页飞行期间临时隐藏，
+                    // 避免与 Overlay 飞行层叠导致闪白。
                     Positioned(
                       top: widget.centerTopOffset,
                       child: KeyedSubtree(
                         key: KohaneDiscCoverSlot.artworkKey,
-                        child:
-                            widget.customCenterWidget ??
-                            RotatingAlbumDisk(
-                              size: widget.centerSize,
-                              isPlaying: widget.isPlaying,
-                              progress: widget.progress,
-                              progressColor:
-                                  widget.progressColor ??
-                                  Colors.black.withOpacity(0.6),
-                              progressBackgroundColor:
-                                  widget.progressBackgroundColor ??
-                                  Colors.black12,
-                              artwork: widget.centerArtwork,
-                              onTap: widget.onCenterTap,
-                            ),
+                        child: ValueListenableBuilder<bool>(
+                          valueListenable:
+                              KohaneDiscCoverSlot.discCoverVisible,
+                          builder: (context, visible, child) {
+                            return Opacity(
+                              opacity: visible ? 1 : 0,
+                              child: IgnorePointer(
+                                ignoring: !visible,
+                                child: child,
+                              ),
+                            );
+                          },
+                          child:
+                              widget.customCenterWidget ??
+                              RotatingAlbumDisk(
+                                size: widget.centerSize,
+                                isPlaying: widget.isPlaying,
+                                progress: widget.progress,
+                                progressColor:
+                                    widget.progressColor ??
+                                    Colors.black.withOpacity(0.6),
+                                progressBackgroundColor:
+                                    widget.progressBackgroundColor ??
+                                    Colors.black12,
+                                artwork: widget.centerArtwork,
+                                onTap: widget.onCenterTap,
+                              ),
+                        ),
                       ),
                     ),
                   ],

@@ -225,7 +225,7 @@ class _MusicBottomNavigationBarPageState
     );
   }
 
-  /// 中央唱片点击事件。
+  /// 中央唱片点击事件：进入播放详情页（路由上滑淡入，无封面飞行）。
   void _onCenterTap() {
     context.push('/player');
   }

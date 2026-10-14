@@ -145,10 +145,11 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
         if (didPop) {
           return;
         }
+        // 歌词页锁定时不允许返回；其余情况由系统/导航正常 pop（无飞回动画）。
       },
 
       child: Scaffold(
-        backgroundColor: Colors.transparent,
+        backgroundColor: Colors.black,
 
         body: PageView(
           controller: _pageController,

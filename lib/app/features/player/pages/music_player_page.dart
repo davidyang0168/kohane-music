@@ -7,9 +7,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/play_mode.dart';
 import '../player_provider.dart';
+import '../../../core/widget/kohane_cover_flight.dart';
 import '../../../core/widget/kohane_toast.dart';
 import '../../favorite/data/repositories/favorite_repository.dart';
 import '../../favorite/presentation/providers/favorite_provider.dart';
+import '../../songs/data/models/song_model.dart';
 import '../../songs/data/models/song_source.dart';
 
 /// 音乐播放器页面。
@@ -54,6 +56,12 @@ class _MusicPlayerPageState extends ConsumerState<MusicPlayerPage>
   @override
   bool get wantKeepAlive => true;
 
+  /// 当前封面加载 Future（按歌曲 id 缓存，避免 rebuild 重复读盘闪白）。
+  Future<_CoverBytes>? _coverFuture;
+
+  /// 与 [_coverFuture] 对应的歌曲 id。
+  String? _coverSongId;
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
@@ -82,6 +90,9 @@ class _MusicPlayerPageState extends ConsumerState<MusicPlayerPage>
 
     final String? extension = song?.extension;
 
+    final fallbackCoverPath =
+        song?.coverThumbnailPath ?? song?.coverOriginalPath;
+
     return songAsync.when(
       loading: () {
         return _buildPage(
@@ -89,6 +100,7 @@ class _MusicPlayerPageState extends ConsumerState<MusicPlayerPage>
           artist: artist,
           highResCover: null,
           blurCover: null,
+          fallbackCoverPath: fallbackCoverPath,
           isPlaying: isPlaying,
           position: position,
           duration: Duration.zero,
@@ -103,6 +115,7 @@ class _MusicPlayerPageState extends ConsumerState<MusicPlayerPage>
           artist: '未知歌手',
           highResCover: null,
           blurCover: null,
+          fallbackCoverPath: null,
           isPlaying: isPlaying,
           position: position,
           duration: Duration.zero,
@@ -118,6 +131,7 @@ class _MusicPlayerPageState extends ConsumerState<MusicPlayerPage>
             artist: '未知歌手',
             highResCover: null,
             blurCover: null,
+            fallbackCoverPath: null,
             isPlaying: isPlaying,
             position: position,
             duration: Duration.zero,
@@ -127,8 +141,14 @@ class _MusicPlayerPageState extends ConsumerState<MusicPlayerPage>
           );
         }
 
+        // 仅在歌曲切换时重新加载封面，避免 FutureBuilder 每次 rebuild 闪白。
+        if (_coverSongId != song.id) {
+          _coverSongId = song.id;
+          _coverFuture = _loadCover(song);
+        }
+
         return FutureBuilder<_CoverBytes>(
-          future: _loadCover(song),
+          future: _coverFuture,
           builder: (context, snapshot) {
             final cover = snapshot.data;
 
@@ -137,6 +157,8 @@ class _MusicPlayerPageState extends ConsumerState<MusicPlayerPage>
               artist: artist,
               highResCover: cover?.highRes,
               blurCover: cover?.blur,
+              fallbackCoverPath:
+                  song.coverThumbnailPath ?? song.coverOriginalPath,
               isPlaying: isPlaying,
               position: position,
               duration: _parseDuration(song.duration),
@@ -159,6 +181,7 @@ class _MusicPlayerPageState extends ConsumerState<MusicPlayerPage>
     required String artist,
     required Uint8List? highResCover,
     required Uint8List? blurCover,
+    required String? fallbackCoverPath,
     required bool isPlaying,
     required Duration position,
     required Duration duration,
@@ -183,18 +206,30 @@ class _MusicPlayerPageState extends ConsumerState<MusicPlayerPage>
     bottomStop = bottomStop.clamp(topStop + 0.1, 1.0);
 
     return Scaffold(
-      backgroundColor: Colors.transparent,
+      backgroundColor: Colors.black,
       body: Stack(
         children: [
           Positioned.fill(
-            child: RepaintBoundary(child: _buildBlurBackground(blurCover)),
+            child: RepaintBoundary(
+              child: _buildBlurBackground(blurCover, fallbackCoverPath),
+            ),
           ),
           Positioned(
             top: topBarHeight,
             bottom: bottomControlsHeight,
             left: 0,
             right: 0,
-            child: RepaintBoundary(child: _buildCenterCover(highResCover)),
+            // 封面始终显示；进入/返回仅走路由页过渡，不再用 Overlay 飞行
+            // 隐藏封面，避免 visible 状态残留导致封面消失、页面像卡死。
+            child: KeyedSubtree(
+              key: KohaneDiscCoverSlot.playerCoverKey,
+              child: RepaintBoundary(
+                child: _buildCenterCover(
+                  highResCover,
+                  fallbackPath: fallbackCoverPath,
+                ),
+              ),
+            ),
           ),
           Positioned.fill(
             child: IgnorePointer(
@@ -243,7 +278,7 @@ class _MusicPlayerPageState extends ConsumerState<MusicPlayerPage>
   // 封面
   // =================================================================
 
-  Future<_CoverBytes> _loadCover(dynamic song) async {
+  Future<_CoverBytes> _loadCover(SongModel song) async {
     Uint8List? highRes;
     Uint8List? blur;
 
@@ -318,10 +353,39 @@ class _MusicPlayerPageState extends ConsumerState<MusicPlayerPage>
   // 中间封面
   // =================================================================
 
-  Widget _buildCenterCover(Uint8List? highResBytes) {
-    if (highResBytes == null) {
-      return const Center(
-        child: Icon(Icons.music_note, size: 80, color: Colors.white24),
+  Widget _buildCenterCover(
+    Uint8List? highResBytes, {
+    String? fallbackPath,
+  }) {
+    // 高清字节未就绪时，先用本地文件路径占位，避免白屏/白图标闪烁。
+    final Widget imageChild;
+    if (highResBytes != null) {
+      imageChild = Image.memory(
+        highResBytes,
+        width: double.infinity,
+        height: double.infinity,
+        fit: BoxFit.cover,
+        alignment: Alignment.center,
+        gaplessPlayback: true,
+        cacheWidth: 800,
+      );
+    } else if (fallbackPath != null &&
+        fallbackPath.isNotEmpty &&
+        File(fallbackPath).existsSync()) {
+      imageChild = Image.file(
+        File(fallbackPath),
+        width: double.infinity,
+        height: double.infinity,
+        fit: BoxFit.cover,
+        alignment: Alignment.center,
+        gaplessPlayback: true,
+      );
+    } else {
+      imageChild = const ColoredBox(
+        color: Colors.black,
+        child: Center(
+          child: Icon(Icons.music_note, size: 80, color: Colors.white24),
+        ),
       );
     }
 
@@ -330,33 +394,17 @@ class _MusicPlayerPageState extends ConsumerState<MusicPlayerPage>
         return const LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-
           colors: [
             Colors.transparent,
             Colors.black,
             Colors.black,
             Colors.transparent,
           ],
-
           stops: [0.0, 0.35, 0.55, 1.0],
         ).createShader(bounds);
       },
-
       blendMode: BlendMode.dstIn,
-
-      child: Image.memory(
-        highResBytes,
-
-        width: double.infinity,
-        height: double.infinity,
-
-        fit: BoxFit.cover,
-        alignment: Alignment.center,
-
-        gaplessPlayback: true,
-
-        cacheWidth: 800,
-      ),
+      child: imageChild,
     );
   }
 
@@ -381,8 +429,33 @@ class _MusicPlayerPageState extends ConsumerState<MusicPlayerPage>
   // 这样模糊后的边缘永远不会露出黑边。
   // =================================================================
 
-  Widget _buildBlurBackground(Uint8List? blurBytes) {
-    if (blurBytes == null) {
+  Widget _buildBlurBackground(
+    Uint8List? blurBytes, [
+    String? fallbackPath,
+  ]) {
+    final Widget imageChild;
+    if (blurBytes != null) {
+      imageChild = Image.memory(
+        blurBytes,
+        width: double.infinity,
+        height: double.infinity,
+        fit: BoxFit.cover,
+        alignment: Alignment.center,
+        gaplessPlayback: true,
+        cacheWidth: 300,
+      );
+    } else if (fallbackPath != null &&
+        fallbackPath.isNotEmpty &&
+        File(fallbackPath).existsSync()) {
+      imageChild = Image.file(
+        File(fallbackPath),
+        width: double.infinity,
+        height: double.infinity,
+        fit: BoxFit.cover,
+        alignment: Alignment.center,
+        gaplessPlayback: true,
+      );
+    } else {
       return const ColoredBox(color: Colors.black);
     }
 
@@ -395,23 +468,9 @@ class _MusicPlayerPageState extends ConsumerState<MusicPlayerPage>
         // 1.15 可以避免左右边缘露底。
         // -------------------------------------------------------------
         scale: 2,
-
         child: ImageFiltered(
           imageFilter: ImageFilter.blur(sigmaX: 50, sigmaY: 50),
-
-          child: Image.memory(
-            blurBytes,
-
-            width: double.infinity,
-            height: double.infinity,
-
-            fit: BoxFit.cover,
-            alignment: Alignment.center,
-
-            gaplessPlayback: true,
-
-            cacheWidth: 300,
-          ),
+          child: imageChild,
         ),
       ),
     );
