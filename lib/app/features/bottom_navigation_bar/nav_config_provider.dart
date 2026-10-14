@@ -128,3 +128,101 @@ class BottomNavConfigNotifier extends AsyncNotifier<List<String>> {
     return List.of(defaultConfig);
   }
 }
+
+/// 圆盘位置配置 Provider（纯圆盘模式：导航只配置 1 个页面时）。
+///
+/// 值为圆盘中心坐标（逻辑像素，相对屏幕左上角），
+/// null 表示未自定义（底部导航栏使用默认位置）。
+///
+/// 持久化在 app_settings 表的 bottom_nav_disc_position 字段
+/// （JSON：{"x":..,"y":..}，'{}' 表示未设置）。
+/// 记录的初始化在 AppDatabase，本类只负责更新 value。
+final bottomNavDiscPositionProvider =
+    AsyncNotifierProvider<BottomNavDiscPositionNotifier, Offset?>(
+      BottomNavDiscPositionNotifier.new,
+    );
+
+class BottomNavDiscPositionNotifier extends AsyncNotifier<Offset?> {
+  static const String _key = 'bottom_nav_disc_position';
+
+  @override
+  Future<Offset?> build() async {
+    final raw = await SettingsDatabase().getSetting(_key);
+
+    return _parse(raw);
+  }
+
+  /// 保存圆盘位置。
+  ///
+  /// [position] 为 null 时写回 '{}'（恢复默认位置）。
+  Future<void> save(Offset? position) async {
+    state = AsyncData(position);
+
+    final value = position == null
+        ? '{}'
+        : jsonEncode({'x': position.dx, 'y': position.dy});
+
+    await SettingsDatabase().updateSettingValue(key: _key, value: value);
+  }
+
+  Offset? _parse(String? raw) {
+    if (raw == null || raw.isEmpty) {
+      return null;
+    }
+
+    try {
+      final decoded = jsonDecode(raw);
+
+      if (decoded is! Map) {
+        return null;
+      }
+
+      final x = (decoded['x'] as num?)?.toDouble();
+      final y = (decoded['y'] as num?)?.toDouble();
+
+      if (x == null || y == null) {
+        return null;
+      }
+
+      return Offset(x, y);
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+/// 圆盘吸边露出比例 Provider（纯圆盘模式）。
+///
+/// 0.5 = 吸边后圆盘露出一半（圆心正好在屏幕边缘），
+/// 取值范围 0.1 ~ 0.9，非法值回退默认 0.5。
+///
+/// 持久化在 app_settings 表的 bottom_nav_disc_edge_ratio 字段。
+/// 记录的初始化在 AppDatabase，本类只负责更新 value。
+final bottomNavDiscEdgeRatioProvider =
+    AsyncNotifierProvider<BottomNavDiscEdgeRatioNotifier, double>(
+      BottomNavDiscEdgeRatioNotifier.new,
+    );
+
+class BottomNavDiscEdgeRatioNotifier extends AsyncNotifier<double> {
+  static const String _key = 'bottom_nav_disc_edge_ratio';
+
+  /// 默认露出比例：吸边后圆盘露出一半。
+  static const double defaultRatio = 0.5;
+
+  @override
+  Future<double> build() async {
+    final raw = await SettingsDatabase().getSetting(_key);
+
+    final value = double.tryParse(raw ?? '') ?? defaultRatio;
+
+    return value.clamp(0.1, 0.9);
+  }
+
+  Future<void> save(double ratio) async {
+    final validated = ratio.clamp(0.1, 0.9);
+
+    state = AsyncData(validated);
+
+    await SettingsDatabase().updateSettingValue(key: _key, value: '$validated');
+  }
+}

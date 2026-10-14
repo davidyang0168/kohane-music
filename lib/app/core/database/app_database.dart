@@ -25,10 +25,16 @@ class AppDatabase {
   ///   （底部导航栏配置，JSON 数组）。
   ///   迁移见 [_onUpgrade]，只补缺失记录，已保存的用户配置不动。
   ///
+  /// v3：
+  /// - app_settings 新增 bottom_nav_disc_position
+  ///   （纯圆盘模式圆盘位置，JSON）与
+  ///   bottom_nav_disc_edge_ratio（吸边露出比例）默认记录。
+  ///   迁移见 [_onUpgrade]，只补缺失记录。
+  ///
   /// 注意：
-  /// 之后再修改表结构时，从这里升到 v3 并新增
+  /// 之后再修改表结构时，从这里升到 v4 并新增
   /// onUpgrade 中的迁移块，恢复增量升级流程。
-  static const int _databaseVersion = 2;
+  static const int _databaseVersion = 3;
 
   Database? _db;
 
@@ -387,10 +393,24 @@ class AppDatabase {
     // 记录的初始化统一放在这里（AppDatabase），
     // BottomNavConfigNotifier.save 只负责更新 value。
     // 值为分支 id 的 JSON 数组，顺序即底部导航从左到右的顺序，
-    // 数量只能为 2 或 4，非法时读取侧回退默认配置。
+    // 数量只能为 1、2 或 4，非法时读取侧回退默认配置。
     // ============================================================
 
     await _insertBottomNavItemsDefault(db);
+
+    // ============================================================
+    // 纯圆盘模式配置
+    //
+    // 导航栏只配置 1 个页面时，底部只剩中央圆盘：
+    // - bottom_nav_disc_position：圆盘中心坐标（JSON，'{}' 表示未设置）
+    // - bottom_nav_disc_edge_ratio：圆盘吸边后的露出比例
+    //
+    // 记录的初始化统一放在这里（AppDatabase），
+    // BottomNavDiscPositionNotifier / BottomNavDiscEdgeRatioNotifier
+    // 只负责更新 value。
+    // ============================================================
+
+    await _insertBottomNavDiscDefaults(db);
 
     // ============================================================
     // 默认扫描目录
@@ -514,14 +534,14 @@ class AppDatabase {
   /// v1 → v2：
   /// - app_settings 补插 bottom_nav_items 默认记录。
   ///
+  /// v2 → v3：
+  /// - app_settings 补插 bottom_nav_disc_position 与
+  ///   bottom_nav_disc_edge_ratio 默认记录。
+  ///
   /// 只补缺失记录：
   /// 已有该 key（用户保存过配置）时不做任何事，
   /// 避免覆盖用户数据。
-  Future<void> _onUpgrade(
-    Database db,
-    int oldVersion,
-    int newVersion,
-  ) async {
+  Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
     if (oldVersion < 2) {
       final rows = await db.query(
         'app_settings',
@@ -532,6 +552,10 @@ class AppDatabase {
       if (rows.isEmpty) {
         await _insertBottomNavItemsDefault(db);
       }
+    }
+
+    if (oldVersion < 3) {
+      await _insertBottomNavDiscDefaults(db);
     }
   }
 
@@ -546,8 +570,50 @@ class AppDatabase {
       'full_description':
           '底部导航栏显示的分支列表（JSON 数组，值为 home / playlist /'
           ' song_list / setting），顺序即底部导航从左到右的顺序，'
-          ' 数量只能为 2 或 4，非法时读取侧回退默认配置。',
+          ' 数量只能为 1、2 或 4（1 个时只显示中央圆盘），'
+          ' 非法时读取侧回退默认配置。',
     });
+  }
+
+  /// 插入纯圆盘模式的两条默认记录。
+  ///
+  /// 已存在的 key 不覆盖（用户数据优先），
+  /// [_onCreate]（新安装）与 [_onUpgrade]（v2 老库迁移）共用。
+  Future<void> _insertBottomNavDiscDefaults(Database db) async {
+    const discKeys = ['bottom_nav_disc_position', 'bottom_nav_disc_edge_ratio'];
+
+    final rows = await db.query(
+      'app_settings',
+      where: 'key IN (?, ?)',
+      whereArgs: discKeys,
+    );
+
+    final existing = rows.map((e) => e['key'] as String).toSet();
+
+    if (!existing.contains('bottom_nav_disc_position')) {
+      await db.insert('app_settings', {
+        'key': 'bottom_nav_disc_position',
+        'value': '{}',
+        'short_description': '圆盘位置',
+        'full_description':
+            '纯圆盘模式（导航只配置 1 个页面）下中央圆盘的中心坐标'
+            ' （JSON：{"x":..,"y":..}，逻辑像素，相对屏幕左上角），'
+            ' 由用户长按拖动、吸边后写入，'
+            " '{}' 表示未设置（使用默认位置）。",
+      });
+    }
+
+    if (!existing.contains('bottom_nav_disc_edge_ratio')) {
+      await db.insert('app_settings', {
+        'key': 'bottom_nav_disc_edge_ratio',
+        'value': '0.5',
+        'short_description': '圆盘吸边露出比例',
+        'full_description':
+            '纯圆盘模式下圆盘拖到屏幕边缘吸附后露出的比例'
+            ' （0.1 ~ 0.9），0.5 表示圆心正好在屏幕边缘、'
+            ' 圆盘露出一半；越大露出越多，越小藏的越多。',
+      });
+    }
   }
 
   /// 数据库降级（空操作）。

@@ -33,9 +33,10 @@ class FloatingBottomNavItem {
 /// - 动态配置多个底部 Tab 导航项
 /// - 顶部凸起中央组件（默认内置通用唱片/音乐播放态动画）
 /// - 挤压/点击弹性交互动画
-/// - 1 个 Tab 时只显示中央圆盘（不渲染胶囊与图标）
+/// - 1 个 Tab 时只显示中央圆盘（不渲染胶囊与图标），
+///   可长按拖动位置，靠近屏幕边缘自动磁力吸边
 /// - 2 个 Tab 时胶囊自动收缩为内容宽度
-/// - 圆盘相对导航条的垂直位置偏移（[centerOffset]）
+/// - 圆盘垂直位置由唯一参数 [centerOffset] 控制
 class KohaneFloatingBottomBar extends StatefulWidget {
   /// 当前选中索引
   final int selectedIndex;
@@ -70,14 +71,35 @@ class KohaneFloatingBottomBar extends StatefulWidget {
   /// 导航栏高度，默认 64.0
   final double height;
 
-  /// 中央组件突出顶部的偏移距离，默认 -14.0
-  final double centerTopOffset;
-
-  /// 中央组件相对导航条中心的垂直偏移，默认 0.0
+  /// 中央组件相对导航条顶部的垂直偏移，默认 -14.0
   ///
-  /// 正值向下，负值向上。
-  /// 例如把圆盘往导航条里压一点，或抬高避开内容区。
+  /// 负值向上凸出导航条（默认突出 14），
+  /// 正值向下压进导航条。
+  ///
+  /// 这是圆盘垂直位置的唯一参数：
+  /// 多 Tab 时决定圆盘相对导航条的位置；
+  /// 单 Tab（纯圆盘模式）且未拖动过时决定默认位置。
   final double centerOffset;
+
+  /// 圆盘中心坐标（逻辑像素，相对导航条区域左上角）。
+  ///
+  /// 只在 [items] 只有 1 项（纯圆盘模式）时使用；
+  /// null 表示未自定义（使用默认位置）。
+  /// 长按拖动、吸边后通过 [onDiscPositionChanged] 回传并持久化。
+  final Offset? discPosition;
+
+  /// 是否允许长按拖动圆盘。
+  ///
+  /// 纯圆盘模式下由调用方开启。
+  final bool discDraggable;
+
+  /// 吸边时的露出比例，默认 0.5（圆盘露出一半）。
+  ///
+  /// 取值 0.1 ~ 0.9：越大露出越多，越小藏的越多。
+  final double discEdgeRatio;
+
+  /// 圆盘拖动结束（吸边完成后）的回调，由调用方持久化。
+  final ValueChanged<Offset>? onDiscPositionChanged;
 
   /// 中央组件尺寸，默认 70.0
   final double centerSize;
@@ -149,9 +171,12 @@ class KohaneFloatingBottomBar extends StatefulWidget {
     this.centerArtwork,
     this.customCenterWidget,
     this.height = 64.0,
-    this.centerTopOffset = -14.0,
-    this.centerOffset = 0.0,
+    this.centerOffset = -14.0,
     this.centerSize = 70.0,
+    this.discPosition,
+    this.discDraggable = false,
+    this.discEdgeRatio = 0.5,
+    this.onDiscPositionChanged,
     this.centerSpacing = 58.0,
     this.margin = const EdgeInsets.only(left: 16, right: 16, bottom: 12),
     this.padding = const EdgeInsets.symmetric(horizontal: 8),
@@ -193,6 +218,18 @@ class _CustomFloatingBottomBarState extends State<KohaneFloatingBottomBar>
   /// 每次 selectedIndex 变化时先记录旧值，
   /// 指示器从旧位置插值到新位置。
   int _previousIndex = 0;
+
+  /// 圆盘拖拽中的实时位置（null = 未在拖拽）。
+  Offset? _dragDiscPosition;
+
+  /// 拖拽起点：手指位置与圆盘中心的差值，
+  /// 保证拖动手感是「抓住圆盘」而不是圆盘瞬移到手指。
+  Offset _discGrabDelta = Offset.zero;
+
+  /// Stack 的测量 Key：
+  /// 把手指的全局坐标转换成导航条区域内的局部坐标，
+  /// 同时提供区域宽高用于吸边计算。
+  final GlobalKey _stackKey = GlobalKey();
 
   @override
   void initState() {
@@ -255,6 +292,12 @@ class _CustomFloatingBottomBarState extends State<KohaneFloatingBottomBar>
   @override
   void didUpdateWidget(covariant KohaneFloatingBottomBar oldWidget) {
     super.didUpdateWidget(oldWidget);
+
+    // 外部持久化位置变化（例如恢复默认设置）后，
+    // 丢弃拖拽缓存，避免旧位置遮挡新位置。
+    if (oldWidget.discPosition != widget.discPosition) {
+      _dragDiscPosition = null;
+    }
 
     // 调用方热更新参数时同步到控制器 / 曲线
     if (oldWidget.slideAnimationDuration != widget.slideAnimationDuration) {
@@ -332,6 +375,7 @@ class _CustomFloatingBottomBarState extends State<KohaneFloatingBottomBar>
               child: SizedBox(
                 height: widget.height,
                 child: Stack(
+                  key: _stackKey,
                   clipBehavior: Clip.none, // 允许顶层中央组件超出顶部边界
                   alignment: Alignment.center,
                   children: [
@@ -353,8 +397,11 @@ class _CustomFloatingBottomBarState extends State<KohaneFloatingBottomBar>
                       else
                         Positioned.fill(child: _buildCapsule(borderRadius)),
 
-                    // 2. 顶层中央凸起组件（默认唱片，也可完全自定义）
-                    _buildCenterDisc(),
+                    // 2. 顶层中央组件
+                    //
+                    // 纯圆盘模式：自由位置、可长按拖动；
+                    // 其他模式：固定在导航条上。
+                    if (discOnly) _buildFreeDisc() else _buildCenterDisc(),
                   ],
                 ),
               ),
@@ -394,47 +441,200 @@ class _CustomFloatingBottomBarState extends State<KohaneFloatingBottomBar>
     );
   }
 
-  /// 顶层中央凸起组件（默认唱片，也可完全自定义）。
+  /// 固定在导航条上的中央组件（多 Tab 模式）。
+  ///
+  /// 垂直位置由 [KohaneFloatingBottomBar.centerOffset] 决定。
+  Widget _buildCenterDisc() {
+    return Positioned(top: widget.centerOffset, child: _discContent());
+  }
+
+  /// 纯圆盘模式（1 个 Tab）下的自由圆盘。
+  ///
+  /// 位置优先级：
+  /// 拖拽中的实时位置 > [KohaneFloatingBottomBar.discPosition] > 默认位置。
+  ///
+  /// 坐标全部是导航条区域内的局部坐标
+  ///（左上角为原点，区域宽高由 LayoutBuilder 提供）。
+  ///
+  /// 注意：不能用 Positioned（Positioned 必须是 Stack 的直接子节点），
+  /// 这里用 Transform.translate 从 Stack 的居中位置
+  /// 平移到目标局部坐标。
+  Widget _buildFreeDisc() {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final region = constraints.biggest;
+
+        final current =
+            _dragDiscPosition ??
+            widget.discPosition ??
+            _defaultDiscPosition(region);
+
+        return Transform.translate(
+          offset: Offset(
+            current.dx - region.width / 2,
+            current.dy - region.height / 2,
+          ),
+          child: _wrapDiscDrag(child: _discContent()),
+        );
+      },
+    );
+  }
+
+  /// 圆盘内容（默认唱片，也可完全自定义）。
   ///
   /// Key 挂在整颗圆盘外层（无 RotationTransition / 点击缩放），
   /// 供封面飞行动画读取稳定的全局矩形，避免旋转相位导致坐标漂移。
   ///
   /// discCoverVisible：圆盘 ↔ 播放页飞行期间临时隐藏，
   /// 避免与 Overlay 飞行层叠导致闪白。
-  ///
-  /// centerOffset：圆盘相对导航条中心的垂直偏移。
-  Widget _buildCenterDisc() {
-    return Positioned(
-      top: widget.centerTopOffset,
-      child: Transform.translate(
-        offset: Offset(0, widget.centerOffset),
-        child: KeyedSubtree(
-          key: KohaneDiscCoverSlot.artworkKey,
-          child: ValueListenableBuilder<bool>(
-            valueListenable: KohaneDiscCoverSlot.discCoverVisible,
-            builder: (context, visible, child) {
-              return Opacity(
-                opacity: visible ? 1 : 0,
-                child: IgnorePointer(ignoring: !visible, child: child),
-              );
-            },
-            child:
-                widget.customCenterWidget ??
-                RotatingAlbumDisk(
-                  size: widget.centerSize,
-                  isPlaying: widget.isPlaying,
-                  progress: widget.progress,
-                  progressColor:
-                      widget.progressColor ?? Colors.black.withOpacity(0.6),
-                  progressBackgroundColor:
-                      widget.progressBackgroundColor ?? Colors.black12,
-                  artwork: widget.centerArtwork,
-                  onTap: widget.onCenterTap,
-                ),
-          ),
-        ),
+  Widget _discContent() {
+    return KeyedSubtree(
+      key: KohaneDiscCoverSlot.artworkKey,
+      child: ValueListenableBuilder<bool>(
+        valueListenable: KohaneDiscCoverSlot.discCoverVisible,
+        builder: (context, visible, child) {
+          return Opacity(
+            opacity: visible ? 1 : 0,
+            child: IgnorePointer(ignoring: !visible, child: child),
+          );
+        },
+        child:
+            widget.customCenterWidget ??
+            RotatingAlbumDisk(
+              size: widget.centerSize,
+              isPlaying: widget.isPlaying,
+              progress: widget.progress,
+              progressColor:
+                  widget.progressColor ?? Colors.black.withOpacity(0.6),
+              progressBackgroundColor:
+                  widget.progressBackgroundColor ?? Colors.black12,
+              artwork: widget.centerArtwork,
+              onTap: widget.onCenterTap,
+            ),
       ),
     );
+  }
+
+  /// 给圆盘包上长按拖动手势（纯圆盘模式 + 调用方允许时生效）。
+  ///
+  /// 短按仍是圆盘自己的点击（打开播放页），
+  /// 长按进入拖拽，与点击识别互不冲突。
+  ///
+  /// 手指的全局坐标通过 [_stackKey] 的 RenderBox
+  /// 转换成导航条区域内的局部坐标后再参与计算。
+  Widget _wrapDiscDrag({required Widget child}) {
+    if (!widget.discDraggable) {
+      return child;
+    }
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onLongPressStart: (details) {
+        final box = _stackRenderBox();
+        if (box == null) {
+          return;
+        }
+
+        final current =
+            _dragDiscPosition ??
+            widget.discPosition ??
+            _defaultDiscPosition(box.size);
+
+        final localFinger = box.globalToLocal(details.globalPosition);
+
+        setState(() {
+          _discGrabDelta = current - localFinger;
+          _dragDiscPosition = current;
+        });
+      },
+      onLongPressMoveUpdate: (details) {
+        final box = _stackRenderBox();
+        if (box == null) {
+          return;
+        }
+
+        setState(() {
+          _dragDiscPosition =
+              box.globalToLocal(details.globalPosition) + _discGrabDelta;
+        });
+      },
+      onLongPressEnd: (_) => _snapDiscToEdge(),
+      onLongPressCancel: () {
+        setState(() {
+          _dragDiscPosition = null;
+        });
+      },
+      child: child,
+    );
+  }
+
+  /// 松手磁力吸边：
+  ///
+  /// 圆盘中心距导航条区域左 / 右 / 下边缘小于阈值时吸附到该边缘，
+  /// 露出比例由 [KohaneFloatingBottomBar.discEdgeRatio] 决定
+  /// （0.5 = 圆心正好在边缘，露出一半）。
+  ///
+  /// 顶部不吸边，只限制圆盘不被完全拖出屏幕。
+  void _snapDiscToEdge() {
+    final box = _stackRenderBox();
+    final position = _dragDiscPosition;
+
+    if (box == null || position == null) {
+      return;
+    }
+
+    final region = box.size;
+    const double snapThreshold = 48.0;
+
+    // 露出比例 → 吸边后圆心距边缘的距离：
+    // 0.5 = 圆心在边缘上（露一半），
+    // 比例越大圆心越靠区域内，露出越多。
+    final double edgeOffset = (widget.discEdgeRatio - 0.5) * widget.centerSize;
+
+    double x = position.dx;
+    double y = position.dy;
+
+    if (x < snapThreshold) {
+      x = edgeOffset;
+    } else if (x > region.width - snapThreshold) {
+      x = region.width - edgeOffset;
+    }
+
+    if (y > region.height - snapThreshold) {
+      y = region.height - edgeOffset;
+    }
+
+    // 顶部不吸边：只保证圆盘大部分留在屏幕内。
+    y = y.clamp(widget.centerSize * 0.25, region.height);
+
+    final snapped = Offset(x, y);
+
+    setState(() {
+      _dragDiscPosition = snapped;
+    });
+
+    widget.onDiscPositionChanged?.call(snapped);
+  }
+
+  /// 圆盘默认位置（导航条区域局部坐标）：
+  /// 水平居中，垂直与多 Tab 模式的视觉位置一致
+  ///（圆盘顶部 = centerOffset）。
+  Offset _defaultDiscPosition(Size region) {
+    final double centerX = region.width / 2;
+    final double centerY = widget.centerOffset + widget.centerSize / 2;
+
+    return Offset(centerX, centerY);
+  }
+
+  /// Stack 的 RenderBox（未布局完成时返回 null）。
+  RenderBox? _stackRenderBox() {
+    final renderObject = _stackKey.currentContext?.findRenderObject();
+
+    if (renderObject is! RenderBox || !renderObject.attached) {
+      return null;
+    }
+
+    return renderObject;
   }
 
   /// 方案二：滑动 + 挤压联动的导航布局。

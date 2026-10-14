@@ -120,12 +120,18 @@ class _BottomNavigationBarViewState
     final playerState = ref.watch(playerControllerProvider);
     final songsAsync = ref.watch(songsProvider);
 
-    // 2. 底部导航配置：分支 id 列表（数量 2 或 4，顺序即显示顺序）。
+    // 2. 底部导航配置：分支 id 列表（数量 1、2 或 4，顺序即显示顺序）。
     //
     // 配置读取完成前先用默认配置，避免首帧闪烁。
     final navConfigAsync = ref.watch(bottomNavConfigProvider);
     final navConfig =
         navConfigAsync.value ?? BottomNavConfigNotifier.defaultConfig;
+
+    // 3. 纯圆盘模式（1 个页面）下的圆盘位置与吸边比例。
+    final discPosition = ref.watch(bottomNavDiscPositionProvider).value;
+    final discEdgeRatio =
+        ref.watch(bottomNavDiscEdgeRatioProvider).value ??
+        BottomNavDiscEdgeRatioNotifier.defaultRatio;
 
     // 获取正在播放状态
     final isPlaying = playerState?.isPlaying ?? false;
@@ -224,6 +230,14 @@ class _BottomNavigationBarViewState
       // 中央唱片封面。
       centerArtwork: _buildCenterArtwork(currentSong),
 
+      // 纯圆盘模式（1 个页面）：圆盘可长按拖动、吸边。
+      discDraggable: navConfig.length == 1,
+      discPosition: discPosition,
+      discEdgeRatio: discEdgeRatio,
+      onDiscPositionChanged: (position) {
+        ref.read(bottomNavDiscPositionProvider.notifier).save(position);
+      },
+
       /// 播放进度颜色。
       ///
       /// 与当前歌曲主色保持一致。
@@ -270,8 +284,6 @@ class _BottomNavigationBarViewState
       /// 选中图标放大的增量，
       /// 建议范围 2 ~ 10。
       iconExpandSize: 10.0,
-      centerTopOffset: 0,
-      centerOffset: -3,
     );
   }
 
