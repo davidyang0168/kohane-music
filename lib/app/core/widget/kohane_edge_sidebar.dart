@@ -7,6 +7,9 @@ import 'package:flutter/services.dart';
 ///
 /// - 从屏幕左边缘向右滑动 → 左侧滑出侧边栏，当前页面被推向右；
 /// - 从屏幕右边缘向左滑动 → 同样从左侧滑出侧边栏；
+/// - 纯圆盘模式（底部导航只配置 1 个页面）下，
+///   页面任意位置右滑也可拖出侧边栏
+///   （见 [KohaneEdgeSidebar.pageSwipeEnabled]）；
 /// - 侧边栏打开后，在侧边栏面板或右侧页面区域向左滑动 → 收起侧边栏；
 /// - 手指从侧边栏滑入右侧页面区域不影响关闭过程（指针跟踪不跨区域失效）；
 /// - 侧边栏打开后，右侧页面被遮罩挡住，无法点击/滑动（但可拖动关闭）；
@@ -61,6 +64,16 @@ class KohaneEdgeSidebar extends StatefulWidget {
     (Icons.person_outline_rounded, '我的'),
   ];
 
+  /// 是否启用「页面任意位置右滑打开侧边栏」。
+  ///
+  /// 仅纯圆盘模式（底部导航只配置 1 个页面）下开启——
+  /// 此时没有 Tab 可点，侧边栏是唯一页面切换入口；
+  /// 配置 2 / 4 个页面时保持关闭，页面内部横向手势
+  /// （金刚区横滚等）完整保留，只有 24dp 边缘条可触发。
+  ///
+  /// 由底部导航视图按当前配置设置。
+  static bool pageSwipeEnabled = false;
+
   /// 请求所有已打开的侧边栏复位（收起）。
   ///
   /// 由底部导航条的 Tab 点击调用。
@@ -77,7 +90,7 @@ class KohaneEdgeSidebar extends StatefulWidget {
 }
 
 /// 手势起点所在的区域。
-enum _SidebarRegion { leftStrip, rightStrip, panel, barrier }
+enum _SidebarRegion { leftStrip, rightStrip, page, panel, barrier }
 
 /// 手势意图。
 enum _SidebarGestureMode { none, opening, closing }
@@ -300,6 +313,23 @@ class _KohaneEdgeSidebarState extends State<KohaneEdgeSidebar>
           return false;
         }
 
+      case _SidebarRegion.page:
+        // 页面任意位置右滑 = 打开侧边栏。
+        //
+        // 仅纯圆盘模式（[KohaneEdgeSidebar.pageSwipeEnabled]）生效：
+        // 此时没有 Tab 可点，侧边栏是唯一页面切换入口；
+        // 且拖动过程中页面本就被侧边栏推开、内容被遮住，
+        // 打开后页面又被遮罩禁用，因此右滑直接接管，
+        // 不做内容手势区分。
+        //
+        // 配置 2 / 4 个页面时该开关关闭，
+        // 这里直接作废手势，页面内部横向滚动不受影响。
+        if (KohaneEdgeSidebar.pageSwipeEnabled && dx > 0 && !_isOpen) {
+          _mode = _SidebarGestureMode.opening;
+        } else {
+          return false;
+        }
+
       case _SidebarRegion.panel:
       case _SidebarRegion.barrier:
         // 面板与遮罩只负责「打开状态向左拖收起」。
@@ -423,20 +453,31 @@ class _KohaneEdgeSidebarState extends State<KohaneEdgeSidebar>
               // ----------------------------------------------------
               // 当前页面：
               // 被侧边栏推向右侧。
+              //
+              // 整个页面都是「右滑打开侧边栏」的触发区：
+              // 关闭状态下从页面任意位置向右拖都会跟手拖出侧边栏。
               // ----------------------------------------------------
               Transform.translate(
                 offset: Offset(progress * sidebarWidth, 0),
-                child: Container(
-                  decoration: BoxDecoration(
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.15),
-                        blurRadius: 16,
-                        offset: const Offset(-4, 0),
-                      ),
-                    ],
+                child: Listener(
+                  behavior: HitTestBehavior.translucent,
+                  onPointerDown: (event) =>
+                      _onRegionPointerDown(event, _SidebarRegion.page),
+                  onPointerMove: _onRegionPointerMove,
+                  onPointerUp: _onRegionPointerUp,
+                  onPointerCancel: _onRegionPointerCancel,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.15),
+                          blurRadius: 16,
+                          offset: const Offset(-4, 0),
+                        ),
+                      ],
+                    ),
+                    child: widget.child,
                   ),
-                  child: widget.child,
                 ),
               ),
 

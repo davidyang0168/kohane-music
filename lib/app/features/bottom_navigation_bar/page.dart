@@ -127,6 +127,10 @@ class _BottomNavigationBarViewState
     final navConfig =
         navConfigAsync.value ?? BottomNavConfigNotifier.defaultConfig;
 
+    // 纯圆盘模式（只配置 1 个页面）下，
+    // 启用「页面任意位置右滑打开侧边栏」。
+    KohaneEdgeSidebar.pageSwipeEnabled = navConfig.length == 1;
+
     // 3. 纯圆盘模式（1 个页面）下的圆盘位置与吸边比例。
     final discPosition = ref.watch(bottomNavDiscPositionProvider).value;
     final discEdgeRatio =
