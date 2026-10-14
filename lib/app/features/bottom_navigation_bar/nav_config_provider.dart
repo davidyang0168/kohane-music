@@ -44,7 +44,10 @@ const List<String> kBottomNavBranchOrder = [
 /// 底部导航栏配置 Provider。
 ///
 /// 配置内容：分支 id 列表，顺序即底部导航从左到右的顺序，
-/// 数量只能为 2 或 4。
+/// 数量只能为 1、2 或 4：
+/// - 1 个：底部栏只显示中央圆盘（Tab 图标与胶囊不渲染）
+/// - 2 个：胶囊收缩为内容宽度
+/// - 4 个：胶囊占满整行
 ///
 /// 持久化在 app_settings 表的 bottom_nav_items 字段（JSON 数组）。
 /// 配置非法（数量不对 / 含未知分支）时回退默认配置。
@@ -108,7 +111,7 @@ class BottomNavConfigNotifier extends AsyncNotifier<List<String>> {
   /// 校验配置：
   /// - 只保留已知的分支 id
   /// - 去重
-  /// - 数量为 2 或 4，否则回退默认配置
+  /// - 数量为 1、2 或 4，否则回退默认配置
   List<String> _validate(List<String> config) {
     final known = <String>[];
 
@@ -118,7 +121,7 @@ class BottomNavConfigNotifier extends AsyncNotifier<List<String>> {
       }
     }
 
-    if (known.length == 2 || known.length == 4) {
+    if (known.length == 1 || known.length == 2 || known.length == 4) {
       return known;
     }
 

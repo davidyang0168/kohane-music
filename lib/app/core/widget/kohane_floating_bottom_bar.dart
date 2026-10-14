@@ -33,8 +33,9 @@ class FloatingBottomNavItem {
 /// - 动态配置多个底部 Tab 导航项
 /// - 顶部凸起中央组件（默认内置通用唱片/音乐播放态动画）
 /// - 挤压/点击弹性交互动画
+/// - 1 个 Tab 时只显示中央圆盘（不渲染胶囊与图标）
 /// - 2 个 Tab 时胶囊自动收缩为内容宽度
-/// - 圆盘相对导航条的水平位置偏移（[centerOffset]）
+/// - 圆盘相对导航条的垂直位置偏移（[centerOffset]）
 class KohaneFloatingBottomBar extends StatefulWidget {
   /// 当前选中索引
   final int selectedIndex;
@@ -72,10 +73,10 @@ class KohaneFloatingBottomBar extends StatefulWidget {
   /// 中央组件突出顶部的偏移距离，默认 -14.0
   final double centerTopOffset;
 
-  /// 中央组件相对导航条中心的水平偏移，默认 0.0
+  /// 中央组件相对导航条中心的垂直偏移，默认 0.0
   ///
-  /// 正值向右，负值向左。
-  /// 例如 2 个 Tab 时把圆盘往某侧挪，或让圆盘避开指示器呼吸区。
+  /// 正值向下，负值向上。
+  /// 例如把圆盘往导航条里压一点，或抬高避开内容区。
   final double centerOffset;
 
   /// 中央组件尺寸，默认 70.0
@@ -170,7 +171,7 @@ class KohaneFloatingBottomBar extends StatefulWidget {
     this.indicatorStretchWidthFactor = 0.15,
     this.indicatorExpandExtent = 16.0,
     this.iconExpandSize = 6.0,
-  }) : assert(items.length >= 2, 'items 必须至少包含 2 项');
+  }) : assert(items.length >= 1, 'items 必须至少包含 1 项');
 
   @override
   State<KohaneFloatingBottomBar> createState() =>
@@ -292,10 +293,15 @@ class _CustomFloatingBottomBarState extends State<KohaneFloatingBottomBar>
   Widget build(BuildContext context) {
     final borderRadius = BorderRadius.circular(widget.height / 2);
 
+    final int itemCount = widget.items.length;
+
+    // 只有 1 个 Tab：不渲染胶囊与图标，只保留中央圆盘。
+    final bool discOnly = itemCount == 1;
+
     // 只有 2 个 Tab 时收缩为内容宽度：
     // 胶囊不再占满整行，宽度按内容公式计算
     // （与 _buildSlidingNavItems 收缩分支的间距公式保持一致）。
-    final bool shrink = widget.items.length == 2;
+    final bool shrink = itemCount == 2;
 
     final double peakIndicatorWidth =
         widget.indicatorMaxWidth * (1 + widget.indicatorStretchWidthFactor);
@@ -308,9 +314,9 @@ class _CustomFloatingBottomBarState extends State<KohaneFloatingBottomBar>
     final double? shrinkWidth = shrink
         ? widget.padding.horizontal +
               shrinkSideInset * 2 +
-              widget.items.length * 28.0 +
+              itemCount * 28.0 +
               widget.centerSize +
-              widget.items.length * shrinkGap
+              itemCount * shrinkGap
         : null;
 
     return Material(
@@ -331,66 +337,24 @@ class _CustomFloatingBottomBarState extends State<KohaneFloatingBottomBar>
                   children: [
                     // 1. 底层胶囊导航栏
                     //
+                    // 1 个 Tab：不渲染（只剩圆盘）；
                     // 2 个 Tab：收缩为内容宽度（Align + 固定宽度）；
                     // 其他数量：保持占满整行（Positioned.fill）。
-                    if (shrink)
-                      Align(
-                        alignment: Alignment.center,
-                        child: SizedBox(
-                          width: shrinkWidth,
-                          height: widget.height,
-                          child: _buildCapsule(borderRadius),
-                        ),
-                      )
-                    else
-                      Positioned.fill(child: _buildCapsule(borderRadius)),
+                    if (!discOnly)
+                      if (shrink)
+                        Align(
+                          alignment: Alignment.center,
+                          child: SizedBox(
+                            width: shrinkWidth,
+                            height: widget.height,
+                            child: _buildCapsule(borderRadius),
+                          ),
+                        )
+                      else
+                        Positioned.fill(child: _buildCapsule(borderRadius)),
 
                     // 2. 顶层中央凸起组件（默认唱片，也可完全自定义）
-                    //
-                    // Key 挂在整颗圆盘外层（无 RotationTransition / 点击缩放），
-                    // 供封面飞行动画读取稳定的全局矩形，避免旋转相位导致坐标漂移。
-                    //
-                    // discCoverVisible：圆盘 ↔ 播放页飞行期间临时隐藏，
-                    // 避免与 Overlay 飞行层叠导致闪白。
-                    //
-                    // centerOffset：圆盘相对导航条中心的水平偏移。
-                    Positioned(
-                      top: widget.centerTopOffset,
-                      child: Transform.translate(
-                        offset: Offset(widget.centerOffset, 0),
-                        child: KeyedSubtree(
-                          key: KohaneDiscCoverSlot.artworkKey,
-                          child: ValueListenableBuilder<bool>(
-                            valueListenable:
-                                KohaneDiscCoverSlot.discCoverVisible,
-                            builder: (context, visible, child) {
-                              return Opacity(
-                                opacity: visible ? 1 : 0,
-                                child: IgnorePointer(
-                                  ignoring: !visible,
-                                  child: child,
-                                ),
-                              );
-                            },
-                            child:
-                                widget.customCenterWidget ??
-                                RotatingAlbumDisk(
-                                  size: widget.centerSize,
-                                  isPlaying: widget.isPlaying,
-                                  progress: widget.progress,
-                                  progressColor:
-                                      widget.progressColor ??
-                                      Colors.black.withOpacity(0.6),
-                                  progressBackgroundColor:
-                                      widget.progressBackgroundColor ??
-                                      Colors.black12,
-                                  artwork: widget.centerArtwork,
-                                  onTap: widget.onCenterTap,
-                                ),
-                          ),
-                        ),
-                      ),
-                    ),
+                    _buildCenterDisc(),
                   ],
                 ),
               ),
@@ -425,6 +389,49 @@ class _CustomFloatingBottomBarState extends State<KohaneFloatingBottomBar>
                   mainAxisAlignment: MainAxisAlignment.spaceAround,
                   children: _buildNavItems(),
                 ),
+        ),
+      ),
+    );
+  }
+
+  /// 顶层中央凸起组件（默认唱片，也可完全自定义）。
+  ///
+  /// Key 挂在整颗圆盘外层（无 RotationTransition / 点击缩放），
+  /// 供封面飞行动画读取稳定的全局矩形，避免旋转相位导致坐标漂移。
+  ///
+  /// discCoverVisible：圆盘 ↔ 播放页飞行期间临时隐藏，
+  /// 避免与 Overlay 飞行层叠导致闪白。
+  ///
+  /// centerOffset：圆盘相对导航条中心的垂直偏移。
+  Widget _buildCenterDisc() {
+    return Positioned(
+      top: widget.centerTopOffset,
+      child: Transform.translate(
+        offset: Offset(0, widget.centerOffset),
+        child: KeyedSubtree(
+          key: KohaneDiscCoverSlot.artworkKey,
+          child: ValueListenableBuilder<bool>(
+            valueListenable: KohaneDiscCoverSlot.discCoverVisible,
+            builder: (context, visible, child) {
+              return Opacity(
+                opacity: visible ? 1 : 0,
+                child: IgnorePointer(ignoring: !visible, child: child),
+              );
+            },
+            child:
+                widget.customCenterWidget ??
+                RotatingAlbumDisk(
+                  size: widget.centerSize,
+                  isPlaying: widget.isPlaying,
+                  progress: widget.progress,
+                  progressColor:
+                      widget.progressColor ?? Colors.black.withOpacity(0.6),
+                  progressBackgroundColor:
+                      widget.progressBackgroundColor ?? Colors.black12,
+                  artwork: widget.centerArtwork,
+                  onTap: widget.onCenterTap,
+                ),
+          ),
         ),
       ),
     );

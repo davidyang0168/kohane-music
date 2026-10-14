@@ -270,8 +270,8 @@ class _BottomNavigationBarViewState
       /// 选中图标放大的增量，
       /// 建议范围 2 ~ 10。
       iconExpandSize: 10.0,
-
       centerTopOffset: 0,
+      centerOffset: -3,
     );
   }
 

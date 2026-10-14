@@ -5,6 +5,7 @@ import '../../../core/widget/kohane_toast.dart';
 import '../../bottom_navigation_bar/nav_config_provider.dart';
 
 
+
 /// 导航栏配置页。
 ///
 /// 调整底部导航显示的页面、顺序与数量（2 个或 4 个）。
@@ -60,7 +61,7 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
                       const Padding(
                         padding: EdgeInsets.only(left: 4, bottom: 4),
                         child: Text(
-                          '底部导航显示 2 个或 4 个页面，顺序即显示顺序',
+                          '底部导航显示 1 个、2 个或 4 个页面，顺序即显示顺序',
                           style: TextStyle(
                             fontSize: 12,
                             color: Color(0xFF636E72),
@@ -177,14 +178,14 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
                     });
                   },
           ),
-          // 移除（至少保留 2 个）。
+          // 移除（至少保留 1 个）。
           //
-          // 数量约束（2 个或 4 个）在保存时校验，
-          // 这里只保证不会删到 2 个以下。
+          // 数量约束（1 个、2 个或 4 个）在保存时校验，
+          // 这里只保证不会删光。
           IconButton(
             icon: const Icon(Icons.remove_circle_outline_rounded, size: 20),
             color: const Color(0xFFFF7675),
-            onPressed: navEdit.length <= 2
+            onPressed: navEdit.length <= 1
                 ? null
                 : () {
                     setState(() {
@@ -222,12 +223,12 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
 
   /// 保存导航配置。
   ///
-  /// 数量必须是 2 个或 4 个，否则提示且不保存。
+  /// 数量必须是 1 个、2 个或 4 个，否则提示且不保存。
   Future<void> _saveNavConfig() async {
     final config = List<String>.of(_navEdit!);
 
-    if (config.length != 2 && config.length != 4) {
-      KohaneToast.warning(context, '导航数量只能是 2 个或 4 个');
+    if (config.length != 1 && config.length != 2 && config.length != 4) {
+      KohaneToast.warning(context, '导航数量只能是 1 个、2 个或 4 个');
       return;
     }
 
