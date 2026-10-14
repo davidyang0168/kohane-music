@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/widget/kohane_cover_flight.dart';
+import '../../core/widget/kohane_edge_sidebar.dart';
 import '../../core/widget/kohane_floating_bottom_bar.dart';
 import '../player/player_provider.dart';
 import '../songs/data/models/song_model.dart';
@@ -65,6 +66,18 @@ class _MusicBottomNavigationBarPageState
     SchedulerBinding.instance.addPersistentFrameCallback((_) {
       KohaneDiscCoverSlot.sample();
     });
+
+    // 注入侧边栏「页面」列表的分支切换回调。
+    KohaneEdgeSidebar.onSelectPage = _onPageSelect;
+  }
+
+  @override
+  void dispose() {
+    // 侧边栏是静态回调，Shell 销毁时清掉，
+    // 避免持有已销毁的导航对象。
+    KohaneEdgeSidebar.onSelectPage = null;
+
+    super.dispose();
   }
 
   @override
@@ -218,9 +231,26 @@ class _MusicBottomNavigationBarPageState
 
   /// 切换分支路由
   void _onTap(int index) {
+    // 点击底部导航条任意按钮时，
+    // 把四个顶级页面上可能打开的侧边栏全部复位。
+    KohaneEdgeSidebar.requestReset();
+
     widget.navigationShell.goBranch(
       index,
       // 如果再次点击当前已选中的 Tab，支持回到该分支的顶层路由
+      initialLocation: index == widget.navigationShell.currentIndex,
+    );
+  }
+
+  /// 侧边栏「页面」列表选中：
+  /// 复位侧边栏并切换分支路由。
+  ///
+  /// 切换逻辑与 [_onTap] 保持一致。
+  void _onPageSelect(int index) {
+    KohaneEdgeSidebar.requestReset();
+
+    widget.navigationShell.goBranch(
+      index,
       initialLocation: index == widget.navigationShell.currentIndex,
     );
   }

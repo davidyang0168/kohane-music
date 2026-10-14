@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../../core/widget/kohane_action_sheet_item.dart';
+import '../../../../core/widget/kohane_edge_sidebar.dart';
 import '../../data/models/song_model.dart';
 import '../../data/models/song_sort_rule.dart';
 import '../../data/models/song_source.dart';
@@ -23,47 +24,53 @@ class SongListPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final songs = ref.watch(songsProvider);
 
-    return songs.when(
-      loading: () => const Scaffold(
-        backgroundColor: Color(0xFFF7F9FC),
-        body: Center(child: CircularProgressIndicator()),
-      ),
-      error: (error, stack) => Scaffold(
-        backgroundColor: const Color(0xFFF7F9FC),
-        body: Center(
-          child: Text(
-            '加载失败：$error',
-            style: TextStyle(fontSize: 14.sp, color: const Color(0xFF636E72)),
+    // 用边缘手势侧边栏包裹：
+    // 左右边缘滑动可拖出侧边栏，
+    // 本分支没有子页面，
+    // 侧边栏手势只作用于这个顶级页面。
+    return KohaneEdgeSidebar(
+      child: songs.when(
+        loading: () => const Scaffold(
+          backgroundColor: Color(0xFFF7F9FC),
+          body: Center(child: CircularProgressIndicator()),
+        ),
+        error: (error, stack) => Scaffold(
+          backgroundColor: const Color(0xFFF7F9FC),
+          body: Center(
+            child: Text(
+              '加载失败：$error',
+              style: TextStyle(fontSize: 14.sp, color: const Color(0xFF636E72)),
+            ),
           ),
         ),
+        data: (list) {
+          // 当前排序规则。
+          //
+          // 加载规则期间先按「默认顺序」显示，
+          // 规则读取完成后自动刷新。
+          final sortRule = SongSortRule.fromId(
+            ref.watch(librarySortRuleProvider).value,
+          );
+
+          return SongListScreen(
+            title: '全部歌曲',
+            description: '本地音乐库与高品质音频收藏',
+            source: SongSource(type: SongSourceType.library), // 本地音乐库类型
+            songList: list,
+            showBackButton: false,
+            headerIcon: Icons.library_music_rounded,
+
+            // 顶栏直接显示当前排序规则（文案 + 图标）。
+            sortLabel: sortRule.label,
+            sortIcon: sortRule.icon,
+
+            // 全部歌曲页提供排序（菜单与歌单页一致）。
+            onSortPressed: () {
+              _showSortMenu(context, ref, list);
+            },
+          );
+        },
       ),
-      data: (list) {
-        // 当前排序规则。
-        //
-        // 加载规则期间先按「默认顺序」显示，
-        // 规则读取完成后自动刷新。
-        final sortRule = SongSortRule.fromId(
-          ref.watch(librarySortRuleProvider).value,
-        );
-
-        return SongListScreen(
-          title: '全部歌曲',
-          description: '本地音乐库与高品质音频收藏',
-          source: SongSource(type: SongSourceType.library), // 本地音乐库类型
-          songList: list,
-          showBackButton: false,
-          headerIcon: Icons.library_music_rounded,
-
-          // 顶栏直接显示当前排序规则（文案 + 图标）。
-          sortLabel: sortRule.label,
-          sortIcon: sortRule.icon,
-
-          // 全部歌曲页提供排序（菜单与歌单页一致）。
-          onSortPressed: () {
-            _showSortMenu(context, ref, list);
-          },
-        );
-      },
     );
   }
 

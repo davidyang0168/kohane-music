@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/widget/kohane_cover_flight.dart';
+import '../../core/widget/kohane_edge_sidebar.dart';
 import '../favorite/presentation/providers/favorite_provider.dart';
 import '../player/models/play_mode.dart';
 import '../songs/data/models/song_source.dart';
@@ -267,17 +268,25 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
       );
     }
 
-    return Scaffold(
-      backgroundColor: const Color(0xFFF8F9FA),
-      appBar: AppBar(
-        title: const Text(
-          '系统歌单',
-          style: TextStyle(color: Colors.black87, fontWeight: FontWeight.bold),
+    // 用边缘手势侧边栏包裹：
+    // 左右边缘滑动可拖出侧边栏，
+    // 子页面（系统歌单详情等）没有此手势。
+    return KohaneEdgeSidebar(
+      child: Scaffold(
+        backgroundColor: const Color(0xFFF8F9FA),
+        appBar: AppBar(
+          title: const Text(
+            '系统歌单',
+            style: TextStyle(
+              color: Colors.black87,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          elevation: 0,
+          centerTitle: false,
         ),
-        elevation: 0,
-        centerTitle: false,
+        body: body,
       ),
-      body: body,
     );
   }
 
@@ -686,8 +695,8 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
         return;
       }
 
-      final renderObject =
-          _radarPlayButtonKey.currentContext?.findRenderObject();
+      final renderObject = _radarPlayButtonKey.currentContext
+          ?.findRenderObject();
 
       if (renderObject is! RenderBox || !renderObject.attached) {
         return;

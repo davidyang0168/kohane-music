@@ -22,6 +22,7 @@ import 'package:kohane/app/features/setting/sync/data/repositories/sync_reposito
 import 'package:kohane/app/features/setting/sync/sync_provider.dart';
 
 import '../../core/widget/kohane_dialog.dart';
+import '../../core/widget/kohane_edge_sidebar.dart';
 import '../user/data/models/user_profile.dart';
 import '../user/user_profile_provider.dart';
 
@@ -62,210 +63,216 @@ class _SettingPageState extends ConsumerState<SettingPage>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFFF7F9FC),
-      appBar: AppBar(
+    // 用边缘手势侧边栏包裹：
+    // 左右边缘滑动可拖出侧边栏，
+    // 子页面（统计、同步设置等）没有此手势。
+    return KohaneEdgeSidebar(
+      child: Scaffold(
         backgroundColor: const Color(0xFFF7F9FC),
-        elevation: 0,
-        centerTitle: false,
-        title: const Text(
-          '我的',
-          style: TextStyle(
-            color: Color(0xFF2D3436),
-            fontSize: 24,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-      ),
-      body: CustomScrollView(
-        slivers: [
-          SliverPadding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            sliver: SliverList(
-              delegate: SliverChildListDelegate([
-                // 1. 用户个人头部区域
-                _buildUserProfileCard(context),
-                const SizedBox(height: 16),
-
-                // 2. 我的音乐 (网格快捷入口)
-                _buildSectionHeader('我的音乐'),
-                const SizedBox(height: 8),
-                _buildQuickAccessGrid(context),
-                const SizedBox(height: 20),
-
-                // 3. 数据统计 (独立卡片)
-                _buildSectionHeader('数据分析'),
-                const SizedBox(height: 8),
-                _buildCardGroup([
-                  _buildListTile(
-                    icon: Icons.bar_chart_rounded,
-                    iconBgColor: const Color(0xFFFF7675),
-                    title: '数据统计',
-                    subtitle: '查看你的听歌偏好与时长统计',
-                    onTap: () {
-                      // 跳转数据统计
-                      context.push('/setting/statistics');
-                    },
-                  ),
-                ]),
-                const SizedBox(height: 20),
-
-                // 4. 设置
-                _buildSectionHeader('应用设置'),
-                const SizedBox(height: 8),
-                _buildCardGroup([
-                  _buildListTile(
-                    icon: Icons.play_circle_outline_rounded,
-                    iconBgColor: const Color(0xFF0984E3),
-                    title: '播放设置',
-                    subtitle: '有效播放阈值与首页推荐数量',
-                    onTap: () {
-                      // 打开播放设置页（内联滑杆直接修改配置）
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => const PlaybackSettingsPage(),
-                        ),
-                      );
-                    },
-                  ),
-                  _buildDivider(),
-                  // _buildListTile(
-                  //   icon: Icons.color_lens_outlined,
-                  //   iconBgColor: const Color(0xFFFD79A8),
-                  //   title: '外观设置',
-                  //   onTap: () {},
-                  // ),
-                  // _buildDivider(),
-                  _buildListTile(
-                    icon: Icons.subtitles_outlined,
-                    iconBgColor: const Color(0xFF6C5CE7),
-                    title: '歌词设置',
-                    subtitle: '设置播放页的歌词展示样式',
-                    onTap: () {
-                      context.push('/setting/lyrics');
-                    },
-                  ),
-                  _buildDivider(),
-                  _buildListTile(
-                    icon: Icons.sync_rounded,
-                    iconBgColor: const Color(0xFF00B894),
-                    title: '同步设置',
-                    subtitle: 'WebDAV 备份与恢复数据',
-                    onTap: () {
-                      context.push('/setting/sync');
-                    },
-                  ),
-                  // _buildDivider(),
-                  // _buildListTile(
-                  //   icon: Icons.equalizer_rounded,
-                  //   iconBgColor: const Color(0xFF00B894),
-                  //   title: '音频设置',
-                  //   onTap: () {},
-                  // ),
-                  // _buildDivider(),
-                  // _buildListTile(
-                  //   icon: Icons.sd_storage_outlined,
-                  //   iconBgColor: const Color(0xFFFDCB6E),
-                  //   title: '存储管理',
-                  //   onTap: () {},
-                  // ),
-                  // _buildDivider(),
-                  // _buildListTile(
-                  //   icon: Icons.security_rounded,
-                  //   iconBgColor: const Color(0xFFE84393),
-                  //   title: '权限管理',
-                  //   onTap: () {},
-                  // ),
-                ]),
-                const SizedBox(height: 20),
-
-                // 5. 备份与恢复
-                _buildSectionHeader('备份与恢复'),
-                const SizedBox(height: 8),
-                _buildCardGroup([
-                  _buildListTile(
-                    icon: Icons.archive_outlined,
-                    iconBgColor: const Color(0xFF00B894),
-                    title: '备份到文件',
-                    subtitle: '将数据库与头像、卡片背景打包为 zip 保存',
-                    onTap: () => LocalBackupFlow.backupToFile(context, ref),
-                  ),
-                  _buildDivider(),
-                  _buildListTile(
-                    icon: Icons.restore_rounded,
-                    iconBgColor: const Color(0xFFE17055),
-                    title: '从文件恢复',
-                    subtitle: '选择备份 zip，覆盖恢复当前数据',
-                    onTap: () => LocalBackupFlow.restoreFromFile(context, ref),
-                  ),
-                ]),
-                const SizedBox(height: 20),
-
-                // 6. 音乐库管理
-                _buildSectionHeader('音乐库管理'),
-                const SizedBox(height: 8),
-                _buildCardGroup([
-                  // 完美保留原有 ScanFile.handle(context, ref) 逻辑
-                  _buildListTile(
-                    icon: Icons.find_in_page_rounded,
-                    iconBgColor: const Color(0xFF6C5CE7),
-                    title: '扫描音乐',
-                    subtitle: '扫描本地音频文件',
-                    onTap: () {
-                      // 打开扫描范围页面，在该页面内开始扫描
-                      context.push('/setting/scan_directories');
-                    },
-                  ),
-                  _buildDivider(),
-                  _buildListTile(
-                    icon: Icons.build_circle_outlined,
-                    iconBgColor: const Color(0xFF0984E3),
-                    title: '修复索引',
-                    subtitle: '文件移动或重命名后，手动重新配对',
-                    onTap: () {
-                      context.push('/setting/repair_index');
-                    },
-                  ),
-                  _buildDivider(),
-                  _buildListTile(
-                    icon: Icons.image_outlined,
-                    iconBgColor: const Color(0xFFFDCB6E),
-                    title: '重建封面缓存',
-                    subtitle: '封面丢失或损坏后，从音频文件重新提取',
-                    onTap: () => CoverRebuildService.run(context, ref),
-                  ),
-                  _buildDivider(),
-                  _buildListTile(
-                    icon: Icons.cleaning_services_rounded,
-                    iconBgColor: const Color(0xFFE17055),
-                    title: '清理数据',
-                    subtitle: '重置本地数据与清理缓存',
-                    onTap: () => _showClearDatabaseDialog(context),
-                  ),
-                ]),
-                const SizedBox(height: 20),
-
-                // 7. 关于
-                _buildSectionHeader('其他'),
-                const SizedBox(height: 8),
-                _buildCardGroup([
-                  _buildListTile(
-                    icon: Icons.info_outline_rounded,
-                    iconBgColor: const Color(0xFFB2BEC3),
-                    title: '关于',
-                    trailingText: 'v1.0.0',
-                    onTap: () {
-                      context.push('/setting/about');
-                    },
-                  ),
-                ]),
-
-                // 统一保留底部 100 像素留白
-                const SizedBox(height: 100),
-              ]),
+        appBar: AppBar(
+          backgroundColor: const Color(0xFFF7F9FC),
+          elevation: 0,
+          centerTitle: false,
+          title: const Text(
+            '我的',
+            style: TextStyle(
+              color: Color(0xFF2D3436),
+              fontSize: 24,
+              fontWeight: FontWeight.bold,
             ),
           ),
-        ],
+        ),
+        body: CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              sliver: SliverList(
+                delegate: SliverChildListDelegate([
+                  // 1. 用户个人头部区域
+                  _buildUserProfileCard(context),
+                  const SizedBox(height: 16),
+
+                  // 2. 我的音乐 (网格快捷入口)
+                  _buildSectionHeader('我的音乐'),
+                  const SizedBox(height: 8),
+                  _buildQuickAccessGrid(context),
+                  const SizedBox(height: 20),
+
+                  // 3. 数据统计 (独立卡片)
+                  _buildSectionHeader('数据分析'),
+                  const SizedBox(height: 8),
+                  _buildCardGroup([
+                    _buildListTile(
+                      icon: Icons.bar_chart_rounded,
+                      iconBgColor: const Color(0xFFFF7675),
+                      title: '数据统计',
+                      subtitle: '查看你的听歌偏好与时长统计',
+                      onTap: () {
+                        // 跳转数据统计
+                        context.push('/setting/statistics');
+                      },
+                    ),
+                  ]),
+                  const SizedBox(height: 20),
+
+                  // 4. 设置
+                  _buildSectionHeader('应用设置'),
+                  const SizedBox(height: 8),
+                  _buildCardGroup([
+                    _buildListTile(
+                      icon: Icons.play_circle_outline_rounded,
+                      iconBgColor: const Color(0xFF0984E3),
+                      title: '播放设置',
+                      subtitle: '有效播放阈值与首页推荐数量',
+                      onTap: () {
+                        // 打开播放设置页（内联滑杆直接修改配置）
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const PlaybackSettingsPage(),
+                          ),
+                        );
+                      },
+                    ),
+                    _buildDivider(),
+                    // _buildListTile(
+                    //   icon: Icons.color_lens_outlined,
+                    //   iconBgColor: const Color(0xFFFD79A8),
+                    //   title: '外观设置',
+                    //   onTap: () {},
+                    // ),
+                    // _buildDivider(),
+                    _buildListTile(
+                      icon: Icons.subtitles_outlined,
+                      iconBgColor: const Color(0xFF6C5CE7),
+                      title: '歌词设置',
+                      subtitle: '设置播放页的歌词展示样式',
+                      onTap: () {
+                        context.push('/setting/lyrics');
+                      },
+                    ),
+                    _buildDivider(),
+                    _buildListTile(
+                      icon: Icons.sync_rounded,
+                      iconBgColor: const Color(0xFF00B894),
+                      title: '同步设置',
+                      subtitle: 'WebDAV 备份与恢复数据',
+                      onTap: () {
+                        context.push('/setting/sync');
+                      },
+                    ),
+                    // _buildDivider(),
+                    // _buildListTile(
+                    //   icon: Icons.equalizer_rounded,
+                    //   iconBgColor: const Color(0xFF00B894),
+                    //   title: '音频设置',
+                    //   onTap: () {},
+                    // ),
+                    // _buildDivider(),
+                    // _buildListTile(
+                    //   icon: Icons.sd_storage_outlined,
+                    //   iconBgColor: const Color(0xFFFDCB6E),
+                    //   title: '存储管理',
+                    //   onTap: () {},
+                    // ),
+                    // _buildDivider(),
+                    // _buildListTile(
+                    //   icon: Icons.security_rounded,
+                    //   iconBgColor: const Color(0xFFE84393),
+                    //   title: '权限管理',
+                    //   onTap: () {},
+                    // ),
+                  ]),
+                  const SizedBox(height: 20),
+
+                  // 5. 备份与恢复
+                  _buildSectionHeader('备份与恢复'),
+                  const SizedBox(height: 8),
+                  _buildCardGroup([
+                    _buildListTile(
+                      icon: Icons.archive_outlined,
+                      iconBgColor: const Color(0xFF00B894),
+                      title: '备份到文件',
+                      subtitle: '将数据库与头像、卡片背景打包为 zip 保存',
+                      onTap: () => LocalBackupFlow.backupToFile(context, ref),
+                    ),
+                    _buildDivider(),
+                    _buildListTile(
+                      icon: Icons.restore_rounded,
+                      iconBgColor: const Color(0xFFE17055),
+                      title: '从文件恢复',
+                      subtitle: '选择备份 zip，覆盖恢复当前数据',
+                      onTap: () =>
+                          LocalBackupFlow.restoreFromFile(context, ref),
+                    ),
+                  ]),
+                  const SizedBox(height: 20),
+
+                  // 6. 音乐库管理
+                  _buildSectionHeader('音乐库管理'),
+                  const SizedBox(height: 8),
+                  _buildCardGroup([
+                    // 完美保留原有 ScanFile.handle(context, ref) 逻辑
+                    _buildListTile(
+                      icon: Icons.find_in_page_rounded,
+                      iconBgColor: const Color(0xFF6C5CE7),
+                      title: '扫描音乐',
+                      subtitle: '扫描本地音频文件',
+                      onTap: () {
+                        // 打开扫描范围页面，在该页面内开始扫描
+                        context.push('/setting/scan_directories');
+                      },
+                    ),
+                    _buildDivider(),
+                    _buildListTile(
+                      icon: Icons.build_circle_outlined,
+                      iconBgColor: const Color(0xFF0984E3),
+                      title: '修复索引',
+                      subtitle: '文件移动或重命名后，手动重新配对',
+                      onTap: () {
+                        context.push('/setting/repair_index');
+                      },
+                    ),
+                    _buildDivider(),
+                    _buildListTile(
+                      icon: Icons.image_outlined,
+                      iconBgColor: const Color(0xFFFDCB6E),
+                      title: '重建封面缓存',
+                      subtitle: '封面丢失或损坏后，从音频文件重新提取',
+                      onTap: () => CoverRebuildService.run(context, ref),
+                    ),
+                    _buildDivider(),
+                    _buildListTile(
+                      icon: Icons.cleaning_services_rounded,
+                      iconBgColor: const Color(0xFFE17055),
+                      title: '清理数据',
+                      subtitle: '重置本地数据与清理缓存',
+                      onTap: () => _showClearDatabaseDialog(context),
+                    ),
+                  ]),
+                  const SizedBox(height: 20),
+
+                  // 7. 关于
+                  _buildSectionHeader('其他'),
+                  const SizedBox(height: 8),
+                  _buildCardGroup([
+                    _buildListTile(
+                      icon: Icons.info_outline_rounded,
+                      iconBgColor: const Color(0xFFB2BEC3),
+                      title: '关于',
+                      trailingText: 'v1.0.0',
+                      onTap: () {
+                        context.push('/setting/about');
+                      },
+                    ),
+                  ]),
+
+                  // 统一保留底部 100 像素留白
+                  const SizedBox(height: 100),
+                ]),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

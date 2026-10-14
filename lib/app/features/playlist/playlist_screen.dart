@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/widget/kohane_action_sheet_item.dart';
 import '../../core/widget/kohane_dialog.dart';
+import '../../core/widget/kohane_edge_sidebar.dart';
 import 'data/models/playlist_model.dart';
 import 'playlist_provider.dart';
 
@@ -32,167 +33,172 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
   Widget build(BuildContext context) {
     final playlistsAsync = ref.watch(playlistsProvider);
 
-    return Scaffold(
-      backgroundColor: const Color(0xFFF7F9FC),
-      appBar: AppBar(
+    // 用边缘手势侧边栏包裹：
+    // 左右边缘滑动可拖出侧边栏，
+    // 子页面（歌单详情等）没有此手势。
+    return KohaneEdgeSidebar(
+      child: Scaffold(
         backgroundColor: const Color(0xFFF7F9FC),
-        elevation: 0,
-        centerTitle: false,
-        title: const Text(
-          '歌单广场',
-          style: TextStyle(
-            color: Color(0xFF2D3436),
-            fontSize: 24,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        actions: [
-          if (!_isBatchMode)
-            Padding(
-              padding: const EdgeInsets.only(right: 12),
-              child: TextButton.icon(
-                style: TextButton.styleFrom(
-                  backgroundColor: const Color(
-                    0xFF6C5CE7,
-                  ).withValues(alpha: 0.1),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
-                  ),
-                ),
-                onPressed: () => _showCreatePlaylistDialog(context),
-                icon: const Icon(
-                  Icons.add_rounded,
-                  size: 20,
-                  color: Color(0xFF6C5CE7),
-                ),
-                label: const Text(
-                  '新建歌单',
-                  style: TextStyle(
-                    color: Color(0xFF6C5CE7),
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-      body: playlistsAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, stack) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Text(
-              '歌单加载失败：$error',
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: Color(0xFF636E72)),
+        appBar: AppBar(
+          backgroundColor: const Color(0xFFF7F9FC),
+          elevation: 0,
+          centerTitle: false,
+          title: const Text(
+            '歌单广场',
+            style: TextStyle(
+              color: Color(0xFF2D3436),
+              fontSize: 24,
+              fontWeight: FontWeight.bold,
             ),
           ),
-        ),
-        data: (playlists) {
-          return CustomScrollView(
-            slivers: [
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        '我的歌单 (${playlists.length})',
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF2D3436),
-                        ),
-                      ),
-                      TextButton.icon(
-                        onPressed: () {
-                          setState(() {
-                            _isBatchMode = !_isBatchMode;
-                            _selectedPlaylistIds.clear();
-                          });
-                        },
-                        icon: Icon(
-                          _isBatchMode
-                              ? Icons.close
-                              : Icons.library_add_check_outlined,
-                          size: 18,
-                          color: const Color(0xFF6C5CE7),
-                        ),
-                        label: Text(
-                          _isBatchMode ? '完成' : '批量管理',
-                          style: const TextStyle(
-                            color: Color(0xFF6C5CE7),
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              if (playlists.isEmpty)
-                const SliverToBoxAdapter(
-                  child: Padding(
-                    padding: EdgeInsets.only(top: 100),
-                    child: Center(
-                      child: Column(
-                        children: [
-                          Icon(
-                            Icons.queue_music_rounded,
-                            size: 64,
-                            color: Color(0xFFD1D5DB),
-                          ),
-                          SizedBox(height: 16),
-                          Text(
-                            '还没有歌单',
-                            style: TextStyle(
-                              fontSize: 16,
-                              color: Color(0xFF636E72),
-                            ),
-                          ),
-                          SizedBox(height: 6),
-                          Text(
-                            '点击右上角创建第一个歌单',
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: Color(0xFFB2BEC3),
-                            ),
-                          ),
-                        ],
-                      ),
+          actions: [
+            if (!_isBatchMode)
+              Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: TextButton.icon(
+                  style: TextButton.styleFrom(
+                    backgroundColor: const Color(
+                      0xFF6C5CE7,
+                    ).withValues(alpha: 0.1),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
                     ),
                   ),
-                )
-              else
-                SliverPadding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
+                  onPressed: () => _showCreatePlaylistDialog(context),
+                  icon: const Icon(
+                    Icons.add_rounded,
+                    size: 20,
+                    color: Color(0xFF6C5CE7),
                   ),
-                  sliver: SliverList(
-                    delegate: SliverChildBuilderDelegate((context, index) {
-                      final playlist = playlists[index];
-
-                      final isSelected = _selectedPlaylistIds.contains(
-                        playlist.id,
-                      );
-
-                      return _buildPlaylistItemCard(playlist, isSelected);
-                    }, childCount: playlists.length),
+                  label: const Text(
+                    '新建歌单',
+                    style: TextStyle(
+                      color: Color(0xFF6C5CE7),
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
+                    ),
                   ),
                 ),
-              const SliverToBoxAdapter(child: SizedBox(height: 100)),
-            ],
-          );
-        },
+              ),
+          ],
+        ),
+        body: playlistsAsync.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (error, stack) => Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(
+                '歌单加载失败：$error',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Color(0xFF636E72)),
+              ),
+            ),
+          ),
+          data: (playlists) {
+            return CustomScrollView(
+              slivers: [
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          '我的歌单 (${playlists.length})',
+                          style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF2D3436),
+                          ),
+                        ),
+                        TextButton.icon(
+                          onPressed: () {
+                            setState(() {
+                              _isBatchMode = !_isBatchMode;
+                              _selectedPlaylistIds.clear();
+                            });
+                          },
+                          icon: Icon(
+                            _isBatchMode
+                                ? Icons.close
+                                : Icons.library_add_check_outlined,
+                            size: 18,
+                            color: const Color(0xFF6C5CE7),
+                          ),
+                          label: Text(
+                            _isBatchMode ? '完成' : '批量管理',
+                            style: const TextStyle(
+                              color: Color(0xFF6C5CE7),
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (playlists.isEmpty)
+                  const SliverToBoxAdapter(
+                    child: Padding(
+                      padding: EdgeInsets.only(top: 100),
+                      child: Center(
+                        child: Column(
+                          children: [
+                            Icon(
+                              Icons.queue_music_rounded,
+                              size: 64,
+                              color: Color(0xFFD1D5DB),
+                            ),
+                            SizedBox(height: 16),
+                            Text(
+                              '还没有歌单',
+                              style: TextStyle(
+                                fontSize: 16,
+                                color: Color(0xFF636E72),
+                              ),
+                            ),
+                            SizedBox(height: 6),
+                            Text(
+                              '点击右上角创建第一个歌单',
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: Color(0xFFB2BEC3),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  )
+                else
+                  SliverPadding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 8,
+                    ),
+                    sliver: SliverList(
+                      delegate: SliverChildBuilderDelegate((context, index) {
+                        final playlist = playlists[index];
+
+                        final isSelected = _selectedPlaylistIds.contains(
+                          playlist.id,
+                        );
+
+                        return _buildPlaylistItemCard(playlist, isSelected);
+                      }, childCount: playlists.length),
+                    ),
+                  ),
+                const SliverToBoxAdapter(child: SizedBox(height: 100)),
+              ],
+            );
+          },
+        ),
+        bottomSheet: _isBatchMode ? _buildBatchBottomBar() : null,
       ),
-      bottomSheet: _isBatchMode ? _buildBatchBottomBar() : null,
     );
   }
 
