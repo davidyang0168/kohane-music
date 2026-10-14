@@ -234,21 +234,37 @@ List<StatefulShellBranch> _branchesRoutes = [
 class AppRouter {
   AppRouter._();
 
+  /// 上一次完成定位的路由：
+  /// 用于区分「App 启动的首次定位」与「运行期间的正常导航」。
+  ///
+  /// 首次 redirect 执行前该值为 null。
+  static String? _lastRedirectLocation;
+
   static final GoRouter router = GoRouter(
     // 初始加载页面
     initialLocation: '/home',
 
     // 路由重定向守卫
     //
-    // 底部导航配置里不包含「首页」时，
-    // 默认进入第一个配置的页面。
+    // 仅对「App 启动进入默认路由」生效：
+    // 底部导航配置里不包含「首页」时，默认进入第一个配置的页面。
+    //
+    // 应用运行期间的正常导航（例如侧边栏点「首页」）
+    // 不受此规则影响——侧边栏展示全部页面，
+    // 用户显式跳转到被导航配置隐藏的页面是合法操作。
     redirect: (BuildContext context, GoRouterState state) async {
       final config = await ProviderScope.containerOf(
         context,
         listen: false,
       ).read(bottomNavConfigProvider.future);
 
-      if (state.matchedLocation == '/home' && !config.contains('home')) {
+      // 是否为启动后的首次定位。
+      final isInitial = _lastRedirectLocation == null;
+      _lastRedirectLocation = state.matchedLocation;
+
+      if (isInitial &&
+          state.matchedLocation == '/home' &&
+          !config.contains('home')) {
         return '/${config.first}';
       }
 

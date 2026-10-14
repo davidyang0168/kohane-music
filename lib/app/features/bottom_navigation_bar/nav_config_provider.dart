@@ -44,13 +44,14 @@ const List<String> kBottomNavBranchOrder = [
 /// 底部导航栏配置 Provider。
 ///
 /// 配置内容：分支 id 列表，顺序即底部导航从左到右的顺序，
-/// 数量只能为 1、2 或 4：
+/// 数量支持 1 ~ 4 个（配置页实时生效，编辑过程中会出现 3 个的
+/// 中间状态，导航栏本身对任意数量都能正确布局）：
 /// - 1 个：底部栏只显示中央圆盘（Tab 图标与胶囊不渲染）
 /// - 2 个：胶囊收缩为内容宽度
-/// - 4 个：胶囊占满整行
+/// - 3 个及以上：胶囊占满整行
 ///
 /// 持久化在 app_settings 表的 bottom_nav_items 字段（JSON 数组）。
-/// 配置非法（数量不对 / 含未知分支）时回退默认配置。
+/// 配置非法（数量越界 / 含未知分支）时回退默认配置。
 final bottomNavConfigProvider =
     AsyncNotifierProvider<BottomNavConfigNotifier, List<String>>(
       BottomNavConfigNotifier.new,
@@ -111,7 +112,7 @@ class BottomNavConfigNotifier extends AsyncNotifier<List<String>> {
   /// 校验配置：
   /// - 只保留已知的分支 id
   /// - 去重
-  /// - 数量为 1、2 或 4，否则回退默认配置
+  /// - 数量 1 ~ 4 个，否则回退默认配置
   List<String> _validate(List<String> config) {
     final known = <String>[];
 
@@ -121,7 +122,7 @@ class BottomNavConfigNotifier extends AsyncNotifier<List<String>> {
       }
     }
 
-    if (known.length == 1 || known.length == 2 || known.length == 4) {
+    if (known.length >= 1 && known.length <= 4) {
       return known;
     }
 
@@ -131,7 +132,7 @@ class BottomNavConfigNotifier extends AsyncNotifier<List<String>> {
 
 /// 圆盘位置配置 Provider（纯圆盘模式：导航只配置 1 个页面时）。
 ///
-/// 值为圆盘中心坐标（逻辑像素，相对屏幕左上角），
+/// 值为圆盘中心坐标（逻辑像素，相对导航条区域左上角），
 /// null 表示未自定义（底部导航栏使用默认位置）。
 ///
 /// 持久化在 app_settings 表的 bottom_nav_disc_position 字段

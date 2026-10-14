@@ -5,7 +5,8 @@ import 'package:kohane/app/features/bottom_navigation_bar/nav_config_provider.da
 
 /// 导航栏配置页。
 ///
-/// - 调整底部导航显示的页面、顺序与数量（1 个、2 个或 4 个）
+/// - 调整底部导航显示的页面、顺序与数量（1 ~ 4 个），
+///   每次操作立即生效并持久化，无需保存按钮
 /// - 纯圆盘模式下配置吸边露出比例
 /// - 恢复默认设置（页面配置、圆盘位置、吸边比例）
 class NavBarSettingsPage extends ConsumerStatefulWidget {
@@ -17,8 +18,10 @@ class NavBarSettingsPage extends ConsumerStatefulWidget {
 
 class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
   /// 底部导航配置的本地编辑状态：
-  /// 首次从 Provider 读到配置后初始化，
-  /// 点保存才写入数据库。
+  /// 首次从 Provider 读到配置后初始化。
+  ///
+  /// 每次修改后立即写入数据库（实时生效），
+  /// 不再需要保存按钮。
   List<String>? _navEdit;
 
   /// 吸边露出比例的本地显示值：
@@ -66,7 +69,7 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
                       const Padding(
                         padding: EdgeInsets.only(left: 4, bottom: 4),
                         child: Text(
-                          '底部导航显示 1 个、2 个或 4 个页面，顺序即显示顺序',
+                          '底部导航显示 1 ~ 4 个页面，修改立即生效，顺序即显示顺序',
                           style: TextStyle(
                             fontSize: 12,
                             color: Color(0xFF636E72),
@@ -102,25 +105,6 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
                       const SizedBox(height: 8),
                       _buildCardGroup([_buildRestoreTile()]),
                       const SizedBox(height: 20),
-
-                      // 保存按钮
-                      SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF6C5CE7),
-                            foregroundColor: Colors.white,
-                            elevation: 0,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            padding: const EdgeInsets.symmetric(vertical: 14),
-                          ),
-                          onPressed: _saveNavConfig,
-                          icon: const Icon(Icons.save_outlined, size: 18),
-                          label: const Text('保存导航配置'),
-                        ),
-                      ),
                     ]),
                   ),
                 ),
@@ -160,6 +144,17 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
         ),
       ),
     );
+  }
+
+  /// 把当前编辑状态立即持久化（实时生效）。
+  ///
+  /// Provider 内部会做最终校验
+  ///（未知分支丢弃、去重、数量 1 ~ 4），
+  /// 非法时自动回退默认配置。
+  Future<void> _applyNavConfig() async {
+    await ref
+        .read(bottomNavConfigProvider.notifier)
+        .save(List<String>.of(_navEdit!));
   }
 
   /// 吸边露出比例卡片。
@@ -269,6 +264,8 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
   }
 
   /// 已选页面行：上移 / 下移 / 移除。
+  ///
+  /// 每次操作立即生效（[_applyNavConfig]）。
   Widget _buildNavEditItem(int index) {
     final navEdit = _navEdit!;
     final id = navEdit[index];
@@ -300,6 +297,7 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
                       navEdit[index - 1] = navEdit[index];
                       navEdit[index] = temp;
                     });
+                    _applyNavConfig();
                   },
           ),
           // 下移
@@ -314,12 +312,10 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
                       navEdit[index + 1] = navEdit[index];
                       navEdit[index] = temp;
                     });
+                    _applyNavConfig();
                   },
           ),
           // 移除（至少保留 1 个）。
-          //
-          // 数量约束（1 个、2 个或 4 个）在保存时校验，
-          // 这里只保证不会删光。
           IconButton(
             icon: const Icon(Icons.remove_circle_outline_rounded, size: 20),
             color: const Color(0xFFFF7675),
@@ -329,6 +325,7 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
                     setState(() {
                       navEdit.removeAt(index);
                     });
+                    _applyNavConfig();
                   },
           ),
         ],
@@ -336,7 +333,7 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
     );
   }
 
-  /// 未选页面行：点击添加。
+  /// 未选页面行：点击添加（立即生效）。
   Widget _buildNavAddItem(String id) {
     final meta = kBottomNavBranchMeta[id]!;
 
@@ -354,27 +351,10 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
           setState(() {
             _navEdit!.add(id);
           });
+          _applyNavConfig();
         },
       ),
     );
-  }
-
-  /// 保存导航配置。
-  ///
-  /// 数量必须是 1 个、2 个或 4 个，否则提示且不保存。
-  Future<void> _saveNavConfig() async {
-    final config = List<String>.of(_navEdit!);
-
-    if (config.length != 1 && config.length != 2 && config.length != 4) {
-      KohaneToast.warning(context, '导航数量只能是 1 个、2 个或 4 个');
-      return;
-    }
-
-    await ref.read(bottomNavConfigProvider.notifier).save(config);
-
-    if (mounted) {
-      KohaneToast.success(context, '导航配置已保存');
-    }
   }
 
   /// 恢复默认设置：

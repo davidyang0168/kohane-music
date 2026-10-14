@@ -7,19 +7,21 @@ import 'package:flutter/services.dart';
 ///
 /// - 从屏幕左边缘向右滑动 → 左侧滑出侧边栏，当前页面被推向右；
 /// - 从屏幕右边缘向左滑动 → 同样从左侧滑出侧边栏；
-/// - 侧边栏打开后，在侧边栏区域内向左滑动 → 收起侧边栏；
+/// - 侧边栏打开后，在侧边栏面板或右侧页面区域向左滑动 → 收起侧边栏；
+/// - 手指从侧边栏滑入右侧页面区域不影响关闭过程（指针跟踪不跨区域失效）；
+/// - 侧边栏打开后，右侧页面被遮罩挡住，无法点击/滑动（但可拖动关闭）；
 /// - 侧边栏打开后，点击底部导航条任意按钮 → 收起侧边栏（复位）；
-/// - 侧边栏打开后，右侧页面被遮罩挡住，无法点击/滑动；
 /// - 返回事件（系统边缘滑动产生的返回、实体返回键）不再退出 App：
 ///   侧边栏关闭时 → 打开侧边栏；侧边栏打开时 → 收起侧边栏；
 /// - 退出 App 走侧边栏列表里的「退出应用」入口；
-/// - 侧边栏「页面」列表点击后通过 [onSelectPage] 切换分支，
-///   回调由底部导航 Shell 注入。
+/// - 侧边栏「页面」列表固定展示全部四个顶级页面
+///   （与底部导航配置无关），点击切换到对应分支。
 ///
-/// 说明：
-/// 全面屏手势导航下，系统边缘滑动会被系统消费为「返回」，
-/// 事件以返回的形式交给 App，App 收不到连续的触摸流，
-/// 因此打开动作是收到返回事件后播放动画，而不是跟随手指。
+/// 手势实现说明：
+/// 全部使用 Listener 手动识别指针事件，不走 GestureDetector 的
+/// 手势竞技场——页面滚动等识别器在竞技场里抢先声称手势时，
+/// GestureDetector 的拖动会概率性失效，而 Listener 的指针回调
+/// 只要命中测试经过就会收到，不受竞技场影响。
 ///
 /// 子页面（分支内 push 的页面）不使用本组件，
 /// 返回行为不受影响。
@@ -45,7 +47,7 @@ class KohaneEdgeSidebar extends StatefulWidget {
 
   /// 侧边栏「页面」列表的切换回调。
   ///
-  /// 参数为 [pageItems] 里的下标，
+  /// 参数为固定分支下标（0 首页 / 1 歌单 / 2 乐库 / 3 我的），
   /// 由底部导航 Shell 注入，未注入时列表项点击只收起侧边栏。
   static void Function(int index)? onSelectPage;
 
@@ -74,24 +76,21 @@ class KohaneEdgeSidebar extends StatefulWidget {
   State<KohaneEdgeSidebar> createState() => _KohaneEdgeSidebarState();
 }
 
-/// 屏幕左右边缘标识。
-enum _SidebarEdge { left, right }
+/// 手势起点所在的区域。
+enum _SidebarRegion { leftStrip, rightStrip, panel, barrier }
 
-/// 单次拖拽会话的意图：
-///
-/// - [opening]：关闭状态下从边缘拖出侧边栏；
-/// - [closing]：打开状态下向左拖，收起侧边栏。
-enum _DragIntent { none, opening, closing }
+/// 手势意图。
+enum _SidebarGestureMode { none, opening, closing }
 
 class _KohaneEdgeSidebarState extends State<KohaneEdgeSidebar>
     with SingleTickerProviderStateMixin {
   /// 边缘手势条宽度：
-  /// 只有落在这条窄带内的横向滑动才会被本组件接管。
+  /// 只有落在这条窄带内的指针才会触发本组件的手势。
   static const double _kEdgeWidth = 24.0;
 
-  /// 判定「边缘手势」成立的最小累计位移，
+  /// 判定「边缘手势」成立的最小位移，
   /// 防止轻微抖动误触发。
-  static const double _kDragConfirmDistance = 16.0;
+  static const double _kArmDistance = 16.0;
 
   /// 快速滑动的速度阈值（逻辑像素/秒），
   /// 超过时不再看进度，直接按滑动方向决定展开或收回。
@@ -108,20 +107,24 @@ class _KohaneEdgeSidebarState extends State<KohaneEdgeSidebar>
   late final AnimationController _controller;
 
   // ============================================================
-  // 单次拖拽会话的临时状态
+  // 手势会话状态（Listener 手动识别）
   // ============================================================
 
-  /// 本次拖拽起始的边缘。
-  ///
-  /// 从侧边栏面板发起的收起拖拽也复用这个字段，
-  /// 此时固定为 [._SidebarEdge.left]（收起分支不使用边缘信息）。
-  _SidebarEdge? _dragEdge;
+  /// 当前按下的指针 id（只处理第一根手指）。
+  int? _activePointer;
 
-  /// 本次拖拽的意图。
-  _DragIntent _dragIntent = _DragIntent.none;
+  /// 手势起点区域（左边缘条 / 右边缘条 / 侧边栏面板）。
+  _SidebarRegion? _activeRegion;
 
-  /// 本次拖拽的累计横向位移。
-  double _dragAccumDx = 0;
+  /// 按下时的全局 X 坐标（位移以它为基准）。
+  double _startX = 0;
+
+  /// 当前手势意图。
+  _SidebarGestureMode _mode = _SidebarGestureMode.none;
+
+  /// 最近一次移动的位置与时间戳（用于松手时的速度估计）。
+  Offset _lastMoveGlobal = Offset.zero;
+  Duration _lastMoveTimeStamp = Duration.zero;
 
   /// 退出应用时临时放行 PopScope。
   ///
@@ -151,10 +154,6 @@ class _KohaneEdgeSidebarState extends State<KohaneEdgeSidebar>
   }
 
   /// 侧边栏是否处于打开状态。
-  ///
-  /// 拖拽开始时用 value > 0.5 判断，
-  /// 拖拽过程中以 [_dragIntent] 为准，
-  /// 避免进度越过 0.5 后公式切换导致画面跳变。
   bool get _isOpen => _controller.value > 0.5;
 
   /// 侧边栏宽度。
@@ -211,87 +210,160 @@ class _KohaneEdgeSidebarState extends State<KohaneEdgeSidebar>
   }
 
   // ============================================================
-  // 边缘拖拽
+  // 手势：按下
   // ============================================================
 
-  void _onEdgeDragStart(DragStartDetails details, _SidebarEdge edge) {
-    _dragEdge = edge;
-    _dragIntent = _DragIntent.none;
-    _dragAccumDx = 0;
-  }
-
-  void _onEdgeDragUpdate(DragUpdateDetails details) {
-    if (_dragEdge == null) {
+  void _onRegionPointerDown(PointerDownEvent event, _SidebarRegion region) {
+    if (_activePointer != null) {
       return;
     }
 
-    _dragAccumDx += details.delta.dx;
+    _activePointer = event.pointer;
+    _activeRegion = region;
+    _startX = event.position.dx;
+    _mode = _SidebarGestureMode.none;
+    _lastMoveGlobal = event.position;
+    _lastMoveTimeStamp = event.timeStamp;
+  }
 
-    // 判定阶段：累计位移未超过阈值时不做任何事。
-    if (_dragIntent == _DragIntent.none) {
-      if (_dragAccumDx.abs() < _kDragConfirmDistance) {
+  // ============================================================
+  // 手势：移动
+  // ============================================================
+
+  void _onRegionPointerMove(PointerMoveEvent event) {
+    // 先取到局部变量再做判空：
+    // 非 final 字段不会被类型提升。
+    final region = _activeRegion;
+
+    if (event.pointer != _activePointer || region == null) {
+      return;
+    }
+
+    final dx = event.position.dx - _startX;
+
+    // 判定阶段：累计位移未超过阈值不动画面板。
+    if (_mode == _SidebarGestureMode.none) {
+      if (dx.abs() < _kArmDistance) {
         return;
       }
 
-      if (!_isOpen) {
-        // 关闭状态：
-        // 左边缘右滑 或 右边缘左滑 → 拖出侧边栏。
-        final bool opening =
-            (_dragEdge == _SidebarEdge.left && _dragAccumDx > 0) ||
-            (_dragEdge == _SidebarEdge.right && _dragAccumDx < 0);
-
-        if (opening) {
-          _dragIntent = _DragIntent.opening;
-        } else {
-          // 方向与边缘不符，放弃本次手势。
-          _dragEdge = null;
-        }
-      } else {
-        // 打开状态：
-        // 只有侧边栏区域内（左边缘条覆盖区域）向左滑
-        // 才会收起侧边栏，
-        // 其余边缘滑动不做任何处理。
-        final bool closing = _dragEdge == _SidebarEdge.left && _dragAccumDx < 0;
-
-        if (closing) {
-          _dragIntent = _DragIntent.closing;
-        } else {
-          _dragEdge = null;
-        }
+      if (!_decideMode(dx, region)) {
+        // 方向与区域不符，放弃本次手势。
+        _resetGesture();
+        return;
       }
     }
 
-    if (_dragIntent != _DragIntent.none) {
-      final screenWidth = MediaQuery.of(context).size.width;
-      final width = _sidebarWidth(screenWidth);
+    // 跟手：把手势意图换算成展开进度。
+    final screenWidth = MediaQuery.of(context).size.width;
+    final width = _sidebarWidth(screenWidth);
 
-      final double progress;
-      if (_dragIntent == _DragIntent.opening) {
-        // 拖出：左边缘右滑 / 右边缘左滑。
-        progress = _dragEdge == _SidebarEdge.left
-            ? _dragAccumDx / width
-            : -_dragAccumDx / width;
-      } else {
-        // 收起：向左拖减小进度。
-        progress = 1.0 + _dragAccumDx / width;
-      }
+    final double progress;
+    if (_mode == _SidebarGestureMode.opening) {
+      // 打开：左边缘右滑 / 右边缘左滑。
+      progress = _activeRegion == _SidebarRegion.rightStrip
+          ? -dx / width
+          : dx / width;
+    } else {
+      // 收起：向左拖减小进度。
+      progress = 1.0 + dx / width;
+    }
 
-      _controller.value = progress.clamp(0.0, 1.0);
+    _controller.value = progress.clamp(0.0, 1.0);
+
+    _lastMoveGlobal = event.position;
+    _lastMoveTimeStamp = event.timeStamp;
+  }
+
+  /// 根据起点区域与位移方向判定手势意图。
+  ///
+  /// 返回 false 表示方向与区域不符，本次手势作废。
+  bool _decideMode(double dx, _SidebarRegion region) {
+    switch (region) {
+      case _SidebarRegion.leftStrip:
+        if (dx > 0 && !_isOpen) {
+          _mode = _SidebarGestureMode.opening;
+        } else if (dx < 0 && _isOpen) {
+          _mode = _SidebarGestureMode.closing;
+        } else {
+          return false;
+        }
+
+      case _SidebarRegion.rightStrip:
+        // 右边缘向左滑：
+        // 侧边栏关闭时 = 打开；打开时 = 关闭。
+        if (dx < 0) {
+          _mode = _isOpen
+              ? _SidebarGestureMode.closing
+              : _SidebarGestureMode.opening;
+        } else {
+          return false;
+        }
+
+      case _SidebarRegion.panel:
+      case _SidebarRegion.barrier:
+        // 面板与遮罩只负责「打开状态向左拖收起」。
+        if (dx < 0 && _isOpen) {
+          _mode = _SidebarGestureMode.closing;
+        } else {
+          return false;
+        }
+    }
+
+    return true;
+  }
+
+  // ============================================================
+  // 手势：抬起 / 取消
+  // ============================================================
+
+  void _onRegionPointerUp(PointerUpEvent event) {
+    if (event.pointer != _activePointer) {
+      return;
+    }
+
+    final mode = _mode;
+
+    // 用最后一段移动估算甩动速度。
+    double velocity = 0;
+    final dt = (event.timeStamp - _lastMoveTimeStamp).inMicroseconds / 1e6;
+    if (dt > 0) {
+      velocity = (event.position.dx - _lastMoveGlobal.dx) / dt;
+    }
+
+    _resetGesture();
+
+    if (mode == _SidebarGestureMode.none) {
+      return;
+    }
+
+    _settle(velocity);
+  }
+
+  void _onRegionPointerCancel(PointerCancelEvent event) {
+    if (event.pointer != _activePointer) {
+      return;
+    }
+
+    final mode = _mode;
+
+    _resetGesture();
+
+    if (mode != _SidebarGestureMode.none) {
+      // 取消时回到最近的稳定状态。
+      _settle(0);
     }
   }
 
-  void _onEdgeDragEnd(DragEndDetails details) {
-    final edge = _dragEdge;
-    _dragEdge = null;
+  void _resetGesture() {
+    _activePointer = null;
+    _activeRegion = null;
+    _mode = _SidebarGestureMode.none;
+  }
 
-    if (edge == null || _dragIntent == _DragIntent.none) {
-      _dragIntent = _DragIntent.none;
-      return;
-    }
-    _dragIntent = _DragIntent.none;
-
-    final velocity = details.primaryVelocity ?? 0;
-
+  /// 松手/取消后的归位：
+  /// 快速滑动按速度方向决定，否则按当前进度过半与否决定。
+  void _settle(double velocity) {
     final bool shouldOpen;
     if (velocity > _kFlingVelocity) {
       // 快速向右甩：展开。
@@ -309,33 +381,6 @@ class _KohaneEdgeSidebarState extends State<KohaneEdgeSidebar>
     } else {
       _controller.reverse();
     }
-  }
-
-  void _onEdgeDragCancel() {
-    _dragEdge = null;
-    _dragIntent = _DragIntent.none;
-
-    // 取消时回到最近的稳定状态。
-    if (_controller.value > 0.5) {
-      _controller.forward();
-    } else {
-      _controller.reverse();
-    }
-  }
-
-  /// 侧边栏面板上的横向拖拽：
-  ///
-  /// 只处理「打开状态向左拖收起」。
-  /// 关闭状态下侧边栏位于屏幕外，收不到这里的拖拽。
-  void _onSidebarDragStart(DragStartDetails details) {
-    if (!_isOpen) {
-      return;
-    }
-
-    // 收起分支不使用边缘信息，这里仅占位。
-    _dragEdge = _SidebarEdge.left;
-    _dragIntent = _DragIntent.closing;
-    _dragAccumDx = 0;
   }
 
   // ============================================================
@@ -397,8 +442,9 @@ class _KohaneEdgeSidebarState extends State<KohaneEdgeSidebar>
 
               // ----------------------------------------------------
               // 遮罩：
-              // 侧边栏打开期间挡住右侧页面，
-              // 禁止点击和滑动。
+              // 侧边栏打开期间挡住右侧页面，禁止点击；
+              // 同时支持从这里向左拖动收起侧边栏
+              // （与侧边栏面板同一套手势，指针跟踪跨区域不中断）。
               // ----------------------------------------------------
               if (progress > 0)
                 Positioned(
@@ -406,31 +452,39 @@ class _KohaneEdgeSidebarState extends State<KohaneEdgeSidebar>
                   top: 0,
                   bottom: 0,
                   right: 0,
-                  child: GestureDetector(
+                  child: Listener(
                     behavior: HitTestBehavior.opaque,
-                    onTap: () {},
-                    child: const SizedBox.expand(),
+                    onPointerDown: (event) =>
+                        _onRegionPointerDown(event, _SidebarRegion.barrier),
+                    onPointerMove: _onRegionPointerMove,
+                    onPointerUp: _onRegionPointerUp,
+                    onPointerCancel: _onRegionPointerCancel,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () {},
+                      child: const SizedBox.expand(),
+                    ),
                   ),
                 ),
 
               // ----------------------------------------------------
               // 边缘手势条：
               // 覆盖屏幕左右边缘的窄带，
-              // 只接管落在这里的横向滑动。
+              // 只接管落在这里的指针。
               // ----------------------------------------------------
               Positioned(
                 left: 0,
                 top: 0,
                 bottom: 0,
                 width: _kEdgeWidth,
-                child: _buildEdgeStrip(_SidebarEdge.left),
+                child: _buildEdgeStrip(_SidebarRegion.leftStrip),
               ),
               Positioned(
                 right: 0,
                 top: 0,
                 bottom: 0,
                 width: _kEdgeWidth,
-                child: _buildEdgeStrip(_SidebarEdge.right),
+                child: _buildEdgeStrip(_SidebarRegion.rightStrip),
               ),
             ],
           );
@@ -442,18 +496,35 @@ class _KohaneEdgeSidebarState extends State<KohaneEdgeSidebar>
   /// 侧边栏面板。
   ///
   /// 整个面板都可以向左拖收起；
-  /// 内容为空时使用默认内容（「页面」列表 + 退出应用入口）。
+  /// 关闭状态下侧边栏位于屏幕外，收不到这里的指针。
   Widget _buildSidebar() {
-    return GestureDetector(
+    return Listener(
       behavior: HitTestBehavior.opaque,
-      onHorizontalDragStart: _onSidebarDragStart,
-      onHorizontalDragUpdate: _onEdgeDragUpdate,
-      onHorizontalDragEnd: _onEdgeDragEnd,
-      onHorizontalDragCancel: _onEdgeDragCancel,
+      onPointerDown: (event) =>
+          _onRegionPointerDown(event, _SidebarRegion.panel),
+      onPointerMove: _onRegionPointerMove,
+      onPointerUp: _onRegionPointerUp,
+      onPointerCancel: _onRegionPointerCancel,
       child: Container(
         color: const Color(0xFFF7F9FC),
         child: widget.sidebarContent ?? _buildDefaultSidebarContent(),
       ),
+    );
+  }
+
+  /// 单侧边缘手势条。
+  ///
+  /// 使用 Listener（而非 GestureDetector）：
+  /// 点击事件不受影响（Listener 不参与手势竞技），
+  /// 指针移动也不会被页面里的滚动等识别器抢走。
+  Widget _buildEdgeStrip(_SidebarRegion region) {
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (event) => _onRegionPointerDown(event, region),
+      onPointerMove: _onRegionPointerMove,
+      onPointerUp: _onRegionPointerUp,
+      onPointerCancel: _onRegionPointerCancel,
+      child: const SizedBox.expand(),
     );
   }
 
@@ -500,22 +571,6 @@ class _KohaneEdgeSidebarState extends State<KohaneEdgeSidebar>
           ),
         ],
       ),
-    );
-  }
-
-  /// 单侧边缘手势条。
-  ///
-  /// 使用 translucent 行为：
-  /// 点击事件透传给下层页面，
-  /// 只有横向滑动会被本组件识别。
-  Widget _buildEdgeStrip(_SidebarEdge edge) {
-    return GestureDetector(
-      behavior: HitTestBehavior.translucent,
-      onHorizontalDragStart: (details) => _onEdgeDragStart(details, edge),
-      onHorizontalDragUpdate: _onEdgeDragUpdate,
-      onHorizontalDragEnd: _onEdgeDragEnd,
-      onHorizontalDragCancel: _onEdgeDragCancel,
-      child: const SizedBox.expand(),
     );
   }
 }
