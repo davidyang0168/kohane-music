@@ -58,6 +58,12 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
   /// 点击时用于计算飞行动画起点。
   final Map<String, BuildContext> _favoriteCoverContexts = {};
 
+  /// 今日雷达播放按钮 Key，
+  /// 用于封面飞行动画读取起点矩形。
+  final GlobalKey _radarPlayButtonKey = GlobalKey(
+    debugLabel: 'radar-play-button',
+  );
+
   @override
   void initState() {
     super.initState();
@@ -664,14 +670,17 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
                     final isPlaying =
                         isRadarSource && playerState?.isPlaying == true;
 
-                    return HeartbeatPlayButton(
-                      isPlaying: isPlaying,
-                      onPressed: items.isEmpty
-                          ? null
-                          : () => _toggleRadarPlayback(items),
-                      themeColor: const Color(0xFF0E7490),
-                      size: 40,
-                      iconSize: 25,
+                    return KeyedSubtree(
+                      key: _radarPlayButtonKey,
+                      child: HeartbeatPlayButton(
+                        isPlaying: isPlaying,
+                        onPressed: items.isEmpty
+                            ? null
+                            : () => _toggleRadarPlayback(items),
+                        themeColor: const Color(0xFF0E7490),
+                        size: 40,
+                        iconSize: 25,
+                      ),
                     );
                   },
                 ),
@@ -712,11 +721,44 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
     }
 
     // 当前播放的不是“今日雷达”，重新播放今日雷达。
+    // 播放前：从雷达播放按钮飞第一首封面到中央圆盘。
+    _flyRadarCoverToDisc(items.first.song);
+
     await _playSongs(
       songs: items.map((item) => item.song).toList(),
       source: SongSource(type: SongSourceType.systemRadar, name: '今日雷达'),
       mode: PlayMode.loop,
     );
+  }
+
+  /// 今日雷达播放按钮 → 中央圆盘封面飞行。
+  ///
+  /// 始终使用列表第一首歌；无封面时使用黑色占位。
+  void _flyRadarCoverToDisc(SongModel song) {
+    final coverPath = song.coverThumbnailPath ?? song.coverOriginalPath;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+
+      final renderObject =
+          _radarPlayButtonKey.currentContext?.findRenderObject();
+
+      if (renderObject is! RenderBox || !renderObject.attached) {
+        return;
+      }
+
+      final fromRect =
+          renderObject.localToGlobal(Offset.zero) & renderObject.size;
+
+      KohaneCoverFlight.flyToDisc(
+        context: context,
+        fromRect: fromRect,
+        coverPath: coverPath,
+        fromBorderRadius: BorderRadius.circular(999),
+      );
+    });
   }
 
   Widget _buildRecSongRow(HomeRadarItem item) {

@@ -1,9 +1,12 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/widget/kohane_cover_flight.dart';
 import '../player/models/play_mode.dart';
+import '../songs/data/models/song_model.dart';
 import '../songs/data/models/song_source.dart';
 import '../player/player_provider.dart';
 import 'data/home_repository.dart';
@@ -32,6 +35,14 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
   // 心跳动画
   AnimationController? _heartbeatController;
   Animation<double>? _heartbeatAnimation;
+
+  /// 各模式播放按钮的 GlobalKey，
+  /// 用于封面飞行动画读取起点矩形。
+  final Map<String, GlobalKey> _playButtonKeys = {
+    'shuffle': GlobalKey(debugLabel: 'carousel-play-shuffle'),
+    'loop': GlobalKey(debugLabel: 'carousel-play-loop'),
+    'sequence': GlobalKey(debugLabel: 'carousel-play-sequence'),
+  };
 
   // 卡片自动轮播
   Timer? _carouselTimer;
@@ -409,6 +420,10 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
       _ => PlayMode.shuffle,
     };
 
+    // 播放前：从播放按钮位置飞第一首封面到中央圆盘。
+    // 暂停路径不会走到这里；无封面时静默跳过动画。
+    _flyFirstSongCoverToDisc(modeType: modeType, song: validSongs.first);
+
     // 2. 传入清洗后的 validSongIds 播放
     await ref
         .read(playerControllerProvider.notifier)
@@ -424,6 +439,49 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
     }
 
     _stopAutoPlay();
+  }
+
+  /// 轮播播放按钮 → 中央圆盘封面飞行。
+  ///
+  /// [song] 必须是即将播放列表的第一首（index 0），
+  /// 不得替换为其它「有封面」的歌曲。
+  /// 该首无可用封面时使用黑色占位飞行。
+  ///
+  /// 起点为对应模式的播放按钮矩形；
+  /// 终点由 [KohaneCoverFlight.flyToDisc] 内部用稳定矩形确定。
+  void _flyFirstSongCoverToDisc({
+    required String modeType,
+    required SongModel song,
+  }) {
+    final coverPath = song.coverThumbnailPath ?? song.coverOriginalPath;
+
+    final buttonKey = _playButtonKeys[modeType];
+
+    if (buttonKey == null) {
+      return;
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+
+      final renderObject = buttonKey.currentContext?.findRenderObject();
+
+      if (renderObject is! RenderBox || !renderObject.attached) {
+        return;
+      }
+
+      final fromRect =
+          renderObject.localToGlobal(Offset.zero) & renderObject.size;
+
+      KohaneCoverFlight.flyToDisc(
+        context: context,
+        fromRect: fromRect,
+        coverPath: coverPath,
+        fromBorderRadius: BorderRadius.circular(999),
+      );
+    });
   }
 
   /// 自动将当前选中的规则移动到可见区域
@@ -775,6 +833,7 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
     );
 
     return GestureDetector(
+      key: _playButtonKeys[modeType],
       onTap: () {
         _toggleAudioPlayPause(modeType);
       },

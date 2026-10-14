@@ -1,5 +1,7 @@
 // lib/app/core/widget/kohane_cover_flight.dart
 
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart'
@@ -141,6 +143,86 @@ class KohaneCoverFlight {
     });
 
     controller.forward();
+  }
+
+  /// 从任意起点飞到中央圆盘。
+  ///
+  /// 适用于轮播播放按钮、今日雷达播放按钮等：
+  /// 点击后用 [coverPath] 对应封面从 [fromRect] 飞到圆盘。
+  ///
+  /// [coverPath] 为空或文件不存在时，使用黑色占位飞行，
+  /// 保证始终对应列表第一首歌（不跳过、不换成其它有封面的歌）。
+  ///
+  /// 终点优先使用 [KohaneDiscCoverSlot.stableRect]；
+  /// 尚无稳定值时最多再等 [maxWaitFrames] 帧，
+  /// 超时则回退到 [KohaneDiscCoverSlot.globalRect]。
+  /// 圆盘不在屏幕上时静默跳过，不影响播放流程。
+  static void flyToDisc({
+    required BuildContext context,
+    required Rect fromRect,
+    String? coverPath,
+    BorderRadius? fromBorderRadius,
+    int maxWaitFrames = 8,
+  }) {
+    final path = coverPath;
+    final hasCover =
+        path != null && path.isNotEmpty && File(path).existsSync();
+
+    final Widget flightChild = hasCover
+        ? Image.file(
+            File(path!),
+            fit: BoxFit.cover,
+            gaplessPlayback: true,
+          )
+        : const ColoredBox(color: Colors.black);
+
+    void doFly(Rect toRect) {
+      if (!context.mounted) {
+        return;
+      }
+
+      fly(
+        context: context,
+        fromRect: fromRect,
+        toRect: toRect,
+        fromBorderRadius: fromBorderRadius ?? BorderRadius.circular(12),
+        child: flightChild,
+      );
+    }
+
+    final stable = KohaneDiscCoverSlot.stableRect;
+
+    if (stable != null) {
+      doFly(stable);
+      return;
+    }
+
+    // 尚无稳定值（圆盘刚出现 / 刚换歌）：最多再等若干帧。
+    var attempts = 0;
+
+    void trySample() {
+      if (!context.mounted) {
+        return;
+      }
+
+      attempts++;
+
+      final discRect =
+          KohaneDiscCoverSlot.stableRect ?? KohaneDiscCoverSlot.globalRect;
+
+      if (discRect != null &&
+          (KohaneDiscCoverSlot.stableRect != null ||
+              attempts >= maxWaitFrames)) {
+        doFly(discRect);
+        return;
+      }
+
+      if (attempts < maxWaitFrames) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => trySample());
+      }
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) => trySample());
   }
 }
 
