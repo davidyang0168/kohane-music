@@ -306,11 +306,23 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // 1. 系统播放轮播区
-          const CarouselBannerCard(),
+          //
+          // 排除区：轮播图自己横向翻页，
+          // 这里的右滑不打开侧边栏。
+          const PageSwipeExcludeZone(
+            id: 'home_carousel',
+            child: CarouselBannerCard(),
+          ),
           const SizedBox(height: 16),
 
           // 2. 快捷金刚区
-          _buildQuickAccessGrid(context),
+          //
+          // 排除区：金刚区横向滚动浏览，
+          // 这里的右滑不打开侧边栏。
+          PageSwipeExcludeZone(
+            id: 'home_quick_access',
+            child: _buildQuickAccessGrid(context),
+          ),
           const SizedBox(height: 16),
 
           // 3. 我的收藏卡片

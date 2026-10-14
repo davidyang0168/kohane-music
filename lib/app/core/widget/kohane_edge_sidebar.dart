@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:flutter/services.dart';
 
 /// 边缘手势侧边栏。
@@ -74,6 +75,24 @@ class KohaneEdgeSidebar extends StatefulWidget {
   /// 由底部导航视图按当前配置设置。
   static bool pageSwipeEnabled = false;
 
+  /// 「页面右滑打开侧边栏」的排除区注册表：
+  /// 矩形内的右滑不打开侧边栏
+  /// （横向滚动的内容区，如首页轮播图、金刚区）。
+  ///
+  /// 由 [PageSwipeExcludeZone] 每帧采样自动维护。
+  static final Map<String, Rect> _pageSwipeExclusionRects = {};
+
+  /// 注册 / 更新 / 注销（[rect] 为 null 时注销）排除区矩形。
+  ///
+  /// 通常由 [PageSwipeExcludeZone] 自动调用，不需要直接使用。
+  static void updatePageSwipeExclusion(String id, Rect? rect) {
+    if (rect == null || rect.isEmpty) {
+      _pageSwipeExclusionRects.remove(id);
+    } else {
+      _pageSwipeExclusionRects[id] = rect;
+    }
+  }
+
   /// 请求所有已打开的侧边栏复位（收起）。
   ///
   /// 由底部导航条的 Tab 点击调用。
@@ -101,9 +120,35 @@ class _KohaneEdgeSidebarState extends State<KohaneEdgeSidebar>
   /// 只有落在这条窄带内的指针才会触发本组件的手势。
   static const double _kEdgeWidth = 24.0;
 
-  /// 判定「边缘手势」成立的最小位移，
-  /// 防止轻微抖动误触发。
-  static const double _kArmDistance = 16.0;
+  /// 边缘条手势的激活阈值：
+  /// 边缘条是专用触发区，没有内容手势竞争，
+  /// 阈值小、响应快。
+  static const double _kEdgeArmDistance = 10.0;
+
+  /// 页面区手势的激活阈值（横向位移）：
+  /// 页面上有滚动内容，稍大的阈值防止误触发。
+  static const double _kPageArmDistance = 24.0;
+
+  /// 页面区手势的主轴判定系数：
+  /// 横向位移必须大于等于纵向位移 × 该系数才会激活。
+  ///
+  /// 上下滚动列表时手指常有轻微横向漂移，
+  /// 有了这道闸门，纵向为主的拖动永远不会触发侧边栏；
+  /// 刻意右滑时横向分量远大于纵向，不受影响。
+  static const double _kPageArmAxisRatio = 1.5;
+
+  /// 面板 / 遮罩关闭手势的激活阈值：
+  /// 只在侧边栏打开时出现，意图明确，保持灵敏。
+  static const double _kPanelArmDistance = 16.0;
+
+  /// 「滑动打开侧边栏」功能总开关：
+  /// true  = 边缘条 / 页面区滑动可拖出侧边栏；
+  /// false = 滑动完全不触发打开
+  ///         （侧边栏仍可通过返回事件、
+  ///          底部导航按钮、侧边栏「页面」列表打开）。
+  ///
+  /// 关闭手势不受此开关影响——侧边栏打开后总能收起。
+  static const bool _kSwipeToOpenEnabled = false;
 
   /// 快速滑动的速度阈值（逻辑像素/秒），
   /// 超过时不再看进度，直接按滑动方向决定展开或收回。
@@ -129,8 +174,9 @@ class _KohaneEdgeSidebarState extends State<KohaneEdgeSidebar>
   /// 手势起点区域（左边缘条 / 右边缘条 / 侧边栏面板）。
   _SidebarRegion? _activeRegion;
 
-  /// 按下时的全局 X 坐标（位移以它为基准）。
+  /// 按下时的全局坐标（位移以它为基准）。
   double _startX = 0;
+  double _startY = 0;
 
   /// 当前手势意图。
   _SidebarGestureMode _mode = _SidebarGestureMode.none;
@@ -231,9 +277,19 @@ class _KohaneEdgeSidebarState extends State<KohaneEdgeSidebar>
       return;
     }
 
+    // 页面右滑的排除区（轮播图、金刚区等横向滚动内容）：
+    // 落在注册矩形内的按下直接忽略，内容手势完整保留。
+    if (region == _SidebarRegion.page &&
+        KohaneEdgeSidebar._pageSwipeExclusionRects.values.any(
+          (rect) => rect.contains(event.position),
+        )) {
+      return;
+    }
+
     _activePointer = event.pointer;
     _activeRegion = region;
     _startX = event.position.dx;
+    _startY = event.position.dy;
     _mode = _SidebarGestureMode.none;
     _lastMoveGlobal = event.position;
     _lastMoveTimeStamp = event.timeStamp;
@@ -253,10 +309,11 @@ class _KohaneEdgeSidebarState extends State<KohaneEdgeSidebar>
     }
 
     final dx = event.position.dx - _startX;
+    final dy = event.position.dy - _startY;
 
-    // 判定阶段：累计位移未超过阈值不动画面板。
+    // 判定阶段：未通过激活阈值不动画面板。
     if (_mode == _SidebarGestureMode.none) {
-      if (dx.abs() < _kArmDistance) {
+      if (!_shouldArm(dx, dy, region)) {
         return;
       }
 
@@ -288,13 +345,32 @@ class _KohaneEdgeSidebarState extends State<KohaneEdgeSidebar>
     _lastMoveTimeStamp = event.timeStamp;
   }
 
+  /// 手势是否达到激活条件（阈值按区域区分，见各常量注释）。
+  bool _shouldArm(double dx, double dy, _SidebarRegion region) {
+    switch (region) {
+      case _SidebarRegion.leftStrip:
+      case _SidebarRegion.rightStrip:
+        return dx.abs() >= _kEdgeArmDistance;
+
+      case _SidebarRegion.page:
+        // 横向阈值 + 主轴判定：
+        // 横向位移足够大，且明显大于纵向位移。
+        return dx.abs() >= _kPageArmDistance &&
+            dx.abs() >= dy.abs() * _kPageArmAxisRatio;
+
+      case _SidebarRegion.panel:
+      case _SidebarRegion.barrier:
+        return dx.abs() >= _kPanelArmDistance;
+    }
+  }
+
   /// 根据起点区域与位移方向判定手势意图。
   ///
   /// 返回 false 表示方向与区域不符，本次手势作废。
   bool _decideMode(double dx, _SidebarRegion region) {
     switch (region) {
       case _SidebarRegion.leftStrip:
-        if (dx > 0 && !_isOpen) {
+        if (dx > 0 && !_isOpen && _kSwipeToOpenEnabled) {
           _mode = _SidebarGestureMode.opening;
         } else if (dx < 0 && _isOpen) {
           _mode = _SidebarGestureMode.closing;
@@ -304,11 +380,16 @@ class _KohaneEdgeSidebarState extends State<KohaneEdgeSidebar>
 
       case _SidebarRegion.rightStrip:
         // 右边缘向左滑：
-        // 侧边栏关闭时 = 打开；打开时 = 关闭。
+        // 侧边栏关闭时 = 打开（受总开关控制）；
+        // 打开时 = 关闭。
         if (dx < 0) {
-          _mode = _isOpen
-              ? _SidebarGestureMode.closing
-              : _SidebarGestureMode.opening;
+          if (_isOpen) {
+            _mode = _SidebarGestureMode.closing;
+          } else if (_kSwipeToOpenEnabled) {
+            _mode = _SidebarGestureMode.opening;
+          } else {
+            return false;
+          }
         } else {
           return false;
         }
@@ -316,15 +397,20 @@ class _KohaneEdgeSidebarState extends State<KohaneEdgeSidebar>
       case _SidebarRegion.page:
         // 页面任意位置右滑 = 打开侧边栏。
         //
-        // 仅纯圆盘模式（[KohaneEdgeSidebar.pageSwipeEnabled]）生效：
-        // 此时没有 Tab 可点，侧边栏是唯一页面切换入口；
-        // 且拖动过程中页面本就被侧边栏推开、内容被遮住，
-        // 打开后页面又被遮罩禁用，因此右滑直接接管，
-        // 不做内容手势区分。
+        // 需要同时满足：
+        // - 总开关 [_kSwipeToOpenEnabled] 打开；
+        // - 纯圆盘模式（[KohaneEdgeSidebar.pageSwipeEnabled]）——
+        //   此时没有 Tab 可点，侧边栏是唯一页面切换入口；
+        //   且拖动过程中页面本就被侧边栏推开、内容被遮住，
+        //   打开后页面又被遮罩禁用，因此右滑直接接管，
+        //   不做内容手势区分。
         //
-        // 配置 2 / 4 个页面时该开关关闭，
-        // 这里直接作废手势，页面内部横向滚动不受影响。
-        if (KohaneEdgeSidebar.pageSwipeEnabled && dx > 0 && !_isOpen) {
+        // 任一条件不满足则作废手势，
+        // 页面内部横向滚动不受影响。
+        if (_kSwipeToOpenEnabled &&
+            KohaneEdgeSidebar.pageSwipeEnabled &&
+            dx > 0 &&
+            !_isOpen) {
           _mode = _SidebarGestureMode.opening;
         } else {
           return false;
@@ -613,5 +699,79 @@ class _KohaneEdgeSidebarState extends State<KohaneEdgeSidebar>
         ],
       ),
     );
+  }
+}
+
+/// 「页面右滑打开侧边栏」的排除区。
+///
+/// 包裹横向滚动的内容区（如首页轮播图、金刚区）：
+/// 该区域内的右滑不会打开侧边栏，内容手势完整保留；
+/// 区域之外的页面右滑不受影响。
+///
+/// 实现：每帧采样子节点的全局矩形并注册到
+/// [KohaneEdgeSidebar.updatePageSwipeExclusion]，
+/// 侧边栏在收到「页面右滑」的按下事件时先检查落点是否在
+/// 任一注册矩形内，在则忽略本次手势。
+///
+/// [id] 用于区分多个排除区（同一 id 重复注册会互相覆盖），
+/// 组件销毁时自动注销。
+class PageSwipeExcludeZone extends StatefulWidget {
+  /// 排除区标识。
+  final String id;
+
+  final Widget child;
+
+  const PageSwipeExcludeZone({
+    super.key,
+    required this.id,
+    required this.child,
+  });
+
+  @override
+  State<PageSwipeExcludeZone> createState() => _PageSwipeExcludeZoneState();
+}
+
+class _PageSwipeExcludeZoneState extends State<PageSwipeExcludeZone> {
+  final GlobalKey _key = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+
+    // 每帧采样全局矩形：
+    // 内容可能随滚动 / 布局变化，持续上报最新位置。
+    //
+    // 成本极低：每帧一次 findRenderObject + 矩形比较。
+    SchedulerBinding.instance.addPersistentFrameCallback(_sample);
+  }
+
+  @override
+  void dispose() {
+    KohaneEdgeSidebar.updatePageSwipeExclusion(widget.id, null);
+
+    super.dispose();
+  }
+
+  /// 采样本区域的矩形。
+  void _sample(Duration _) {
+    final renderObject = _key.currentContext?.findRenderObject();
+
+    if (renderObject is! RenderBox || !renderObject.attached) {
+      return;
+    }
+
+    final size = renderObject.size;
+    if (size.isEmpty) {
+      return;
+    }
+
+    final rect = renderObject.localToGlobal(Offset.zero) & size;
+
+    KohaneEdgeSidebar.updatePageSwipeExclusion(widget.id, rect);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return KeyedSubtree(key: _key, child: widget.child);
   }
 }
