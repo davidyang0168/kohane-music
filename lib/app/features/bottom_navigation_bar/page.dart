@@ -196,7 +196,7 @@ class _MusicBottomNavigationBarPageState
       /// - Curves.easeInOutCubic：匀速起步、平滑收尾
       /// - Curves.easeOutBack：到终点时轻微回弹过头
       /// - Curves.linear：匀速滑动
-      slideCurve: Curves.easeOutCubic,
+      slideCurve: Curves.easeOutBack,
 
       /// 选中指示器的基础宽度（也是最大宽度），
       /// 建议范围 44 ~ 64。
@@ -208,7 +208,7 @@ class _MusicBottomNavigationBarPageState
 
       /// 呼吸时纵向鼓出的高度，
       /// 建议范围 8 ~ 24。
-      indicatorExpandExtent: 20.0,
+      indicatorExpandExtent: 8,
 
       /// 选中图标放大的增量，
       /// 建议范围 2 ~ 10。
