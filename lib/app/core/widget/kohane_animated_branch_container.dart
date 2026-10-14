@@ -105,6 +105,11 @@ class _KohaneAnimatedBranchContainerState
       final double from = _position.value;
       _targetIndex = widget.currentIndex;
 
+      // 诊断日志（定位后删除）：
+      // 如果一次侧边栏导航期间这里打印多次、且目标索引来回变化，
+      // 说明 currentIndex 在反复横跳，是页面晃动的直接原因。
+      debugPrint('[Branch] 切换到分支 $_targetIndex，from=$from');
+
       _position = Tween<double>(
         begin: from,
         end: _targetIndex.toDouble(),

@@ -246,12 +246,16 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
   ///
   /// 需要同时满足：
   /// 1. 组件已挂载；
-  /// 2. 应用处于前台（resumed）；
-  /// 3. GoRouter 顶层路由位于首页 Branch（/home 前缀）。
+  /// 2. 本分支的 TickerMode 已开启（分支切换容器按
+  ///    「传送带距离 ≤ 1 屏」开启 TickerMode——
+  ///    路由切到 /home 后、滑动动画结束前的窗口期内，
+  ///    TickerMode 仍是关闭的，此时启动的动画会冻结、
+  ///    入场中途续播，表现为首页左右晃动）；
+  /// 3. 应用处于前台（resumed）；
+  /// 4. GoRouter 顶层路由位于首页 Branch（/home 前缀）。
   ///
-  /// 不满足时定时器跳过本次动画，避免离屏期间
-  /// 页码持续累加、动画任务堆积，导致回到首页后
-  /// 轮播图连续滑动停不下来。
+  /// 不满足时定时器跳过本次动画，不取消定时器，
+  /// 回到首页后按正常节奏继续轮播。
   ///
   /// 注意：StatefulShellRoute.indexedStack 下，
   /// 切到其他 Tab 时首页路由依然处于「current」状态，
@@ -259,6 +263,13 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
   /// 因此这里通过顶层 URI 的前缀判断。
   bool _isEffectivelyVisible() {
     if (!mounted) {
+      return false;
+    }
+
+    // 分支仍在传送带离屏侧（TickerMode 关闭）：
+    // 此时启动的任何动画都会被冻结到入场中途才续播，
+    // 直接跳过，等 TickerMode 开启后的下一个周期。
+    if (!TickerMode.of(context)) {
       return false;
     }
 
@@ -486,6 +497,11 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
 
   /// 自动将当前选中的规则移动到可见区域
   void _scrollToSelectedRule({String? modeType, bool force = false}) {
+    // 分支离屏（TickerMode 关闭）时不启动滚动动画，
+    // 避免冻结-续播造成的横向抖动。
+    if (!mounted || !TickerMode.of(context)) {
+      return;
+    }
     final targetModeType = modeType ?? _currentModeType;
     final selectedRule =
         _selectedRules[targetModeType] ??
