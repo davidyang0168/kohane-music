@@ -630,7 +630,7 @@ class RotatingAlbumDisk extends StatefulWidget {
 }
 
 // 注意：这里使用 TickerProviderStateMixin（而不是 SingleTickerProviderStateMixin），
-// 因为状态类中同时存在旋转控制器（_controller）与点击放大控制器（_tapController）。
+// 因为状态类中同时存在旋转、点击放大、封面落地弹跳多个 AnimationController。
 class _RotatingAlbumDiskState extends State<RotatingAlbumDisk>
     with TickerProviderStateMixin {
   /// 旋转控制器
@@ -639,6 +639,10 @@ class _RotatingAlbumDiskState extends State<RotatingAlbumDisk>
   /// 点击放大控制器（按下放大、松开回弹）
   late AnimationController _tapController;
   late Animation<double> _tapScaleAnimation;
+
+  /// 封面飞入落地时的弹跳缩放：快速变大，再稍慢复位。
+  late AnimationController _arriveController;
+  late Animation<double> _arriveScaleAnimation;
 
   @override
   void initState() {
@@ -662,9 +666,42 @@ class _RotatingAlbumDiskState extends State<RotatingAlbumDisk>
           ),
         );
 
+    // 落地弹跳：约 120ms 快速放大到 1.18，再约 320ms 缓回 1.0。
+    _arriveController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 440),
+    );
+    _arriveScaleAnimation = TweenSequence<double>([
+      TweenSequenceItem(
+        tween: Tween<double>(
+          begin: 1.0,
+          end: 1.18,
+        ).chain(CurveTween(curve: Curves.easeOut)),
+        weight: 27,
+      ),
+      TweenSequenceItem(
+        tween: Tween<double>(
+          begin: 1.18,
+          end: 1.0,
+        ).chain(CurveTween(curve: Curves.easeOutCubic)),
+        weight: 73,
+      ),
+    ]).animate(_arriveController);
+
+    // 监听封面飞行接触圆盘事件。
+    KohaneDiscCoverSlot.addCoverArrivedListener(_onCoverArrived);
+
     if (widget.isPlaying) {
       _controller.repeat();
     }
+  }
+
+  /// 封面飞到圆盘：播放弹跳缩放（进行中则从头再播一次）。
+  void _onCoverArrived() {
+    if (!mounted) {
+      return;
+    }
+    _arriveController.forward(from: 0);
   }
 
   @override
@@ -699,8 +736,10 @@ class _RotatingAlbumDiskState extends State<RotatingAlbumDisk>
 
   @override
   void dispose() {
+    KohaneDiscCoverSlot.removeCoverArrivedListener(_onCoverArrived);
     _controller.dispose();
     _tapController.dispose();
+    _arriveController.dispose();
     super.dispose();
   }
 
@@ -719,11 +758,13 @@ class _RotatingAlbumDiskState extends State<RotatingAlbumDisk>
       onTapUp: (_) => _tapController.reverse(),
       onTapCancel: () => _tapController.reverse(),
       behavior: HitTestBehavior.opaque,
-      // 点击放大动画：作用于整盘（进度环 + 封面 + 中心黑盘）
+      // 点击放大 × 落地弹跳：叠加作用于整盘
       child: AnimatedBuilder(
-        animation: _tapController,
+        animation: Listenable.merge([_tapController, _arriveController]),
         builder: (context, child) {
-          return Transform.scale(scale: _tapScaleAnimation.value, child: child);
+          final scale =
+              _tapScaleAnimation.value * _arriveScaleAnimation.value;
+          return Transform.scale(scale: scale, child: child);
         },
         child: Stack(
           alignment: Alignment.center,

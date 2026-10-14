@@ -134,8 +134,24 @@ class KohaneCoverFlight {
 
     overlay.insert(entry);
 
+    // 飞行接近终点（约接触圆盘）时通知中央圆盘做弹跳缩放，
+    // 略早于 completed，让放大与落地叠在同一瞬间。
+    var arrivalNotified = false;
+
+    controller.addListener(() {
+      if (!arrivalNotified && controller.value >= 0.88) {
+        arrivalNotified = true;
+        KohaneDiscCoverSlot.notifyCoverArrived();
+      }
+    });
+
     controller.addStatusListener((status) {
       if (status == AnimationStatus.completed) {
+        // 若因曲线提前结束未触发，兜底再通知一次（内部去重由监听方自行处理）。
+        if (!arrivalNotified) {
+          arrivalNotified = true;
+          KohaneDiscCoverSlot.notifyCoverArrived();
+        }
         entry.remove();
         controller.dispose();
         onCompleted?.call();
@@ -258,6 +274,30 @@ class KohaneDiscCoverSlot {
   static final GlobalKey artworkKey = GlobalKey(
     debugLabel: 'kohane-disc-cover',
   );
+
+  /// 封面飞行接触圆盘时的监听列表。
+  ///
+  /// 由中央圆盘在 initState 注册、dispose 移除；
+  /// [KohaneCoverFlight.fly] 接近终点时调用 [notifyCoverArrived]。
+  static final List<VoidCallback> _arrivedListeners = [];
+
+  /// 注册「封面飞到圆盘」回调。
+  static void addCoverArrivedListener(VoidCallback listener) {
+    _arrivedListeners.add(listener);
+  }
+
+  /// 取消注册「封面飞到圆盘」回调。
+  static void removeCoverArrivedListener(VoidCallback listener) {
+    _arrivedListeners.remove(listener);
+  }
+
+  /// 通知所有监听方：封面已接触圆盘。
+  static void notifyCoverArrived() {
+    // 拷贝后再回调，避免监听方在回调里增删列表导致并发修改。
+    for (final listener in List<VoidCallback>.of(_arrivedListeners)) {
+      listener();
+    }
+  }
 
   /// 上一帧采样到的矩形。
   static Rect? _lastSample;
