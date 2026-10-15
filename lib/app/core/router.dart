@@ -221,6 +221,21 @@ List<StatefulShellBranch> _branchesRoutes = [
             path: 'about',
             builder: (context, state) => const AboutPage(),
           ),
+          // 我的歌单（从「我的」入口进入，返回仍在设置分支）
+          GoRoute(
+            path: 'playlist',
+            builder: (context, state) =>
+                const PlaylistScreen(showBackButton: true),
+            routes: [
+              GoRoute(
+                path: 'detail/:id',
+                builder: (context, state) {
+                  final playlistId = state.pathParameters['id']!;
+                  return PlaylistDetailPage(playlistId: playlistId);
+                },
+              ),
+            ],
+          ),
         ],
       ),
     ],

@@ -769,7 +769,9 @@ class _SettingPageState extends ConsumerState<SettingPage>
             color: const Color(0xFF6C5CE7),
             title: '我的歌单',
             onTap: () {
-              context.push('/playlist');
+              // 走设置分支子路由，返回仍回到「我的」；
+              // 不要 push('/playlist')，那会切到歌单 Tab 根页。
+              context.push('/setting/playlist');
             },
           ),
         ),

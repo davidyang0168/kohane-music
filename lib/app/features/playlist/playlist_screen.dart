@@ -12,7 +12,12 @@ import 'data/models/playlist_model.dart';
 import 'playlist_provider.dart';
 
 class PlaylistScreen extends ConsumerStatefulWidget {
-  const PlaylistScreen({Key? key}) : super(key: key);
+  /// 作为「我的」等页面的子页时显示返回按钮，
+  /// 且不再套一层边缘侧边栏（由上级页面负责）。
+  final bool showBackButton;
+
+  const PlaylistScreen({Key? key, this.showBackButton = false})
+      : super(key: key);
 
   @override
   ConsumerState<PlaylistScreen> createState() => _PlaylistScreenState();
@@ -33,60 +38,65 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
   Widget build(BuildContext context) {
     final playlistsAsync = ref.watch(playlistsProvider);
 
-    // 用边缘手势侧边栏包裹：
-    // 左右边缘滑动可拖出侧边栏，
-    // 子页面（歌单详情等）没有此手势。
-    return KohaneEdgeSidebar(
-      child: Scaffold(
+    final scaffold = Scaffold(
+      backgroundColor: const Color(0xFFF7F9FC),
+      appBar: AppBar(
         backgroundColor: const Color(0xFFF7F9FC),
-        appBar: AppBar(
-          backgroundColor: const Color(0xFFF7F9FC),
-          elevation: 0,
-          centerTitle: false,
-          title: const Text(
-            '歌单广场',
-            style: TextStyle(
-              color: Color(0xFF2D3436),
-              fontSize: 24,
-              fontWeight: FontWeight.bold,
-            ),
+        elevation: 0,
+        centerTitle: false,
+        // 从「我的」等入口进入时显示返回，回到上一页。
+        automaticallyImplyLeading: widget.showBackButton,
+        leading: widget.showBackButton
+            ? IconButton(
+                icon: const Icon(Icons.arrow_back_rounded),
+                color: const Color(0xFF2D3436),
+                onPressed: () => context.pop(),
+              )
+            : null,
+        title: Text(
+          widget.showBackButton ? '我的歌单' : '歌单广场',
+          style: const TextStyle(
+            color: Color(0xFF2D3436),
+            fontSize: 24,
+            fontWeight: FontWeight.bold,
           ),
-          actions: [
-            if (!_isBatchMode)
-              Padding(
-                padding: const EdgeInsets.only(right: 12),
-                child: TextButton.icon(
-                  style: TextButton.styleFrom(
-                    backgroundColor: const Color(
-                      0xFF6C5CE7,
-                    ).withValues(alpha: 0.1),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 6,
-                    ),
+        ),
+        actions: [
+          if (!_isBatchMode)
+            Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: TextButton.icon(
+                style: TextButton.styleFrom(
+                  backgroundColor: const Color(
+                    0xFF6C5CE7,
+                  ).withValues(alpha: 0.1),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(20),
                   ),
-                  onPressed: () => _showCreatePlaylistDialog(context),
-                  icon: const Icon(
-                    Icons.add_rounded,
-                    size: 20,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                ),
+                onPressed: () => _showCreatePlaylistDialog(context),
+                icon: const Icon(
+                  Icons.add_rounded,
+                  size: 20,
+                  color: Color(0xFF6C5CE7),
+                ),
+                label: const Text(
+                  '新建歌单',
+                  style: TextStyle(
                     color: Color(0xFF6C5CE7),
-                  ),
-                  label: const Text(
-                    '新建歌单',
-                    style: TextStyle(
-                      color: Color(0xFF6C5CE7),
-                      fontWeight: FontWeight.bold,
-                      fontSize: 13,
-                    ),
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13,
                   ),
                 ),
               ),
-          ],
-        ),
-        body: playlistsAsync.when(
+            ),
+        ],
+      ),
+      body: playlistsAsync.when(
           loading: () => const Center(child: CircularProgressIndicator()),
           error: (error, stack) => Center(
             child: Padding(
@@ -197,9 +207,16 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
             );
           },
         ),
-        bottomSheet: _isBatchMode ? _buildBatchBottomBar() : null,
-      ),
+      bottomSheet: _isBatchMode ? _buildBatchBottomBar() : null,
     );
+
+    // 作为底栏「歌单」Tab 根页时套侧边栏；
+    // 从「我的」等入口进入时只显示 Scaffold + 返回按钮。
+    if (widget.showBackButton) {
+      return scaffold;
+    }
+
+    return KohaneEdgeSidebar(child: scaffold);
   }
 
   // ============================================================
@@ -296,7 +313,10 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
             return;
           }
 
-          context.push('/playlist/detail/${playlist.id}');
+          // go_router 的 push 不支持相对路径（会变成 /detail/:id 顶层匹配失败）。
+          // 按当前所在分支拼绝对路径，保证返回栈仍在同一分支内。
+          final base = GoRouterState.of(context).uri.path;
+          context.push('$base/detail/${playlist.id}');
         },
       ),
     );
