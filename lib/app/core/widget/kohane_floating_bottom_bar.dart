@@ -72,9 +72,9 @@ class KohaneFloatingBottomBar extends StatefulWidget {
   /// 导航栏高度，默认 64.0
   final double height;
 
-  /// 中央组件相对导航条顶部的垂直偏移，默认 -14.0
+  /// 中央组件相对导航条顶部的垂直偏移，默认 -4.0
   ///
-  /// 负值向上凸出导航条（默认突出 14），
+  /// 负值向上凸出导航条（默认突出 4），
   /// 正值向下压进导航条。
   ///
   /// 这是圆盘垂直位置的唯一参数：
@@ -172,7 +172,7 @@ class KohaneFloatingBottomBar extends StatefulWidget {
     this.centerArtwork,
     this.customCenterWidget,
     this.height = 64.0,
-    this.centerOffset = -14.0,
+    this.centerOffset = -4.0,
     this.centerSize = 70.0,
     this.discPosition,
     this.discDraggable = false,

@@ -131,11 +131,41 @@ class _BottomNavigationBarViewState
     // 启用「页面任意位置右滑打开侧边栏」。
     KohaneEdgeSidebar.pageSwipeEnabled = navConfig.length == 1;
 
-    // 3. 纯圆盘模式（1 个页面）下的圆盘位置与吸边比例。
+    // 3. 圆盘位置 / 吸边 / 尺寸 / 垂直偏移。
     final discPosition = ref.watch(bottomNavDiscPositionProvider).value;
     final discEdgeRatio =
         ref.watch(bottomNavDiscEdgeRatioProvider).value ??
         BottomNavDiscEdgeRatioNotifier.defaultRatio;
+    final discSize =
+        ref.watch(bottomNavDiscSizeProvider).value ??
+        BottomNavDiscSizeNotifier.defaultSize;
+    final discCenterOffset =
+        ref.watch(bottomNavDiscCenterOffsetProvider).value ??
+        BottomNavDiscCenterOffsetNotifier.defaultOffset;
+    final barHeight =
+        ref.watch(bottomNavBarHeightProvider).value ??
+        BottomNavBarHeightNotifier.defaultValue;
+    final barBlur =
+        ref.watch(bottomNavBarBlurProvider).value ??
+        BottomNavBarBlurNotifier.defaultValue;
+    final barMarginH =
+        ref.watch(bottomNavBarMarginHProvider).value ??
+        BottomNavBarMarginHNotifier.defaultValue;
+    final barMarginB =
+        ref.watch(bottomNavBarMarginBProvider).value ??
+        BottomNavBarMarginBNotifier.defaultValue;
+    final indicatorMaxWidth =
+        ref.watch(bottomNavIndicatorMaxWidthProvider).value ??
+        BottomNavIndicatorMaxWidthNotifier.defaultValue;
+    final indicatorExpand =
+        ref.watch(bottomNavIndicatorExpandProvider).value ??
+        BottomNavIndicatorExpandNotifier.defaultValue;
+    final iconExpand =
+        ref.watch(bottomNavIconExpandProvider).value ??
+        BottomNavIconExpandNotifier.defaultValue;
+    final slideDurationMs =
+        ref.watch(bottomNavSlideDurationMsProvider).value ??
+        BottomNavSlideDurationMsNotifier.defaultValue;
 
     // 获取正在播放状态
     final isPlaying = playerState?.isPlaying ?? false;
@@ -243,6 +273,16 @@ class _BottomNavigationBarViewState
           discDraggable: navConfig.length == 1,
           discPosition: discPosition,
           discEdgeRatio: discEdgeRatio,
+          centerSize: discSize,
+          centerOffset: discCenterOffset,
+          height: barHeight,
+          blurSigmaX: barBlur,
+          blurSigmaY: barBlur,
+          margin: EdgeInsets.only(
+            left: barMarginH,
+            right: barMarginH,
+            bottom: barMarginB,
+          ),
           onDiscPositionChanged: (position) {
             ref.read(bottomNavDiscPositionProvider.notifier).save(position);
           },
@@ -264,35 +304,17 @@ class _BottomNavigationBarViewState
           borderColor: Colors.black.withValues(alpha: 0.08),
 
           // ============================================================
-          // 指示器过渡动画参数
+          // 指示器过渡动画参数（可由设置页配置）
           // ============================================================
 
-          /// 指示器从旧 Tab 滑到新 Tab 的总时长。
-          slideAnimationDuration: const Duration(milliseconds: 320),
-
-          /// 滑动曲线的加减速手感。
-          ///
-          /// - Curves.easeOutCubic：先快后刹车（当前默认）
-          /// - Curves.easeInOutCubic：匀速起步、平滑收尾
-          /// - Curves.easeOutBack：到终点时轻微回弹过头
-          /// - Curves.linear：匀速滑动
+          slideAnimationDuration: Duration(
+            milliseconds: slideDurationMs.round(),
+          ),
           slideCurve: Curves.easeOutBack,
-
-          /// 选中指示器的基础宽度（也是最大宽度），
-          /// 建议范围 44 ~ 64。
-          indicatorMaxWidth: 56.0,
-
-          /// 呼吸期间横向拉宽的比例，
-          /// 建议范围 0.05 ~ 0.30。
+          indicatorMaxWidth: indicatorMaxWidth,
           indicatorStretchWidthFactor: 0.15,
-
-          /// 呼吸时纵向鼓出的高度，
-          /// 建议范围 8 ~ 24。
-          indicatorExpandExtent: 8,
-
-          /// 选中图标放大的增量，
-          /// 建议范围 2 ~ 10。
-          iconExpandSize: 10.0,
+          indicatorExpandExtent: indicatorExpand,
+          iconExpandSize: iconExpand,
         );
       },
     );

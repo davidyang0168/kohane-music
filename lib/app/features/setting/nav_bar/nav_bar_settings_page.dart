@@ -7,8 +7,8 @@ import 'package:kohane/app/features/bottom_navigation_bar/nav_config_provider.da
 ///
 /// - 调整底部导航显示的页面、顺序与数量（1 ~ 4 个），
 ///   每次操作立即生效并持久化，无需保存按钮
-/// - 纯圆盘模式下配置吸边露出比例
-/// - 恢复默认设置（页面配置、圆盘位置、吸边比例）
+/// - 圆盘尺寸、垂直偏移、纯圆盘吸边露出比例
+/// - 恢复默认设置（页面配置、圆盘位置 / 尺寸 / 偏移 / 吸边）
 class NavBarSettingsPage extends ConsumerStatefulWidget {
   const NavBarSettingsPage({super.key});
 
@@ -28,6 +28,21 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
   /// 拖动过程中实时刷新，手指抬起时落库。
   double? _edgeRatio;
 
+  /// 圆盘直径本地显示值。
+  double? _discSize;
+
+  /// 圆盘垂直偏移本地显示值。
+  double? _discCenterOffset;
+
+  double? _barHeight;
+  double? _barBlur;
+  double? _barMarginH;
+  double? _barMarginB;
+  double? _indicatorMaxWidth;
+  double? _indicatorExpand;
+  double? _iconExpand;
+  double? _slideDurationMs;
+
   @override
   Widget build(BuildContext context) {
     // 首次读到配置后初始化本地状态。
@@ -36,6 +51,22 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
 
     final edgeRatioAsync = ref.watch(bottomNavDiscEdgeRatioProvider);
     _edgeRatio ??= edgeRatioAsync.value;
+
+    final discSizeAsync = ref.watch(bottomNavDiscSizeProvider);
+    _discSize ??= discSizeAsync.value;
+
+    final discOffsetAsync = ref.watch(bottomNavDiscCenterOffsetProvider);
+    _discCenterOffset ??= discOffsetAsync.value;
+
+    _barHeight ??= ref.watch(bottomNavBarHeightProvider).value;
+    _barBlur ??= ref.watch(bottomNavBarBlurProvider).value;
+    _barMarginH ??= ref.watch(bottomNavBarMarginHProvider).value;
+    _barMarginB ??= ref.watch(bottomNavBarMarginBProvider).value;
+    _indicatorMaxWidth ??=
+        ref.watch(bottomNavIndicatorMaxWidthProvider).value;
+    _indicatorExpand ??= ref.watch(bottomNavIndicatorExpandProvider).value;
+    _iconExpand ??= ref.watch(bottomNavIconExpandProvider).value;
+    _slideDurationMs ??= ref.watch(bottomNavSlideDurationMsProvider).value;
 
     final navEdit = _navEdit;
 
@@ -59,9 +90,17 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
           : CustomScrollView(
               slivers: [
                 SliverPadding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
+                  // 底部仅留导航条布局高度（height + margin.bottom）+ 少量间距。
+                  // 圆盘向上溢出不占 layout，不必再加 safe area，避免空白过大。
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    8,
+                    16,
+                    (_barHeight ??
+                            BottomNavBarHeightNotifier.defaultValue) +
+                        (_barMarginB ??
+                            BottomNavBarMarginBNotifier.defaultValue) 
+                        ,
                   ),
                   sliver: SliverList(
                     delegate: SliverChildListDelegate([
@@ -94,10 +133,34 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
                       ]),
                       const SizedBox(height: 20),
 
-                      // 吸边露出比例
+                      // 圆盘外观与纯圆盘模式
                       _buildSectionHeader('圆盘'),
                       const SizedBox(height: 8),
+                      _buildDiscSizeCard(),
+                      const SizedBox(height: 12),
+                      _buildDiscCenterOffsetCard(),
+                      const SizedBox(height: 12),
                       _buildEdgeRatioCard(),
+                      const SizedBox(height: 20),
+
+                      // 导航条外观
+                      _buildSectionHeader('导航条'),
+                      const SizedBox(height: 8),
+                      _buildBarHeightCard(),
+                      const SizedBox(height: 12),
+                      _buildBarBlurCard(),
+                      const SizedBox(height: 12),
+                      _buildBarMarginHCard(),
+                      const SizedBox(height: 12),
+                      _buildBarMarginBCard(),
+                      const SizedBox(height: 12),
+                      _buildIndicatorMaxWidthCard(),
+                      const SizedBox(height: 12),
+                      _buildIndicatorExpandCard(),
+                      const SizedBox(height: 12),
+                      _buildIconExpandCard(),
+                      const SizedBox(height: 12),
+                      _buildSlideDurationCard(),
                       const SizedBox(height: 20),
 
                       // 恢复默认设置
@@ -157,22 +220,27 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
         .save(List<String>.of(_navEdit!));
   }
 
-  /// 吸边露出比例卡片。
-  ///
-  /// 拖动实时刷新显示，手指抬起时写入数据库。
-  Widget _buildEdgeRatioCard() {
-    final ratio = _edgeRatio ?? BottomNavDiscEdgeRatioNotifier.defaultRatio;
-
+  /// 通用圆盘滑杆卡片（标题 + 说明 + 当前值 + Slider）。
+  Widget _buildDiscSliderCard({
+    required String title,
+    required String subtitle,
+    required double value,
+    required String valueLabel,
+    required double min,
+    required double max,
+    required int divisions,
+    required ValueChanged<double> onChanged,
+    required ValueChanged<double> onChangeEnd,
+  }) {
     return _buildCardGroup([
-      // 标题行：标题 + 当前值
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
         child: Row(
           children: [
-            const Expanded(
+            Expanded(
               child: Text(
-                '吸边露出比例',
-                style: TextStyle(
+                title,
+                style: const TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.w600,
                   color: Color(0xFF2D3436),
@@ -180,7 +248,7 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
               ),
             ),
             Text(
-              '${(ratio * 100).round()}%',
+              valueLabel,
               style: const TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
@@ -190,14 +258,13 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
           ],
         ),
       ),
-      const Padding(
-        padding: EdgeInsets.fromLTRB(16, 2, 16, 0),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 2, 16, 0),
         child: Text(
-          '圆盘拖到屏幕边缘吸附后露出的比例，仅纯圆盘模式（1 个页面）生效',
-          style: TextStyle(fontSize: 12, color: Colors.grey),
+          subtitle,
+          style: const TextStyle(fontSize: 12, color: Colors.grey),
         ),
       ),
-      // 滑杆（细轨道 + 紫色主题，与播放设置页一致）
       SliderTheme(
         data: SliderTheme.of(context).copyWith(
           trackHeight: 3,
@@ -209,21 +276,218 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
           overlayColor: const Color(0xFF6C5CE7).withOpacity(0.12),
         ),
         child: Slider(
-          value: ratio,
-          min: 0.1,
-          max: 0.9,
-          divisions: 8,
-          onChanged: (value) {
-            setState(() {
-              _edgeRatio = value;
-            });
-          },
-          onChangeEnd: (value) {
-            ref.read(bottomNavDiscEdgeRatioProvider.notifier).save(value);
-          },
+          value: value,
+          min: min,
+          max: max,
+          divisions: divisions,
+          onChanged: onChanged,
+          onChangeEnd: onChangeEnd,
         ),
       ),
     ]);
+  }
+
+  /// 圆盘直径卡片。
+  Widget _buildDiscSizeCard() {
+    final size = _discSize ?? BottomNavDiscSizeNotifier.defaultSize;
+
+    return _buildDiscSliderCard(
+      title: '圆盘尺寸',
+      subtitle: '中央圆盘直径（逻辑像素），多 Tab 与纯圆盘模式共用',
+      value: size,
+      valueLabel: '${size.round()}',
+      min: BottomNavDiscSizeNotifier.minSize,
+      max: BottomNavDiscSizeNotifier.maxSize,
+      divisions: 10,
+      onChanged: (value) {
+        setState(() {
+          _discSize = value;
+        });
+      },
+      onChangeEnd: (value) {
+        ref.read(bottomNavDiscSizeProvider.notifier).save(value);
+      },
+    );
+  }
+
+  /// 圆盘垂直偏移卡片。
+  Widget _buildDiscCenterOffsetCard() {
+    final offset =
+        _discCenterOffset ?? BottomNavDiscCenterOffsetNotifier.defaultOffset;
+
+    return _buildDiscSliderCard(
+      title: '圆盘垂直偏移',
+      subtitle: '多 Tab 时相对导航条顶部的偏移，负值向上凸出，正值向下压进',
+      value: offset,
+      valueLabel: offset.round().toString(),
+      min: BottomNavDiscCenterOffsetNotifier.minOffset,
+      max: BottomNavDiscCenterOffsetNotifier.maxOffset,
+      divisions: 25,
+      onChanged: (value) {
+        setState(() {
+          _discCenterOffset = value;
+        });
+      },
+      onChangeEnd: (value) {
+        ref.read(bottomNavDiscCenterOffsetProvider.notifier).save(value);
+      },
+    );
+  }
+
+  /// 吸边露出比例卡片。
+  ///
+  /// 拖动实时刷新显示，手指抬起时写入数据库。
+  Widget _buildEdgeRatioCard() {
+    final ratio = _edgeRatio ?? BottomNavDiscEdgeRatioNotifier.defaultRatio;
+
+    return _buildDiscSliderCard(
+      title: '吸边露出比例',
+      subtitle: '圆盘拖到屏幕边缘吸附后露出的比例，仅纯圆盘模式（1 个页面）生效',
+      value: ratio,
+      valueLabel: '${(ratio * 100).round()}%',
+      min: 0.1,
+      max: 0.9,
+      divisions: 8,
+      onChanged: (value) {
+        setState(() {
+          _edgeRatio = value;
+        });
+      },
+      onChangeEnd: (value) {
+        ref.read(bottomNavDiscEdgeRatioProvider.notifier).save(value);
+      },
+    );
+  }
+
+  Widget _buildBarHeightCard() {
+    final v = _barHeight ?? BottomNavBarHeightNotifier.defaultValue;
+    return _buildDiscSliderCard(
+      title: '导航条高度',
+      subtitle: '胶囊区域高度（逻辑像素）',
+      value: v,
+      valueLabel: '${v.round()}',
+      min: BottomNavBarHeightNotifier.min,
+      max: BottomNavBarHeightNotifier.max,
+      divisions: 16,
+      onChanged: (value) => setState(() => _barHeight = value),
+      onChangeEnd: (value) =>
+          ref.read(bottomNavBarHeightProvider.notifier).save(value),
+    );
+  }
+
+  Widget _buildBarBlurCard() {
+    final v = _barBlur ?? BottomNavBarBlurNotifier.defaultValue;
+    return _buildDiscSliderCard(
+      title: '毛玻璃模糊度',
+      subtitle: '胶囊背景模糊强度，0 为无模糊',
+      value: v,
+      valueLabel: '${v.round()}',
+      min: BottomNavBarBlurNotifier.min,
+      max: BottomNavBarBlurNotifier.max,
+      divisions: 24,
+      onChanged: (value) => setState(() => _barBlur = value),
+      onChangeEnd: (value) =>
+          ref.read(bottomNavBarBlurProvider.notifier).save(value),
+    );
+  }
+
+  Widget _buildBarMarginHCard() {
+    final v = _barMarginH ?? BottomNavBarMarginHNotifier.defaultValue;
+    return _buildDiscSliderCard(
+      title: '左右边距',
+      subtitle: '胶囊相对屏幕左右边缘的外边距（纯圆盘模式为 0）',
+      value: v,
+      valueLabel: '${v.round()}',
+      min: BottomNavBarMarginHNotifier.min,
+      max: BottomNavBarMarginHNotifier.max,
+      divisions: 16,
+      onChanged: (value) => setState(() => _barMarginH = value),
+      onChangeEnd: (value) =>
+          ref.read(bottomNavBarMarginHProvider.notifier).save(value),
+    );
+  }
+
+  Widget _buildBarMarginBCard() {
+    final v = _barMarginB ?? BottomNavBarMarginBNotifier.defaultValue;
+    return _buildDiscSliderCard(
+      title: '底边距',
+      subtitle: '胶囊相对屏幕底边的外边距（纯圆盘模式为 0）',
+      value: v,
+      valueLabel: '${v.round()}',
+      min: BottomNavBarMarginBNotifier.min,
+      max: BottomNavBarMarginBNotifier.max,
+      divisions: 16,
+      onChanged: (value) => setState(() => _barMarginB = value),
+      onChangeEnd: (value) =>
+          ref.read(bottomNavBarMarginBProvider.notifier).save(value),
+    );
+  }
+
+  Widget _buildIndicatorMaxWidthCard() {
+    final v =
+        _indicatorMaxWidth ?? BottomNavIndicatorMaxWidthNotifier.defaultValue;
+    return _buildDiscSliderCard(
+      title: '选中指示器宽度',
+      subtitle: '选中胶囊指示器基础宽度',
+      value: v,
+      valueLabel: '${v.round()}',
+      min: BottomNavIndicatorMaxWidthNotifier.min,
+      max: BottomNavIndicatorMaxWidthNotifier.max,
+      divisions: 16,
+      onChanged: (value) => setState(() => _indicatorMaxWidth = value),
+      onChangeEnd: (value) =>
+          ref.read(bottomNavIndicatorMaxWidthProvider.notifier).save(value),
+    );
+  }
+
+  Widget _buildIndicatorExpandCard() {
+    final v =
+        _indicatorExpand ?? BottomNavIndicatorExpandNotifier.defaultValue;
+    return _buildDiscSliderCard(
+      title: '指示器纵向鼓出',
+      subtitle: '呼吸动画时指示器纵向鼓出的高度增量',
+      value: v,
+      valueLabel: '${v.round()}',
+      min: BottomNavIndicatorExpandNotifier.min,
+      max: BottomNavIndicatorExpandNotifier.max,
+      divisions: 12,
+      onChanged: (value) => setState(() => _indicatorExpand = value),
+      onChangeEnd: (value) =>
+          ref.read(bottomNavIndicatorExpandProvider.notifier).save(value),
+    );
+  }
+
+  Widget _buildIconExpandCard() {
+    final v = _iconExpand ?? BottomNavIconExpandNotifier.defaultValue;
+    return _buildDiscSliderCard(
+      title: '选中图标放大',
+      subtitle: '选中 Tab 图标呼吸放大的尺寸增量',
+      value: v,
+      valueLabel: '${v.round()}',
+      min: BottomNavIconExpandNotifier.min,
+      max: BottomNavIconExpandNotifier.max,
+      divisions: 16,
+      onChanged: (value) => setState(() => _iconExpand = value),
+      onChangeEnd: (value) =>
+          ref.read(bottomNavIconExpandProvider.notifier).save(value),
+    );
+  }
+
+  Widget _buildSlideDurationCard() {
+    final v =
+        _slideDurationMs ?? BottomNavSlideDurationMsNotifier.defaultValue;
+    return _buildDiscSliderCard(
+      title: '指示器滑动时长',
+      subtitle: '切换 Tab 时指示器滑动动画时长（毫秒）',
+      value: v,
+      valueLabel: '${v.round()} ms',
+      min: BottomNavSlideDurationMsNotifier.min,
+      max: BottomNavSlideDurationMsNotifier.max,
+      divisions: 18,
+      onChanged: (value) => setState(() => _slideDurationMs = value),
+      onChangeEnd: (value) =>
+          ref.read(bottomNavSlideDurationMsProvider.notifier).save(value),
+    );
   }
 
   /// 恢复默认设置项。
@@ -251,7 +515,7 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
         ),
       ),
       subtitle: const Text(
-        '页面恢复为全部 4 个，圆盘位置与吸边比例恢复默认',
+        '页面、圆盘与导航条外观全部恢复默认',
         style: TextStyle(fontSize: 12, color: Colors.grey),
       ),
       trailing: const Icon(
@@ -360,8 +624,8 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
   /// 恢复默认设置：
   ///
   /// - 页面恢复为全部 4 个
-  /// - 圆盘位置恢复默认（清空自定义位置）
-  /// - 吸边露出比例恢复 0.5
+  /// - 圆盘位置 / 尺寸 / 偏移 / 吸边比例恢复默认
+  /// - 导航条高度 / 毛玻璃 / 边距 / 指示器 / 滑动时长恢复默认
   Future<void> _restoreDefaults() async {
     await Future.wait([
       ref
@@ -371,12 +635,52 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
       ref
           .read(bottomNavDiscEdgeRatioProvider.notifier)
           .save(BottomNavDiscEdgeRatioNotifier.defaultRatio),
+      ref
+          .read(bottomNavDiscSizeProvider.notifier)
+          .save(BottomNavDiscSizeNotifier.defaultSize),
+      ref
+          .read(bottomNavDiscCenterOffsetProvider.notifier)
+          .save(BottomNavDiscCenterOffsetNotifier.defaultOffset),
+      ref
+          .read(bottomNavBarHeightProvider.notifier)
+          .save(BottomNavBarHeightNotifier.defaultValue),
+      ref
+          .read(bottomNavBarBlurProvider.notifier)
+          .save(BottomNavBarBlurNotifier.defaultValue),
+      ref
+          .read(bottomNavBarMarginHProvider.notifier)
+          .save(BottomNavBarMarginHNotifier.defaultValue),
+      ref
+          .read(bottomNavBarMarginBProvider.notifier)
+          .save(BottomNavBarMarginBNotifier.defaultValue),
+      ref
+          .read(bottomNavIndicatorMaxWidthProvider.notifier)
+          .save(BottomNavIndicatorMaxWidthNotifier.defaultValue),
+      ref
+          .read(bottomNavIndicatorExpandProvider.notifier)
+          .save(BottomNavIndicatorExpandNotifier.defaultValue),
+      ref
+          .read(bottomNavIconExpandProvider.notifier)
+          .save(BottomNavIconExpandNotifier.defaultValue),
+      ref
+          .read(bottomNavSlideDurationMsProvider.notifier)
+          .save(BottomNavSlideDurationMsNotifier.defaultValue),
     ]);
 
     // 本地编辑状态重置，下次 build 重新从 Provider 读取。
     setState(() {
       _navEdit = null;
       _edgeRatio = null;
+      _discSize = null;
+      _discCenterOffset = null;
+      _barHeight = null;
+      _barBlur = null;
+      _barMarginH = null;
+      _barMarginB = null;
+      _indicatorMaxWidth = null;
+      _indicatorExpand = null;
+      _iconExpand = null;
+      _slideDurationMs = null;
     });
 
     if (mounted) {

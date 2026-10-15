@@ -227,3 +227,267 @@ class BottomNavDiscEdgeRatioNotifier extends AsyncNotifier<double> {
     await SettingsDatabase().updateSettingValue(key: _key, value: '$validated');
   }
 }
+
+/// 圆盘直径 Provider。
+///
+/// 默认 70，合法范围 50 ~ 100。
+/// 持久化在 app_settings 的 bottom_nav_disc_size。
+/// 记录初始化在 AppDatabase，本类只更新 value。
+final bottomNavDiscSizeProvider =
+    AsyncNotifierProvider<BottomNavDiscSizeNotifier, double>(
+      BottomNavDiscSizeNotifier.new,
+    );
+
+class BottomNavDiscSizeNotifier extends AsyncNotifier<double> {
+  static const String _key = 'bottom_nav_disc_size';
+
+  static const double defaultSize = 70.0;
+  static const double minSize = 50.0;
+  static const double maxSize = 100.0;
+
+  @override
+  Future<double> build() async {
+    final raw = await SettingsDatabase().getSetting(_key);
+    final value = double.tryParse(raw ?? '') ?? defaultSize;
+    return value.clamp(minSize, maxSize);
+  }
+
+  Future<void> save(double size) async {
+    final validated = size.clamp(minSize, maxSize);
+    state = AsyncData(validated);
+    await SettingsDatabase().updateSettingValue(key: _key, value: '$validated');
+  }
+}
+
+/// 圆盘垂直偏移 Provider（多 Tab 时相对导航条顶部）。
+///
+/// 默认 -4（向上凸出），合法范围 -40 ~ 10。
+/// 持久化在 app_settings 的 bottom_nav_disc_center_offset。
+/// 记录初始化在 AppDatabase，本类只更新 value。
+final bottomNavDiscCenterOffsetProvider =
+    AsyncNotifierProvider<BottomNavDiscCenterOffsetNotifier, double>(
+      BottomNavDiscCenterOffsetNotifier.new,
+    );
+
+class BottomNavDiscCenterOffsetNotifier extends AsyncNotifier<double> {
+  static const String _key = 'bottom_nav_disc_center_offset';
+
+  static const double defaultOffset = -4.0;
+  static const double minOffset = -40.0;
+  static const double maxOffset = 10.0;
+
+  @override
+  Future<double> build() async {
+    final raw = await SettingsDatabase().getSetting(_key);
+    final value = double.tryParse(raw ?? '') ?? defaultOffset;
+    return value.clamp(minOffset, maxOffset);
+  }
+
+  Future<void> save(double offset) async {
+    final validated = offset.clamp(minOffset, maxOffset);
+    state = AsyncData(validated);
+    await SettingsDatabase().updateSettingValue(key: _key, value: '$validated');
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 导航条外观配置（高度 / 毛玻璃 / 边距 / 指示器 / 切换时长）
+// ---------------------------------------------------------------------------
+
+/// 通用：从 app_settings 读 double 并 clamp。
+Future<double> _loadClampedDouble(
+  String key,
+  double fallback,
+  double min,
+  double max,
+) async {
+  final raw = await SettingsDatabase().getSetting(key);
+  final value = double.tryParse(raw ?? '') ?? fallback;
+  return value.clamp(min, max);
+}
+
+Future<void> _saveClampedDouble(
+  String key,
+  double value,
+  double min,
+  double max,
+) async {
+  final validated = value.clamp(min, max);
+  await SettingsDatabase().updateSettingValue(key: key, value: '$validated');
+}
+
+/// 导航条高度。默认 64，范围 48 ~ 80。
+final bottomNavBarHeightProvider =
+    AsyncNotifierProvider<BottomNavBarHeightNotifier, double>(
+      BottomNavBarHeightNotifier.new,
+    );
+
+class BottomNavBarHeightNotifier extends AsyncNotifier<double> {
+  static const key = 'bottom_nav_bar_height';
+  static const defaultValue = 64.0;
+  static const min = 48.0;
+  static const max = 80.0;
+
+  @override
+  Future<double> build() => _loadClampedDouble(key, defaultValue, min, max);
+
+  Future<void> save(double v) async {
+    final c = v.clamp(min, max);
+    state = AsyncData(c);
+    await _saveClampedDouble(key, c, min, max);
+  }
+}
+
+/// 导航条毛玻璃 sigma。默认 12，范围 0 ~ 24。
+final bottomNavBarBlurProvider =
+    AsyncNotifierProvider<BottomNavBarBlurNotifier, double>(
+      BottomNavBarBlurNotifier.new,
+    );
+
+class BottomNavBarBlurNotifier extends AsyncNotifier<double> {
+  static const key = 'bottom_nav_bar_blur';
+  static const defaultValue = 12.0;
+  static const min = 0.0;
+  static const max = 24.0;
+
+  @override
+  Future<double> build() => _loadClampedDouble(key, defaultValue, min, max);
+
+  Future<void> save(double v) async {
+    final c = v.clamp(min, max);
+    state = AsyncData(c);
+    await _saveClampedDouble(key, c, min, max);
+  }
+}
+
+/// 导航条左右边距。默认 16，范围 0 ~ 32。
+final bottomNavBarMarginHProvider =
+    AsyncNotifierProvider<BottomNavBarMarginHNotifier, double>(
+      BottomNavBarMarginHNotifier.new,
+    );
+
+class BottomNavBarMarginHNotifier extends AsyncNotifier<double> {
+  static const key = 'bottom_nav_bar_margin_h';
+  static const defaultValue = 16.0;
+  static const min = 0.0;
+  static const max = 32.0;
+
+  @override
+  Future<double> build() => _loadClampedDouble(key, defaultValue, min, max);
+
+  Future<void> save(double v) async {
+    final c = v.clamp(min, max);
+    state = AsyncData(c);
+    await _saveClampedDouble(key, c, min, max);
+  }
+}
+
+/// 导航条底边距。默认 12，范围 0 ~ 32。
+final bottomNavBarMarginBProvider =
+    AsyncNotifierProvider<BottomNavBarMarginBNotifier, double>(
+      BottomNavBarMarginBNotifier.new,
+    );
+
+class BottomNavBarMarginBNotifier extends AsyncNotifier<double> {
+  static const key = 'bottom_nav_bar_margin_b';
+  static const defaultValue = 12.0;
+  static const min = 0.0;
+  static const max = 32.0;
+
+  @override
+  Future<double> build() => _loadClampedDouble(key, defaultValue, min, max);
+
+  Future<void> save(double v) async {
+    final c = v.clamp(min, max);
+    state = AsyncData(c);
+    await _saveClampedDouble(key, c, min, max);
+  }
+}
+
+/// 选中指示器最大宽度。默认 56，范围 40 ~ 72。
+final bottomNavIndicatorMaxWidthProvider =
+    AsyncNotifierProvider<BottomNavIndicatorMaxWidthNotifier, double>(
+      BottomNavIndicatorMaxWidthNotifier.new,
+    );
+
+class BottomNavIndicatorMaxWidthNotifier extends AsyncNotifier<double> {
+  static const key = 'bottom_nav_indicator_max_width';
+  static const defaultValue = 56.0;
+  static const min = 40.0;
+  static const max = 72.0;
+
+  @override
+  Future<double> build() => _loadClampedDouble(key, defaultValue, min, max);
+
+  Future<void> save(double v) async {
+    final c = v.clamp(min, max);
+    state = AsyncData(c);
+    await _saveClampedDouble(key, c, min, max);
+  }
+}
+
+/// 指示器纵向鼓出高度。默认 8，范围 0 ~ 24。
+final bottomNavIndicatorExpandProvider =
+    AsyncNotifierProvider<BottomNavIndicatorExpandNotifier, double>(
+      BottomNavIndicatorExpandNotifier.new,
+    );
+
+class BottomNavIndicatorExpandNotifier extends AsyncNotifier<double> {
+  static const key = 'bottom_nav_indicator_expand';
+  static const defaultValue = 8.0;
+  static const min = 0.0;
+  static const max = 24.0;
+
+  @override
+  Future<double> build() => _loadClampedDouble(key, defaultValue, min, max);
+
+  Future<void> save(double v) async {
+    final c = v.clamp(min, max);
+    state = AsyncData(c);
+    await _saveClampedDouble(key, c, min, max);
+  }
+}
+
+/// 选中图标放大增量。默认 10，范围 0 ~ 16。
+final bottomNavIconExpandProvider =
+    AsyncNotifierProvider<BottomNavIconExpandNotifier, double>(
+      BottomNavIconExpandNotifier.new,
+    );
+
+class BottomNavIconExpandNotifier extends AsyncNotifier<double> {
+  static const key = 'bottom_nav_icon_expand';
+  static const defaultValue = 10.0;
+  static const min = 0.0;
+  static const max = 16.0;
+
+  @override
+  Future<double> build() => _loadClampedDouble(key, defaultValue, min, max);
+
+  Future<void> save(double v) async {
+    final c = v.clamp(min, max);
+    state = AsyncData(c);
+    await _saveClampedDouble(key, c, min, max);
+  }
+}
+
+/// 指示器滑动动画时长（毫秒）。默认 320，范围 150 ~ 600。
+final bottomNavSlideDurationMsProvider =
+    AsyncNotifierProvider<BottomNavSlideDurationMsNotifier, double>(
+      BottomNavSlideDurationMsNotifier.new,
+    );
+
+class BottomNavSlideDurationMsNotifier extends AsyncNotifier<double> {
+  static const key = 'bottom_nav_slide_duration_ms';
+  static const defaultValue = 320.0;
+  static const min = 150.0;
+  static const max = 600.0;
+
+  @override
+  Future<double> build() => _loadClampedDouble(key, defaultValue, min, max);
+
+  Future<void> save(double v) async {
+    final c = v.clamp(min, max);
+    state = AsyncData(c);
+    await _saveClampedDouble(key, c, min, max);
+  }
+}

@@ -31,10 +31,23 @@ class AppDatabase {
   ///   bottom_nav_disc_edge_ratio（吸边露出比例）默认记录。
   ///   迁移见 [_onUpgrade]，只补缺失记录。
   ///
+  /// v4：
+  /// - app_settings 新增 bottom_nav_disc_size（圆盘直径）与
+  ///   bottom_nav_disc_center_offset（多 Tab 时圆盘相对导航条
+  ///   顶部的垂直偏移）默认记录。
+  ///   迁移见 [_onUpgrade]，只补缺失记录。
+  ///
+  /// v5：
+  /// - app_settings 新增导航条外观配置默认记录：
+  ///   bottom_nav_bar_height / blur / margin_h / margin_b /
+  ///   indicator_max_width / indicator_expand / icon_expand /
+  ///   slide_duration_ms。
+  ///   迁移见 [_onUpgrade]，只补缺失记录。
+  ///
   /// 注意：
-  /// 之后再修改表结构时，从这里升到 v4 并新增
+  /// 之后再修改表结构时，从这里升到 v6 并新增
   /// onUpgrade 中的迁移块，恢复增量升级流程。
-  static const int _databaseVersion = 3;
+  static const int _databaseVersion = 5;
 
   Database? _db;
 
@@ -400,18 +413,27 @@ class AppDatabase {
     await _insertBottomNavItemsDefault(db);
 
     // ============================================================
-    // 纯圆盘模式配置
+    // 圆盘外观与纯圆盘模式配置
     //
-    // 导航栏只配置 1 个页面时，底部只剩中央圆盘：
-    // - bottom_nav_disc_position：圆盘中心坐标（JSON，'{}' 表示未设置）
-    // - bottom_nav_disc_edge_ratio：圆盘吸边后的露出比例
+    // - bottom_nav_disc_position：纯圆盘模式圆盘中心坐标（JSON，'{}' 未设置）
+    // - bottom_nav_disc_edge_ratio：纯圆盘模式吸边露出比例
+    // - bottom_nav_disc_size：圆盘直径（逻辑像素）
+    // - bottom_nav_disc_center_offset：多 Tab 时圆盘相对导航条顶部的垂直偏移
     //
     // 记录的初始化统一放在这里（AppDatabase），
-    // BottomNavDiscPositionNotifier / BottomNavDiscEdgeRatioNotifier
-    // 只负责更新 value。
+    // 对应 Notifier 只负责更新 value。
     // ============================================================
 
     await _insertBottomNavDiscDefaults(db);
+
+    // ============================================================
+    // 导航条外观配置（高度 / 毛玻璃 / 边距 / 指示器 / 切换时长）
+    //
+    // 记录的初始化统一放在这里（AppDatabase），
+    // 对应 Notifier 只负责更新 value。
+    // ============================================================
+
+    await _insertBottomNavBarDefaults(db);
 
     // ============================================================
     // 默认扫描目录
@@ -539,6 +561,13 @@ class AppDatabase {
   /// - app_settings 补插 bottom_nav_disc_position 与
   ///   bottom_nav_disc_edge_ratio 默认记录。
   ///
+  /// v3 → v4：
+  /// - app_settings 补插 bottom_nav_disc_size 与
+  ///   bottom_nav_disc_center_offset 默认记录。
+  ///
+  /// v4 → v5：
+  /// - app_settings 补插导航条外观配置默认记录。
+  ///
   /// 只补缺失记录：
   /// 已有该 key（用户保存过配置）时不做任何事，
   /// 避免覆盖用户数据。
@@ -558,6 +587,14 @@ class AppDatabase {
     if (oldVersion < 3) {
       await _insertBottomNavDiscDefaults(db);
     }
+
+    if (oldVersion < 4) {
+      await _insertBottomNavDiscDefaults(db);
+    }
+
+    if (oldVersion < 5) {
+      await _insertBottomNavBarDefaults(db);
+    }
   }
 
   /// 插入 bottom_nav_items 默认记录。
@@ -576,22 +613,29 @@ class AppDatabase {
     });
   }
 
-  /// 插入纯圆盘模式的两条默认记录。
+  /// 插入圆盘相关默认记录。
   ///
   /// 已存在的 key 不覆盖（用户数据优先），
-  /// [_onCreate]（新安装）与 [_onUpgrade]（v2 老库迁移）共用。
+  /// [_onCreate]（新安装）与 [_onUpgrade]（老库迁移）共用。
   Future<void> _insertBottomNavDiscDefaults(Database db) async {
-    const discKeys = ['bottom_nav_disc_position', 'bottom_nav_disc_edge_ratio'];
+    // 四条圆盘配置的 key（位置 / 吸边 / 尺寸 / 垂直偏移）。
+    const discKeys = [
+      'bottom_nav_disc_position',
+      'bottom_nav_disc_edge_ratio',
+      'bottom_nav_disc_size',
+      'bottom_nav_disc_center_offset',
+    ];
 
     final rows = await db.query(
       'app_settings',
-      where: 'key IN (?, ?)',
+      where: 'key IN (?, ?, ?, ?)',
       whereArgs: discKeys,
     );
 
     final existing = rows.map((e) => e['key'] as String).toSet();
 
     if (!existing.contains('bottom_nav_disc_position')) {
+      // short_description / full_description 为 app_settings 必填说明字段。
       await db.insert('app_settings', {
         'key': 'bottom_nav_disc_position',
         'value': '{}',
@@ -606,6 +650,7 @@ class AppDatabase {
     }
 
     if (!existing.contains('bottom_nav_disc_edge_ratio')) {
+      // short_description / full_description 为 app_settings 必填说明字段。
       await db.insert('app_settings', {
         'key': 'bottom_nav_disc_edge_ratio',
         'value': '0.5',
@@ -616,6 +661,130 @@ class AppDatabase {
             ' 圆盘露出一半；越大露出越多，越小藏的越多。',
       });
     }
+
+    if (!existing.contains('bottom_nav_disc_size')) {
+      // short_description / full_description 为 app_settings 必填说明字段。
+      await db.insert('app_settings', {
+        'key': 'bottom_nav_disc_size',
+        'value': '70',
+        'short_description': '圆盘尺寸',
+        'full_description':
+            '底部导航中央圆盘的直径（逻辑像素），默认 70，'
+            ' 建议范围 50 ~ 100；多 Tab 与纯圆盘模式共用。',
+      });
+    }
+
+    if (!existing.contains('bottom_nav_disc_center_offset')) {
+      // short_description / full_description 为 app_settings 必填说明字段。
+      await db.insert('app_settings', {
+        'key': 'bottom_nav_disc_center_offset',
+        'value': '-4',
+        'short_description': '圆盘垂直偏移',
+        'full_description':
+            '多 Tab 模式下中央圆盘相对导航条顶部的垂直偏移（逻辑像素），'
+            ' 负值向上凸出（默认 -4），正值向下压进导航条；'
+            ' 纯圆盘模式未拖动时也作为默认垂直参考。',
+      });
+    }
+  }
+
+  /// 插入导航条外观默认记录。
+  ///
+  /// 已存在的 key 不覆盖（用户数据优先），
+  /// [_onCreate] 与 [_onUpgrade]（v4→v5）共用。
+  Future<void> _insertBottomNavBarDefaults(Database db) async {
+    const keys = [
+      'bottom_nav_bar_height',
+      'bottom_nav_bar_blur',
+      'bottom_nav_bar_margin_h',
+      'bottom_nav_bar_margin_b',
+      'bottom_nav_indicator_max_width',
+      'bottom_nav_indicator_expand',
+      'bottom_nav_icon_expand',
+      'bottom_nav_slide_duration_ms',
+    ];
+
+    final rows = await db.query(
+      'app_settings',
+      where:
+          'key IN (?, ?, ?, ?, ?, ?, ?, ?)',
+      whereArgs: keys,
+    );
+    final existing = rows.map((e) => e['key'] as String).toSet();
+
+    Future<void> put(
+      String key,
+      String value,
+      String short,
+      String full,
+    ) async {
+      if (existing.contains(key)) {
+        return;
+      }
+      // short_description / full_description 为 app_settings 必填说明字段。
+      await db.insert('app_settings', {
+        'key': key,
+        'value': value,
+        'short_description': short,
+        'full_description': full,
+      });
+    }
+
+    await put(
+      'bottom_nav_bar_height',
+      '64',
+      '导航条高度',
+      '底部导航胶囊区域的高度（逻辑像素），默认 64，建议范围 48 ~ 80。',
+    );
+    await put(
+      'bottom_nav_bar_blur',
+      '12',
+      '导航条毛玻璃模糊度',
+      '底部导航胶囊背景 BackdropFilter 的 sigma（X/Y 共用），'
+          ' 默认 12，建议范围 0 ~ 24；0 表示无模糊。',
+    );
+    await put(
+      'bottom_nav_bar_margin_h',
+      '16',
+      '导航条左右边距',
+      '底部导航胶囊相对屏幕左右边缘的外边距（逻辑像素），'
+          ' 默认 16，建议范围 0 ~ 32；纯圆盘模式下外边距为 0。',
+    );
+    await put(
+      'bottom_nav_bar_margin_b',
+      '12',
+      '导航条底边距',
+      '底部导航胶囊相对屏幕底边的外边距（逻辑像素），'
+          ' 默认 12，建议范围 0 ~ 32；纯圆盘模式下外边距为 0。',
+    );
+    await put(
+      'bottom_nav_indicator_max_width',
+      '56',
+      '选中指示器宽度',
+      '底部导航选中指示器基础宽度（逻辑像素），默认 56，'
+          ' 建议范围 40 ~ 72；实际宽度会限制在 Tab 等分宽度内。',
+    );
+    await put(
+      'bottom_nav_indicator_expand',
+      '8',
+      '指示器纵向鼓出',
+      '选中指示器呼吸动画时纵向鼓出的高度增量（逻辑像素），'
+          ' 默认 8，建议范围 0 ~ 24。',
+    );
+    await put(
+      'bottom_nav_icon_expand',
+      '10',
+      '选中图标放大增量',
+      '选中 Tab 图标随呼吸动画放大的尺寸增量（逻辑像素），'
+          ' 默认 10，建议范围 0 ~ 16。',
+    );
+    await put(
+      'bottom_nav_slide_duration_ms',
+      '320',
+      '指示器滑动时长',
+      '选中指示器从旧 Tab 滑到新 Tab 的动画时长（毫秒），'
+          ' 默认 320，建议范围 150 ~ 600。',
+    );
   }
 
   /// 数据库降级（空操作）。
