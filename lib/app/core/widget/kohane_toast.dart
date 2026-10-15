@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'kohane_bottom_inset.dart';
 
 /// Toast 显示位置。
 enum KohaneToastPosition { top, center, bottom }
@@ -96,7 +99,8 @@ class KohaneToast {
 
     double topOffset = 36,
 
-    double bottomOffset = 36,
+    // 贴底时在导航条/圆盘占用之上再额外抬高；导航占用由 KohaneBottomInset 自动算。
+    double bottomOffset = 0,
 
     // ============================================================
     // 尺寸
@@ -222,7 +226,8 @@ class KohaneToast {
     KohaneToastPosition position = KohaneToastPosition.bottom,
     double horizontalMargin = 24,
     double topOffset = 36,
-    double bottomOffset = 36,
+    // 贴底时在导航条/圆盘占用之上再额外抬高；导航占用由 KohaneBottomInset 自动算。
+    double bottomOffset = 0,
     double maxWidth = 420,
     double borderRadius = 18,
     EdgeInsets padding = const EdgeInsets.symmetric(
@@ -288,7 +293,8 @@ class KohaneToast {
     KohaneToastPosition position = KohaneToastPosition.bottom,
     double horizontalMargin = 24,
     double topOffset = 36,
-    double bottomOffset = 36,
+    // 贴底时在导航条/圆盘占用之上再额外抬高；导航占用由 KohaneBottomInset 自动算。
+    double bottomOffset = 0,
     double maxWidth = 420,
     double borderRadius = 18,
     EdgeInsets padding = const EdgeInsets.symmetric(
@@ -358,7 +364,8 @@ class KohaneToast {
     KohaneToastPosition position = KohaneToastPosition.bottom,
     double horizontalMargin = 24,
     double topOffset = 36,
-    double bottomOffset = 36,
+    // 贴底时在导航条/圆盘占用之上再额外抬高；导航占用由 KohaneBottomInset 自动算。
+    double bottomOffset = 0,
     double maxWidth = 420,
     double borderRadius = 18,
     EdgeInsets padding = const EdgeInsets.symmetric(
@@ -424,7 +431,8 @@ class KohaneToast {
     KohaneToastPosition position = KohaneToastPosition.bottom,
     double horizontalMargin = 24,
     double topOffset = 36,
-    double bottomOffset = 36,
+    // 贴底时在导航条/圆盘占用之上再额外抬高；导航占用由 KohaneBottomInset 自动算。
+    double bottomOffset = 0,
     double maxWidth = 420,
     double borderRadius = 18,
     EdgeInsets padding = const EdgeInsets.symmetric(
@@ -496,7 +504,8 @@ class KohaneToast {
     KohaneToastPosition position = KohaneToastPosition.bottom,
     double horizontalMargin = 24,
     double topOffset = 36,
-    double bottomOffset = 36,
+    // 贴底时在导航条/圆盘占用之上再额外抬高；导航占用由 KohaneBottomInset 自动算。
+    double bottomOffset = 0,
     double maxWidth = 420,
     double borderRadius = 18,
     EdgeInsets padding = const EdgeInsets.symmetric(
@@ -813,11 +822,26 @@ class _KohaneToastViewState extends State<_KohaneToastView>
     // ============================================================
     // Bottom
     // ============================================================
+    //
+    // 底部留白：优先用导航条/圆盘占用高度（KohaneBottomInset），
+    // 再叠加调用方传入的 bottomOffset；无 Provider 时回退安全区。
+
+    double bottomPad = mediaQuery.padding.bottom + widget.bottomOffset;
+
+    try {
+      final width = MediaQuery.sizeOf(context).width;
+      final navInset = ProviderScope.containerOf(context).read(
+        kohaneBottomInsetProvider(width),
+      );
+      bottomPad = navInset + widget.bottomOffset;
+    } catch (_) {
+      // Overlay 外或无 ProviderScope：保持安全区回退。
+    }
 
     return Positioned(
       left: widget.horizontalMargin,
       right: widget.horizontalMargin,
-      bottom: mediaQuery.padding.bottom + widget.bottomOffset,
+      bottom: bottomPad,
       child: animatedContent,
     );
   }

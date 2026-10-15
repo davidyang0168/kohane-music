@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/widget/kohane_bottom_inset.dart';
 import '../../../core/widget/kohane_dialog.dart';
 import '../../../core/widget/kohane_toast.dart';
 import '../../songs/data/repositories/music_repository.dart';
@@ -196,8 +197,13 @@ class _ScanDirectoriesPageState extends ConsumerState<ScanDirectoriesPage> {
         ),
       ),
       body: ListView(
-        // 底部留出 120 像素，避免内容被底部导航栏遮挡
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 120),
+        // 底部留白：避开导航条 / 圆盘
+        padding: EdgeInsets.fromLTRB(
+          16,
+          16,
+          16,
+          KohaneBottomInset.ofContext(ref, context),
+        ),
         children: [
           // 说明卡片
           Container(

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../player/pages/lyrics_page.dart';
 import '../data/settings_database.dart';
+import '../../../core/widget/kohane_bottom_inset.dart';
 import '../../../core/widget/kohane_toast.dart';
 
 /// 歌词样式配置 Provider。
@@ -954,8 +955,7 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
                         ),
                       ),
 
-                      // 统一保留底部 100 像素留白
-                      const SizedBox(height: 100),
+                      const KohaneBottomInsetSpace(),
                     ]),
                   ),
                 ),

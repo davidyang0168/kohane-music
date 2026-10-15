@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:kohane/app/core/widget/kohane_bottom_inset.dart';
 import 'package:kohane/app/core/widget/kohane_toast.dart';
 import 'package:kohane/app/features/bottom_navigation_bar/nav_config_provider.dart';
 
@@ -90,17 +91,12 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
           : CustomScrollView(
               slivers: [
                 SliverPadding(
-                  // 底部仅留导航条布局高度（height + margin.bottom）+ 少量间距。
-                  // 圆盘向上溢出不占 layout，不必再加 safe area，避免空白过大。
+                  // 底部留白：多 Tab = 高度+底边距；纯圆盘按位置/吸边计算。
                   padding: EdgeInsets.fromLTRB(
                     16,
                     8,
                     16,
-                    (_barHeight ??
-                            BottomNavBarHeightNotifier.defaultValue) +
-                        (_barMarginB ??
-                            BottomNavBarMarginBNotifier.defaultValue) 
-                        ,
+                    KohaneBottomInset.ofContext(ref, context),
                   ),
                   sliver: SliverList(
                     delegate: SliverChildListDelegate([

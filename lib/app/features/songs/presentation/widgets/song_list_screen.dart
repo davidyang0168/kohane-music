@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../../../core/widget/kohane_bottom_inset.dart';
 import '../../../../core/widget/kohane_cover_flight.dart';
 import '../../../../core/widget/kohane_toast.dart';
 import '../../../../core/widget/kohane_track_scrollbar.dart';
@@ -253,9 +254,9 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
               ),
 
             // =========================================================
-            // 4. 底部播放器留白
+            // 4. 底部导航 / 圆盘留白
             // =========================================================
-            SliverToBoxAdapter(child: SizedBox(height: 100.w)),
+            const KohaneBottomInsetSliver(),
           ],
         ),
       ),

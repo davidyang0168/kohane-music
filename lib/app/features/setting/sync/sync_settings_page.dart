@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:kohane/app/features/songs/data/services/cover_rebuild_service.dart';
 
 import '../../../core/widget/kohane_action_sheet_item.dart';
+import '../../../core/widget/kohane_bottom_inset.dart';
 import '../../../core/widget/kohane_dialog.dart';
 import '../../../core/widget/kohane_toast.dart';
 import 'data/models/sync_config.dart';
@@ -381,7 +382,7 @@ class _SyncSettingsPageState extends ConsumerState<SyncSettingsPage> {
               ),
             ),
           ]),
-          const SizedBox(height: 100),
+          const KohaneBottomInsetSpace(),
         ],
       ),
     );

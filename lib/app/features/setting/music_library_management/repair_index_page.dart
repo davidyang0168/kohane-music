@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../core/music_file_scanner.dart';
+import '../../../core/widget/kohane_bottom_inset.dart';
 import '../../../core/widget/kohane_toast.dart';
 import '../../songs/data/models/song_model.dart';
 import '../../songs/data/repositories/music_repository.dart';
@@ -249,7 +250,12 @@ class _RepairIndexPageState extends ConsumerState<RepairIndexPage> {
     }
 
     return ListView(
-      padding: EdgeInsets.fromLTRB(16, 16, 16, 24.w),
+      padding: EdgeInsets.fromLTRB(
+        16,
+        16,
+        16,
+        KohaneBottomInset.ofContext(ref, context),
+      ),
       children: [
         // 警告卡片
         Container(
@@ -400,7 +406,7 @@ class _RepairIndexPageState extends ConsumerState<RepairIndexPage> {
 
   /// 底部操作栏。
   ///
-  /// 距离屏幕底部 100.w，与项目底部导航区域对齐。
+  /// 底部留白与导航条 / 圆盘高度对齐。
   Widget? _buildBottomBar() {
     if (_loading || _error != null) {
       return null;
@@ -410,7 +416,12 @@ class _RepairIndexPageState extends ConsumerState<RepairIndexPage> {
     final canApply = _pairs.isNotEmpty || _deleteIds.isNotEmpty;
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(16, 8, 16, 100.w),
+      padding: EdgeInsets.fromLTRB(
+        16,
+        8,
+        16,
+        KohaneBottomInset.ofContext(ref, context),
+      ),
       child: Row(
         children: [
           // 配对按钮

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/widget/kohane_action_sheet_item.dart';
+import '../../core/widget/kohane_bottom_inset.dart';
 import '../../core/widget/kohane_dialog.dart';
 import '../../core/widget/kohane_edge_sidebar.dart';
 import 'data/models/playlist_model.dart';
@@ -202,7 +203,7 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
                       }, childCount: playlists.length),
                     ),
                   ),
-                const SliverToBoxAdapter(child: SizedBox(height: 100)),
+                const KohaneBottomInsetSliver(),
               ],
             );
           },

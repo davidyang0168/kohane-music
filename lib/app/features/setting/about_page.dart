@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../core/widget/kohane_bottom_inset.dart';
+
 /// 关于页面。
 ///
 /// 视觉风格与「我的」页面（SettingPage）保持一致：
@@ -71,8 +73,7 @@ class AboutPage extends StatelessWidget {
                 // 4. 底部说明
                 _buildFooter(),
 
-                // 统一保留底部 100 像素留白
-                const SizedBox(height: 100),
+                const KohaneBottomInsetSpace(),
               ]),
             ),
           ),

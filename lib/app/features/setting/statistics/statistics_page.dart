@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../../core/widget/kohane_bottom_inset.dart';
 import 'statistics_repository.dart';
 
 /// 数据统计页。
@@ -147,9 +149,13 @@ class _StatisticsPageState extends State<StatisticsPage> {
 
           final selectedDay = summary.days[_selectedDayIndex];
 
+          final bottomInset = ProviderScope.containerOf(context).read(
+            kohaneBottomInsetProvider(MediaQuery.sizeOf(context).width),
+          );
+
           return ListView(
-            // 底部留白 120.w，避开底部导航区域
-            padding: EdgeInsets.fromLTRB(16, 8, 16, 120.w),
+            // 底部留白：避开导航条 / 圆盘
+            padding: EdgeInsets.fromLTRB(16, 8, 16, bottomInset),
             children: [
               // 1. 累计总览（蓝）
               _buildOverviewCard(summary),

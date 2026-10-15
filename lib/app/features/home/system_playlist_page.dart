@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/widget/kohane_bottom_inset.dart';
 import '../../core/widget/kohane_cover_flight.dart';
 import '../../core/widget/kohane_edge_sidebar.dart';
 import '../favorite/presentation/providers/favorite_provider.dart';
@@ -364,7 +365,7 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
 
           _buildNewReleasesGrid(context, frequentlyListenedItems),
 
-          const SizedBox(height: 100),
+          const KohaneBottomInsetSpace(),
         ],
       ),
     );

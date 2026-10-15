@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'kohane_bottom_inset.dart';
 
 /// 菜单项配置模型。
 class ActionSheetItem {
@@ -95,12 +98,19 @@ class CustomActionSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final destructiveColor = Theme.of(context).colorScheme.error;
 
+    // 底部留白：安全区与导航条/圆盘占用取较大值，避免被挡住。
+    final safeBottom = MediaQuery.paddingOf(context).bottom;
+    final navInset = ProviderScope.containerOf(context).read(
+      kohaneBottomInsetProvider(MediaQuery.sizeOf(context).width),
+    );
+    final bottomPad = safeBottom > navInset ? safeBottom : navInset;
+
     return Container(
       padding: EdgeInsets.only(
         left: 16,
         right: 16,
         top: 16,
-        bottom: MediaQuery.of(context).padding.bottom + 25,
+        bottom: bottomPad,
       ),
       decoration: BoxDecoration(
         color: backgroundColor.withOpacity(0.95),

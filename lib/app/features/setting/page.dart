@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:kohane/app/core/widget/kohane_action_sheet_item.dart';
+import 'package:kohane/app/core/widget/kohane_bottom_inset.dart';
 import 'package:kohane/app/features/setting/backup/local_backup_flow.dart';
 import 'package:kohane/app/features/setting/music_library_management/scan_directories_page.dart';
 import 'package:kohane/app/core/widget/kohane_toast.dart';
@@ -276,8 +277,7 @@ class _SettingPageState extends ConsumerState<SettingPage>
                     ),
                   ]),
 
-                  // 统一保留底部 100 像素留白
-                  const SizedBox(height: 100),
+                  const KohaneBottomInsetSpace(),
                 ]),
               ),
             ),
@@ -1305,8 +1305,7 @@ class _PlaybackSettingsPageState extends State<PlaybackSettingsPage> {
                         ),
                       ]),
 
-                      // 统一保留底部 100 像素留白
-                      const SizedBox(height: 100),
+                      const KohaneBottomInsetSpace(),
                     ]),
                   ),
                 ),
