@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -31,6 +32,9 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
 
   // 防止自动滚动规则时触发监听
   bool _isAutoScrollingRule = false;
+
+  /// 播放按钮连点锁：上一次 toggle 未完成前忽略新点击。
+  bool _playToggleInFlight = false;
 
   // 心跳动画
   AnimationController? _heartbeatController;
@@ -295,6 +299,16 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
     return _carouselModes[_currentPage]['modeType'] as String;
   }
 
+  /// 当前播放源是否属于指定轮播模式（不论正在播还是已暂停）。
+  SongSourceType? _sourceTypeForMode(String modeType) {
+    return switch (modeType) {
+      'shuffle' => SongSourceType.systemRoaming,
+      'loop' => SongSourceType.systemLoop,
+      'sequence' => SongSourceType.systemSequence,
+      _ => null,
+    };
+  }
+
   /// 响应式判断指定卡片是否正在播放
   bool _isModePlaying(WidgetRef ref, String modeType) {
     final playerState = ref.watch(playerControllerProvider);
@@ -303,16 +317,29 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
       return false;
     }
 
-    switch (modeType) {
-      case 'shuffle':
-        return playerState.source.type == SongSourceType.systemRoaming;
-      case 'loop':
-        return playerState.source.type == SongSourceType.systemLoop;
-      case 'sequence':
-        return playerState.source.type == SongSourceType.systemSequence;
-      default:
-        return false;
+    final expected = _sourceTypeForMode(modeType);
+    return expected != null && playerState.source.type == expected;
+  }
+
+  /// 当前队列是否仍是「同一模式 + 同一规则」会话（暂停后可续播）。
+  ///
+  /// 仅 type 相同不够：用户换了规则后必须按新规则重开，
+  /// 因此同时比较 [SongSource.name]（创建时写入的规则展示名）。
+  bool _isSameModeSession(
+    WidgetRef ref,
+    String modeType,
+    String selectedRule,
+  ) {
+    final playerState = ref.read(playerControllerProvider);
+    if (playerState == null) {
+      return false;
     }
+    final expected = _sourceTypeForMode(modeType);
+    if (expected == null) {
+      return false;
+    }
+    return playerState.source.type == expected &&
+        playerState.source.name == selectedRule;
   }
 
   /// 响应式判断当前显示的卡片是否正在播放
@@ -387,80 +414,105 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
   }
 
   Future<void> _toggleAudioPlayPause(String modeType) async {
-    final isPlaying = _isModePlaying(ref, modeType);
-
-    if (isPlaying) {
-      await ref.read(playerControllerProvider.notifier).pause();
-      _pauseAutoPlayForInteractivity();
+    // 连点锁：上一次 toggle 未完成前直接忽略。
+    if (_playToggleInFlight) {
       return;
     }
+    _playToggleInFlight = true;
 
-    final selectedRule =
-        _selectedRules[modeType] ??
-        HomeRepository.ruleLabels[HomeRepository.defaultRule]!;
+    try {
+      final isPlaying = _isModePlaying(ref, modeType);
 
-    final rule =
-        HomeRepository.ruleKeys[selectedRule] ?? HomeRepository.defaultRule;
+      if (isPlaying) {
+        await ref.read(playerControllerProvider.notifier).pause();
+        _pauseAutoPlayForInteractivity();
+        return;
+      }
 
-    // 1. 获取轮播图生成的歌曲列表
-    final rawSongs = await _repository.getRoamingSongs(rule);
+      final selectedRule =
+          _selectedRules[modeType] ??
+          HomeRepository.ruleLabels[HomeRepository.defaultRule]!;
 
-    if (!mounted || rawSongs.isEmpty) {
-      return;
+      // 同一模式 + 同一规则且仅暂停：续播；换规则则必须重开。
+      if (_isSameModeSession(ref, modeType, selectedRule)) {
+        await ref.read(playerControllerProvider.notifier).resume();
+        if (mounted) {
+          _stopAutoPlay();
+        }
+        return;
+      }
+
+      final rule =
+          HomeRepository.ruleKeys[selectedRule] ?? HomeRepository.defaultRule;
+
+      // 1. 获取轮播图生成的歌曲列表
+      final rawSongs = await _repository.getRoamingSongs(rule);
+
+      if (!mounted || rawSongs.isEmpty) {
+        return;
+      }
+
+      // 过滤空 id，保证每个 ID 对应数据库主键。
+      var validSongs =
+          rawSongs.where((s) => s.id.trim().isNotEmpty).toList();
+      var validSongIds = validSongs.map((s) => s.id).toList();
+
+      if (validSongIds.isEmpty) {
+        return;
+      }
+
+      final sourceType =
+          _sourceTypeForMode(modeType) ?? SongSourceType.systemRoaming;
+
+      final playMode = switch (modeType) {
+        'shuffle' => PlayMode.shuffle,
+        'loop' => PlayMode.loop,
+        'sequence' => PlayMode.sequence,
+        _ => PlayMode.shuffle,
+      };
+
+      // 随机漫游：传入前打乱列表，首屏观感也随机；起点固定为 0。
+      // 循环 / 顺序：保持规则列表顺序，从第一首开始。
+      var startIndex = 0;
+      if (modeType == 'shuffle') {
+        final order = List<int>.generate(validSongs.length, (i) => i)
+          ..shuffle(math.Random());
+        validSongs = [for (final i in order) validSongs[i]];
+        validSongIds = [for (final i in order) validSongIds[i]];
+        startIndex = 0;
+      }
+
+      // 播放前：从播放按钮位置飞「即将播放」那首的封面到中央圆盘。
+      _flyCoverToDisc(modeType: modeType, song: validSongs[startIndex]);
+
+      // 2. 传入清洗后的 validSongIds 播放
+      await ref
+          .read(playerControllerProvider.notifier)
+          .playSystemPlaylist(
+            songIds: validSongIds,
+            index: startIndex,
+            source: SongSource(type: sourceType, name: selectedRule),
+            mode: playMode,
+          );
+
+      if (!mounted) {
+        return;
+      }
+
+      _stopAutoPlay();
+    } finally {
+      _playToggleInFlight = false;
     }
-
-    // 【修复关键点】：过滤并提取干净规范的 song.id，确保每一个 ID 均不为空且去重/对应数据库主键
-    final validSongs = rawSongs.where((s) => s.id.trim().isNotEmpty).toList();
-    final validSongIds = validSongs.map((s) => s.id).toList();
-
-    if (validSongIds.isEmpty) {
-      return;
-    }
-
-    final sourceType = switch (modeType) {
-      'shuffle' => SongSourceType.systemRoaming,
-      'loop' => SongSourceType.systemLoop,
-      'sequence' => SongSourceType.systemSequence,
-      _ => SongSourceType.systemRoaming,
-    };
-
-    final playMode = switch (modeType) {
-      'shuffle' => PlayMode.shuffle,
-      'loop' => PlayMode.loop,
-      'sequence' => PlayMode.sequence,
-      _ => PlayMode.shuffle,
-    };
-
-    // 播放前：从播放按钮位置飞第一首封面到中央圆盘。
-    // 暂停路径不会走到这里；无封面时静默跳过动画。
-    _flyFirstSongCoverToDisc(modeType: modeType, song: validSongs.first);
-
-    // 2. 传入清洗后的 validSongIds 播放
-    await ref
-        .read(playerControllerProvider.notifier)
-        .playSystemPlaylist(
-          songIds: validSongIds,
-          index: 0,
-          source: SongSource(type: sourceType, name: selectedRule),
-          mode: playMode,
-        );
-
-    if (!mounted) {
-      return;
-    }
-
-    _stopAutoPlay();
   }
 
   /// 轮播播放按钮 → 中央圆盘封面飞行。
   ///
-  /// [song] 必须是即将播放列表的第一首（index 0），
-  /// 不得替换为其它「有封面」的歌曲。
+  /// [song] 为即将开始播放的那一首（随机漫游时不一定是列表第 0 首）。
   /// 该首无可用封面时使用黑色占位飞行。
   ///
   /// 起点为对应模式的播放按钮矩形；
   /// 终点由 [KohaneCoverFlight.flyToDisc] 内部用稳定矩形确定。
-  void _flyFirstSongCoverToDisc({
+  void _flyCoverToDisc({
     required String modeType,
     required SongModel song,
   }) {
@@ -579,6 +631,11 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
   }
 
   Future<void> _selectRule(String modeType, String rule) async {
+    // 该模式正在播放时不允许换规则（需先暂停）。
+    if (_isModePlaying(ref, modeType)) {
+      return;
+    }
+
     setState(() {
       _selectedRules[modeType] = rule;
     });
@@ -765,10 +822,14 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
                             key: keys[label],
                             child: GestureDetector(
                               behavior: HitTestBehavior.opaque,
-                              onTap: () {
-                                _selectRule(modeType, label);
-                              },
-                              child: _buildRuleChip(rule, selected),
+                              // 正在播放时禁用换规则，避免与「换规则必须重开」冲突。
+                              onTap: isPlaying
+                                  ? null
+                                  : () => _selectRule(modeType, label),
+                              child: Opacity(
+                                opacity: isPlaying && !selected ? 0.45 : 1.0,
+                                child: _buildRuleChip(rule, selected),
+                              ),
                             ),
                           );
                         }).toList(),
