@@ -248,7 +248,10 @@ class _KohaneEdgeSidebarState extends State<KohaneEdgeSidebar>
   /// 「页面」列表项点击：
   /// 收起侧边栏并切换到底部导航对应分支。
   void _selectPage(int index) {
-    _controller.reverse();
+    // 切页时瞬时收起，避免与分支传送带滑动叠在一起：
+    // reverse 中途若离场分支 TickerMode 被关掉会冻住半开状态，
+    // 整页带着半开侧边栏横向滑过，表现为侧边栏先大幅右移再左移。
+    _controller.value = 0;
 
     KohaneEdgeSidebar.onSelectPage?.call(index);
   }

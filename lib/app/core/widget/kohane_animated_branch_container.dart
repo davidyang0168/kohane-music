@@ -105,11 +105,6 @@ class _KohaneAnimatedBranchContainerState
       final double from = _position.value;
       _targetIndex = widget.currentIndex;
 
-      // 诊断日志（定位后删除）：
-      // 如果一次侧边栏导航期间这里打印多次、且目标索引来回变化，
-      // 说明 currentIndex 在反复横跳，是页面晃动的直接原因。
-      debugPrint('[Branch] 切换到分支 $_targetIndex，from=$from');
-
       _position = Tween<double>(
         begin: from,
         end: _targetIndex.toDouble(),
@@ -172,16 +167,22 @@ class _KohaneAnimatedBranchContainerState
     // - IgnorePointer：基本离开屏幕的分支屏蔽触摸事件。
     //   切换动画进行中，只有最贴近屏幕中心的分支响应手势。
     //
-    // - TickerMode：离开屏幕的分支暂停内部动画驱动，
-    //   避免离屏页面继续消耗资源。
+    // - TickerMode 策略（兼顾首页入场抖动与侧边栏收起）：
+    //   1. 目标分支：仅在几乎落位（distance ≤ 0.03）后开启，
+    //      避免首页轮播/规则条在入场中途解冻续播造成「左右左」抖动；
+    //   2. 正在离开的分支：在仍靠近屏幕（distance ≤ 1）时保持开启，
+    //      让侧边栏 reverse 等离场动画能播完，不被中途冻住。
     //
     // 分支本身始终保留在组件树中，状态（滚动位置等）不会丢失。
     final bool nearScreen = distance <= 0.5;
-    final bool onScreen = distance <= 1.0;
+    final bool isTarget = index == _targetIndex;
+    final bool settled = isTarget && distance <= 0.03;
+    final bool leaving = !isTarget && distance <= 1.0;
+    final bool tickersOn = settled || leaving;
 
     return IgnorePointer(
       ignoring: !nearScreen,
-      child: TickerMode(enabled: onScreen, child: branchNavigator),
+      child: TickerMode(enabled: tickersOn, child: branchNavigator),
     );
   }
 }
