@@ -472,14 +472,21 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
       return;
     }
 
+    // play() 之前立刻冻结，避免底栏跟着 currentSong 提前换图。
+    KohaneDiscCoverSlot.freezeDiscArtwork(
+      KohaneDiscCoverSlot.lastDisplayedCoverPath,
+    );
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) {
+        KohaneDiscCoverSlot.unfreezeDiscArtwork();
         return;
       }
 
       final renderObject = buttonKey.currentContext?.findRenderObject();
 
       if (renderObject is! RenderBox || !renderObject.attached) {
+        KohaneDiscCoverSlot.unfreezeDiscArtwork();
         return;
       }
 

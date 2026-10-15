@@ -841,6 +841,9 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
   /// 歌曲列表左侧封面 → 中央圆盘飞行。
   ///
   /// 无封面时由 [KohaneCoverFlight.flyToDisc] 使用黑色占位。
+  ///
+  /// 必须在 play() 切歌前同步调用：先冻结圆盘旧封面，
+  /// 等飞行图接触圆盘后再解冻切换到新曲。
   void _flySongCoverToDisc(SongModel song) {
     final coverPath = song.coverThumbnailPath ?? song.coverOriginalPath;
     final coverKey = _songCoverKeys[song.id];
@@ -849,14 +852,21 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
       return;
     }
 
+    // play() 之前立刻冻结，避免底栏跟着 currentSong 提前换图。
+    KohaneDiscCoverSlot.freezeDiscArtwork(
+      KohaneDiscCoverSlot.lastDisplayedCoverPath,
+    );
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) {
+        KohaneDiscCoverSlot.unfreezeDiscArtwork();
         return;
       }
 
       final renderObject = coverKey.currentContext?.findRenderObject();
 
       if (renderObject is! RenderBox || !renderObject.attached) {
+        KohaneDiscCoverSlot.unfreezeDiscArtwork();
         return;
       }
 

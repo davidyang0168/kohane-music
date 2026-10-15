@@ -162,6 +162,11 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
     // 点击瞬间即可确定播放的是当前这首歌，
     // 因此飞行与播放同时进行，无需等待播放器状态。
 
+    // play() 之前立刻冻结，避免底栏跟着 currentSong 提前换图。
+    KohaneDiscCoverSlot.freezeDiscArtwork(
+      KohaneDiscCoverSlot.lastDisplayedCoverPath,
+    );
+
     // 在当前帧布局完成后再读取起点/终点矩形：
     //
     // 点击那一刻底部导航可能正处于自身入场动画或重建中，
@@ -169,18 +174,21 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
     // 因此把矩形计算推迟到下一帧。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) {
+        KohaneDiscCoverSlot.unfreezeDiscArtwork();
         return;
       }
 
       final coverContext = _favoriteCoverContexts[item.song.id];
 
       if (coverContext == null) {
+        KohaneDiscCoverSlot.unfreezeDiscArtwork();
         return;
       }
 
       final renderObject = coverContext.findRenderObject();
 
       if (renderObject is! RenderBox || !renderObject.attached) {
+        KohaneDiscCoverSlot.unfreezeDiscArtwork();
         return;
       }
 
@@ -702,8 +710,14 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
   void _flyRadarCoverToDisc(SongModel song) {
     final coverPath = song.coverThumbnailPath ?? song.coverOriginalPath;
 
+    // play() 之前立刻冻结，避免底栏跟着 currentSong 提前换图。
+    KohaneDiscCoverSlot.freezeDiscArtwork(
+      KohaneDiscCoverSlot.lastDisplayedCoverPath,
+    );
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) {
+        KohaneDiscCoverSlot.unfreezeDiscArtwork();
         return;
       }
 
@@ -711,6 +725,7 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
           ?.findRenderObject();
 
       if (renderObject is! RenderBox || !renderObject.attached) {
+        KohaneDiscCoverSlot.unfreezeDiscArtwork();
         return;
       }
 

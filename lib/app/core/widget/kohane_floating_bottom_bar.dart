@@ -324,9 +324,11 @@ class _CustomFloatingBottomBarState extends State<KohaneFloatingBottomBar>
     super.didUpdateWidget(oldWidget);
 
     // 外部持久化位置变化（例如恢复默认设置）后，
-    // 丢弃拖拽缓存，避免旧位置遮挡新位置。
+    // 丢弃拖拽缓存，避免旧位置遮挡新位置；
+    // 同时作废稳定矩形，避免飞行动画仍用旧坐标。
     if (oldWidget.discPosition != widget.discPosition) {
       _dragDiscPosition = null;
+      KohaneDiscCoverSlot.invalidateStableRect();
     }
 
     // 吸边露出比例变化后，对已处于吸边状态的圆盘重新吸附：
@@ -759,6 +761,10 @@ class _CustomFloatingBottomBarState extends State<KohaneFloatingBottomBar>
     setState(() {
       _dragDiscPosition = snapped;
     });
+
+    // 位置已变：立刻作废旧稳定矩形，避免进入详情时
+    // 封面仍从拖动前的坐标起飞。
+    KohaneDiscCoverSlot.invalidateStableRect();
 
     widget.onDiscPositionChanged?.call(snapped);
   }

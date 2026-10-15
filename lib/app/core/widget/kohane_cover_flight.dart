@@ -544,11 +544,14 @@ class KohaneCoverFlight {
 
   /// 从任意起点飞到中央圆盘。
   ///
-  /// 适用于轮播播放按钮、今日雷达播放按钮等：
+  /// 适用于歌曲列表、轮播播放按钮、今日雷达等：
   /// 点击后用 [coverPath] 对应封面从 [fromRect] 飞到圆盘。
   ///
   /// [coverPath] 为空或文件不存在时，使用黑色占位飞行，
   /// 保证始终对应列表第一首歌（不跳过、不换成其它有封面的歌）。
+  ///
+  /// 起飞瞬间会冻结圆盘封面为起飞前的旧图；
+  /// 飞行接触圆盘时再解除冻结，圆盘才切到新曲封面。
   ///
   /// 终点优先使用 [KohaneDiscCoverSlot.stableRect]；
   /// 尚无稳定值时最多再等 [maxWaitFrames] 帧，
@@ -573,8 +576,17 @@ class KohaneCoverFlight {
           )
         : const ColoredBox(color: Colors.black);
 
+    // 调用方应在 play() 之前已 freezeDiscArtwork；
+    // 若未冻结则此处兜底冻结，避免圆盘提前换图。
+    if (!KohaneDiscCoverSlot.artworkFrozen.value) {
+      KohaneDiscCoverSlot.freezeDiscArtwork(
+        KohaneDiscCoverSlot.lastDisplayedCoverPath,
+      );
+    }
+
     void doFly(Rect toRect) {
       if (!context.mounted) {
+        KohaneDiscCoverSlot.unfreezeDiscArtwork();
         return;
       }
 
@@ -584,6 +596,12 @@ class KohaneCoverFlight {
         toRect: toRect,
         fromBorderRadius: fromBorderRadius ?? BorderRadius.circular(12),
         child: flightChild,
+        // 接触圆盘时 notifyCoverArrived → unfreeze + 弹跳。
+        notifyDiscOnArrival: true,
+        onCompleted: () {
+          // 兜底：若未触发 arrival 通知（例如被取消），也要解冻。
+          KohaneDiscCoverSlot.unfreezeDiscArtwork();
+        },
       );
     }
 
@@ -599,6 +617,7 @@ class KohaneCoverFlight {
 
     void trySample() {
       if (!context.mounted) {
+        KohaneDiscCoverSlot.unfreezeDiscArtwork();
         return;
       }
 
@@ -616,6 +635,9 @@ class KohaneCoverFlight {
 
       if (attempts < maxWaitFrames) {
         WidgetsBinding.instance.addPostFrameCallback((_) => trySample());
+      } else {
+        // 超时仍无终点：放弃飞行，解除冻结让圆盘直接显示新曲。
+        KohaneDiscCoverSlot.unfreezeDiscArtwork();
       }
     }
 
@@ -671,6 +693,36 @@ class KohaneDiscCoverSlot {
 
   /// 底部圆盘封面是否显示（飞行离场/返场期间可临时隐藏）。
   static final ValueNotifier<bool> discCoverVisible = ValueNotifier<bool>(true);
+
+  /// 列表/卡片封面飞向圆盘期间，是否冻结圆盘封面不跟随当前曲切换。
+  ///
+  /// true：底栏继续显示 [frozenCoverPath]（起飞瞬间的旧封面），
+  /// 直到飞行接触圆盘后由 [unfreezeDiscArtwork] 解除。
+  /// false：底栏正常跟随当前播放曲封面。
+  static final ValueNotifier<bool> artworkFrozen = ValueNotifier<bool>(false);
+
+  /// 冻结期间圆盘应显示的封面路径（可为 null 表示无封面占位）。
+  static String? frozenCoverPath;
+
+  /// 底栏最近一次实际渲染的封面路径（非冻结时由底栏写入）。
+  ///
+  /// [flyToDisc] 起飞时用它锁定旧封面，避免 play() 已切歌后读不到旧图。
+  static String? lastDisplayedCoverPath;
+
+  /// 冻结圆盘封面为指定路径，飞行期间不随当前曲更新。
+  static void freezeDiscArtwork(String? path) {
+    frozenCoverPath = path;
+    artworkFrozen.value = true;
+  }
+
+  /// 解除封面冻结，底栏立刻切到当前播放曲封面。
+  static void unfreezeDiscArtwork() {
+    if (!artworkFrozen.value) {
+      return;
+    }
+    artworkFrozen.value = false;
+    frozenCoverPath = null;
+  }
 
   /// 播放页请求关闭（系统返回 / 侧滑）时回调。
   /// 由 MusicPlayerPage 注册，执行封面飞回动画（不在此直接 pop）。
@@ -735,7 +787,11 @@ class KohaneDiscCoverSlot {
   }
 
   /// 通知所有监听方：封面已接触圆盘。
+  ///
+  /// 同时解除封面冻结，让底栏立刻切到当前播放曲封面，
+  /// 与飞行层落地对齐。
   static void notifyCoverArrived() {
+    unfreezeDiscArtwork();
     // 拷贝后再回调，避免监听方在回调里增删列表导致并发修改。
     for (final listener in List<VoidCallback>.of(_arrivedListeners)) {
       listener();
@@ -769,12 +825,26 @@ class KohaneDiscCoverSlot {
   /// 还没有积累出稳定值（如刚启动、圆盘刚出现）时返回 null。
   static Rect? get stableRect => _stableRect;
 
+  /// 主动清空稳定矩形缓存。
+  ///
+  /// 纯圆盘模式下拖动/吸边结束后应立即调用，
+  /// 避免飞行仍使用拖动前的旧坐标作为起点。
+  static void invalidateStableRect() {
+    _stableRect = null;
+    _lastSample = null;
+    _stableCount = 0;
+  }
+
   /// 每帧采样一次圆盘位置，维护稳定矩形缓存。
   ///
   /// 底部栏的弹性入场动画期间，
   /// 圆盘位置每帧都在变，这些中间值全部不会被采纳；
   /// 只有动画结束、位置静止后，
   /// 连续 [_stableFrames] 帧不变的矩形才会成为新的稳定值。
+  ///
+  /// 若当前读数与已缓存的稳定矩形明显偏离（例如用户拖动了圆盘），
+  /// 立即作废旧稳定值，调用方会回退到 [globalRect]，
+  /// 避免「飞出点」停在拖动前的旧位置。
   ///
   /// 该方法非常轻量（一次 findRenderObject + 矩形比较），
   /// 适合挂在 persistentFrameCallback 中每帧调用。
@@ -785,6 +855,13 @@ class KohaneDiscCoverSlot {
       _lastSample = null;
       _stableCount = 0;
       return;
+    }
+
+    // 当前位置已明显离开旧稳定点：立刻作废，防止飞行用旧坐标。
+    if (_stableRect != null &&
+        ((_stableRect!.center - rect.center).distance > _stableTolerance ||
+            (_stableRect!.width - rect.width).abs() > _stableTolerance)) {
+      _stableRect = null;
     }
 
     final isSameAsLast =

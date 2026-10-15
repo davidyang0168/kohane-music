@@ -191,103 +191,110 @@ class _BottomNavigationBarViewState
     // 没有歌曲时使用默认颜色。
     final palette = currentSong?.palette;
 
-    return KohaneFloatingBottomBar(
-      backgroundColor: Colors.white.withValues(alpha: 0.5),
+    // 监听封面冻结：列表封面飞向圆盘期间保持旧图，
+    // 接触圆盘后再切到当前曲，避免圆盘提前换图。
+    return ValueListenableBuilder<bool>(
+      valueListenable: KohaneDiscCoverSlot.artworkFrozen,
+      builder: (context, frozen, _) {
+        return KohaneFloatingBottomBar(
+          backgroundColor: Colors.white.withValues(alpha: 0.5),
 
-      // 当前选中的 Tab。
-      selectedIndex: selectedIndex,
+          // 当前选中的 Tab。
+          selectedIndex: selectedIndex,
 
-      // Tab 列表（按配置动态生成）。
-      items: navItems,
+          // Tab 列表（按配置动态生成）。
+          items: navItems,
 
-      // 当前播放状态。
-      isPlaying: isPlaying,
+          // 当前播放状态。
+          isPlaying: isPlaying,
 
-      // 当前播放进度。
-      progress: progress,
+          // 当前播放进度。
+          progress: progress,
 
-      // ============================================================
-      // 当前歌曲调色板
-      // ============================================================
+          // ============================================================
+          // 当前歌曲调色板
+          // ============================================================
 
-      /// 选中 Tab 的图标颜色。
-      ///
-      /// 当前歌曲有封面：
-      ///     使用歌曲 primary
-      ///
-      /// 没有歌曲：
-      ///     使用默认蓝色
-      activeColor: palette?.primary ?? const Color(0xFF1E88E5),
+          /// 选中 Tab 的图标颜色。
+          ///
+          /// 当前歌曲有封面：
+          ///     使用歌曲 primary
+          ///
+          /// 没有歌曲：
+          ///     使用默认蓝色
+          activeColor: palette?.primary ?? const Color(0xFF1E88E5),
 
-      /// 未选中 Tab 的颜色。
-      ///
-      /// 这里暂时不跟随歌曲变化。
-      inactiveColor: Colors.grey,
+          /// 未选中 Tab 的颜色。
+          ///
+          /// 这里暂时不跟随歌曲变化。
+          inactiveColor: Colors.grey,
 
-      /// 选中 Tab 的背景颜色。
-      ///
-      /// primary 本身可能颜色比较重，
-      /// 所以降低透明度。
-      activeBackgroundColor: (palette?.primary ?? const Color(0xFF1E88E5))
-          .withValues(alpha: 0.15),
+          /// 选中 Tab 的背景颜色。
+          ///
+          /// primary 本身可能颜色比较重，
+          /// 所以降低透明度。
+          activeBackgroundColor: (palette?.primary ?? const Color(0xFF1E88E5))
+              .withValues(alpha: 0.15),
 
-      // 中央唱片封面。
-      centerArtwork: _buildCenterArtwork(currentSong),
+          // 中央唱片封面：冻结时用起飞前旧图，否则跟当前曲。
+          centerArtwork: _buildCenterArtwork(currentSong, frozen: frozen),
 
-      // 纯圆盘模式（1 个页面）：圆盘可长按拖动、吸边。
-      discDraggable: navConfig.length == 1,
-      discPosition: discPosition,
-      discEdgeRatio: discEdgeRatio,
-      onDiscPositionChanged: (position) {
-        ref.read(bottomNavDiscPositionProvider.notifier).save(position);
+          // 纯圆盘模式（1 个页面）：圆盘可长按拖动、吸边。
+          discDraggable: navConfig.length == 1,
+          discPosition: discPosition,
+          discEdgeRatio: discEdgeRatio,
+          onDiscPositionChanged: (position) {
+            ref.read(bottomNavDiscPositionProvider.notifier).save(position);
+          },
+
+          /// 播放进度颜色。
+          ///
+          /// 与当前歌曲主色保持一致。
+          progressColor: palette?.primary ?? const Color(0xFF1E88E5),
+
+          // Tab 动画。
+          animType: NavItemAnimType.expandAndSqueeze,
+
+          // Tab 点击事件。
+          onTap: _onTap,
+
+          // 中央唱片点击事件。
+          onCenterTap: _onCenterTap,
+
+          borderColor: Colors.black.withValues(alpha: 0.08),
+
+          // ============================================================
+          // 指示器过渡动画参数
+          // ============================================================
+
+          /// 指示器从旧 Tab 滑到新 Tab 的总时长。
+          slideAnimationDuration: const Duration(milliseconds: 320),
+
+          /// 滑动曲线的加减速手感。
+          ///
+          /// - Curves.easeOutCubic：先快后刹车（当前默认）
+          /// - Curves.easeInOutCubic：匀速起步、平滑收尾
+          /// - Curves.easeOutBack：到终点时轻微回弹过头
+          /// - Curves.linear：匀速滑动
+          slideCurve: Curves.easeOutBack,
+
+          /// 选中指示器的基础宽度（也是最大宽度），
+          /// 建议范围 44 ~ 64。
+          indicatorMaxWidth: 56.0,
+
+          /// 呼吸期间横向拉宽的比例，
+          /// 建议范围 0.05 ~ 0.30。
+          indicatorStretchWidthFactor: 0.15,
+
+          /// 呼吸时纵向鼓出的高度，
+          /// 建议范围 8 ~ 24。
+          indicatorExpandExtent: 8,
+
+          /// 选中图标放大的增量，
+          /// 建议范围 2 ~ 10。
+          iconExpandSize: 10.0,
+        );
       },
-
-      /// 播放进度颜色。
-      ///
-      /// 与当前歌曲主色保持一致。
-      progressColor: palette?.primary ?? const Color(0xFF1E88E5),
-
-      // Tab 动画。
-      animType: NavItemAnimType.expandAndSqueeze,
-
-      // Tab 点击事件。
-      onTap: _onTap,
-
-      // 中央唱片点击事件。
-      onCenterTap: _onCenterTap,
-
-      borderColor: Colors.black.withValues(alpha: 0.08),
-
-      // ============================================================
-      // 指示器过渡动画参数
-      // ============================================================
-
-      /// 指示器从旧 Tab 滑到新 Tab 的总时长。
-      slideAnimationDuration: const Duration(milliseconds: 320),
-
-      /// 滑动曲线的加减速手感。
-      ///
-      /// - Curves.easeOutCubic：先快后刹车（当前默认）
-      /// - Curves.easeInOutCubic：匀速起步、平滑收尾
-      /// - Curves.easeOutBack：到终点时轻微回弹过头
-      /// - Curves.linear：匀速滑动
-      slideCurve: Curves.easeOutBack,
-
-      /// 选中指示器的基础宽度（也是最大宽度），
-      /// 建议范围 44 ~ 64。
-      indicatorMaxWidth: 56.0,
-
-      /// 呼吸期间横向拉宽的比例，
-      /// 建议范围 0.05 ~ 0.30。
-      indicatorStretchWidthFactor: 0.15,
-
-      /// 呼吸时纵向鼓出的高度，
-      /// 建议范围 8 ~ 24。
-      indicatorExpandExtent: 8,
-
-      /// 选中图标放大的增量，
-      /// 建议范围 2 ~ 10。
-      iconExpandSize: 10.0,
     );
   }
 
@@ -334,8 +341,19 @@ class _BottomNavigationBarViewState
       return;
     }
 
-    final fromRect =
-        KohaneDiscCoverSlot.stableRect ?? KohaneDiscCoverSlot.globalRect;
+    // 优先稳定矩形；若当前实时位置已明显偏离（纯圆盘拖动后
+    // 稳定值尚未重新积累），则改用实时 globalRect，
+    // 保证起飞点始终贴在圆盘上。
+    final stable = KohaneDiscCoverSlot.stableRect;
+    final global = KohaneDiscCoverSlot.globalRect;
+    final Rect? fromRect;
+    if (stable != null &&
+        global != null &&
+        (stable.center - global.center).distance > 2.0) {
+      fromRect = global;
+    } else {
+      fromRect = stable ?? global;
+    }
 
     final playerState = ref.read(playerControllerProvider);
     final currentSongId = playerState?.currentSongId;
@@ -371,6 +389,9 @@ class _BottomNavigationBarViewState
       return;
     }
 
+    // 闭包内类型提升失效，先收成非空局部变量。
+    final Rect flightFrom = fromRect;
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) {
         KohaneDiscCoverSlot.playerPageOpacity.value = 1;
@@ -398,21 +419,28 @@ class _BottomNavigationBarViewState
 
       KohaneCoverFlight.runDiscToPlayer(
         context: context,
-        fromRect: fromRect,
+        fromRect: flightFrom,
         toRect: toRect,
         child: flightChild,
       );
     });
   }
 
-  /// 中央唱片封面：音频封面 Widget
-  Widget? _buildCenterArtwork(SongModel? song) {
-    if (song == null) {
-      return null;
+  /// 中央唱片封面：音频封面 Widget。
+  ///
+  /// [frozen] 为 true 时使用起飞前锁定的 [KohaneDiscCoverSlot.frozenCoverPath]，
+  /// 否则跟随当前曲，并写入 [KohaneDiscCoverSlot.lastDisplayedCoverPath]
+  /// 供下次 flyToDisc 冻结旧图。
+  Widget? _buildCenterArtwork(SongModel? song, {required bool frozen}) {
+    final String? coverPath;
+    if (frozen) {
+      coverPath = KohaneDiscCoverSlot.frozenCoverPath;
+    } else {
+      coverPath = song?.coverThumbnailPath ?? song?.coverOriginalPath;
+      // 仅在非冻结时更新「上次显示路径」，供下次起飞锁定。
+      KohaneDiscCoverSlot.lastDisplayedCoverPath =
+          (coverPath != null && coverPath.isNotEmpty) ? coverPath : null;
     }
-
-    // 优先读取缩略图封面，其次原始封面
-    final coverPath = song.coverThumbnailPath ?? song.coverOriginalPath;
 
     if (coverPath == null || coverPath.isEmpty) {
       return null;
