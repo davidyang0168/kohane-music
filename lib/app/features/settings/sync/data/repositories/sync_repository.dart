@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:path/path.dart';
 import 'package:path_provider/path_provider.dart';
 
-import '../../../backup/data/backup_service.dart';
+import '../../../backup/data/services/backup_service.dart';
 import '../../../data/settings_database.dart';
 import '../models/sync_config.dart';
 import '../services/webdav_service.dart';

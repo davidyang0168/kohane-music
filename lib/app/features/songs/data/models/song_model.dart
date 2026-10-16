@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../../../features/settings/library/music_file_scanner.dart';
+import '../../../../features/settings/library/data/services/music_file_scanner.dart';
 import 'audio_metadata.dart';
 import 'song_palette.dart';
 

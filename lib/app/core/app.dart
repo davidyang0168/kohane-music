@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
-import '../features/settings/sync/sync_bootstrap.dart';
+import '../features/settings/sync/data/sync_bootstrap.dart';
 import 'router.dart';
 
 

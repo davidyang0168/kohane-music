@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../features/shell/nav_config_provider.dart';
+import '../../features/shell/presentation/providers/nav_config_provider.dart';
 
 /// 底部导航遮挡高度计算工具。
 ///
