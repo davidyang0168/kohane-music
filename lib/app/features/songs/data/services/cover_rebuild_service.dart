@@ -43,9 +43,8 @@ class CoverRebuildService {
 
       onProgress?.call(i + 1, songs.length);
 
-      // 原图与缩略图都还在的跳过
-      if (await _fileExists(song.coverOriginalPath) &&
-          await _fileExists(song.coverThumbnailPath)) {
+      // 仅检查缩略图（大图已不再缓存）。
+      if (await _fileExists(song.coverThumbnailPath)) {
         continue;
       }
 
@@ -55,9 +54,7 @@ class CoverRebuildService {
         // 因此这里通过重建后是否有了封面路径来判断结果
         final refreshed = await _repository.refreshSong(song.id);
 
-        if (refreshed != null &&
-            (refreshed.coverThumbnailPath != null ||
-                refreshed.coverOriginalPath != null)) {
+        if (refreshed != null && refreshed.coverThumbnailPath != null) {
           rebuilt++;
         } else {
           skipped++;

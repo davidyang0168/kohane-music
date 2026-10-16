@@ -13,6 +13,8 @@ import '../../favorite/data/repositories/favorite_repository.dart';
 import '../../favorite/presentation/providers/favorite_provider.dart';
 import '../../songs/data/models/song_model.dart';
 import '../../songs/data/models/song_source.dart';
+import '../../songs/data/services/audio_metadata_reader.dart';
+import '../../songs/data/services/sidecar_media_resolver.dart';
 
 /// 音乐播放器页面。
 ///
@@ -111,7 +113,7 @@ class _MusicPlayerPageState extends ConsumerState<MusicPlayerPage>
     final String? extension = song?.extension;
 
     final fallbackCoverPath =
-        song?.coverThumbnailPath ?? song?.coverOriginalPath;
+        song?.coverThumbnailPath;
 
     return songAsync.when(
       loading: () {
@@ -178,7 +180,7 @@ class _MusicPlayerPageState extends ConsumerState<MusicPlayerPage>
               highResCover: cover?.highRes,
               blurCover: cover?.blur,
               fallbackCoverPath:
-                  song.coverThumbnailPath ?? song.coverOriginalPath,
+                  song.coverThumbnailPath,
               isPlaying: isPlaying,
               position: position,
               duration: _parseDuration(song.duration),
@@ -316,7 +318,7 @@ class _MusicPlayerPageState extends ConsumerState<MusicPlayerPage>
     final songAsync = ref.read(currentSongProvider);
     final song = songAsync.hasValue ? songAsync.value : null;
     final coverPath =
-        song?.coverThumbnailPath ?? song?.coverOriginalPath;
+        song?.coverThumbnailPath;
 
     if (toRect == null) {
       KohaneDiscCoverSlot.playerPageOpacity.value = 0;
@@ -363,24 +365,39 @@ class _MusicPlayerPageState extends ConsumerState<MusicPlayerPage>
     Uint8List? highRes;
     Uint8List? blur;
 
-    final originalPath = song.coverOriginalPath;
-
     final thumbnailPath = song.coverThumbnailPath;
 
-    if (originalPath != null && originalPath.isNotEmpty) {
+    // 1) 音频内嵌现解压。
+    try {
+      highRes = await const AudioMetadataReader().readEmbeddedCover(
+        path: song.path,
+        extension: song.extension,
+      );
+    } catch (_) {
+      highRes = null;
+    }
+
+    // 2) 内嵌没有：同目录 / 配置目录外部封面。
+    if (highRes == null || highRes.isEmpty) {
       try {
-        highRes = await _readFile(originalPath);
+        highRes = await SidecarMediaResolver.readCoverBytes(song.path);
       } catch (_) {
         highRes = null;
       }
     }
 
+    // 模糊层 / 占位：缩略图。
     if (thumbnailPath != null && thumbnailPath.isNotEmpty) {
       try {
         blur = await _readFile(thumbnailPath);
       } catch (_) {
         blur = null;
       }
+    }
+
+    // 高清失败时用缩略图兜底，避免空白。
+    if ((highRes == null || highRes.isEmpty) && blur != null) {
+      highRes = blur;
     }
 
     return _CoverBytes(highRes: highRes, blur: blur);

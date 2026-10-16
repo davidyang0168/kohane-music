@@ -226,7 +226,7 @@ class SongTile extends StatelessWidget {
   }
 
   Widget _buildCover(SongTileColors colors) {
-    final coverPath = song.coverThumbnailPath ?? song.coverOriginalPath;
+    final coverPath = song.coverThumbnailPath;
 
     // coverKey 挂在封面外层，供列表点击后封面飞到中央圆盘读取起点。
     return KeyedSubtree(

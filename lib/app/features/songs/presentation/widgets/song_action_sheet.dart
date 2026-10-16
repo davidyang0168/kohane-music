@@ -861,7 +861,7 @@ class SongActionSheet {
   }
 
   static Widget _buildSongCover(SongModel song) {
-    final coverPath = song.coverThumbnailPath ?? song.coverOriginalPath;
+    final coverPath = song.coverThumbnailPath;
 
     return Container(
       width: 52.w,

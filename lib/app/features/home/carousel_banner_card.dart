@@ -516,7 +516,7 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
     required String modeType,
     required SongModel song,
   }) {
-    final coverPath = song.coverThumbnailPath ?? song.coverOriginalPath;
+    final coverPath = song.coverThumbnailPath;
 
     final buttonKey = _playButtonKeys[modeType];
 

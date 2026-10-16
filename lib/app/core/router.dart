@@ -16,6 +16,7 @@ import '../features/playlist/playlist_detail_page.dart';
 import '../features/playlist/playlist_screen.dart';
 import '../features/setting/about_page.dart';
 import '../features/setting/lyrics/lyric_settings_page.dart';
+import '../features/setting/music_library_management/external_media_settings_page.dart';
 import '../features/setting/music_library_management/repair_index_page.dart';
 import '../features/setting/music_library_management/scan_directories_page.dart';
 import '../features/setting/page.dart';
@@ -195,6 +196,11 @@ List<StatefulShellBranch> _branchesRoutes = [
           GoRoute(
             path: 'scan_directories',
             builder: (context, state) => const ScanDirectoriesPage(),
+          ),
+          // 外置歌词与封面
+          GoRoute(
+            path: 'external_media',
+            builder: (context, state) => const ExternalMediaSettingsPage(),
           ),
           // 修复索引
           GoRoute(

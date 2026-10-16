@@ -212,7 +212,7 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
   /// 终点由 [KohaneCoverFlight.flyToDisc] 用稳定矩形确定。
   /// 无封面时飞黑色占位，不跳过动画。
   void _startCoverFlight({required SongModel song, required Rect fromRect}) {
-    final coverPath = song.coverThumbnailPath ?? song.coverOriginalPath;
+    final coverPath = song.coverThumbnailPath;
 
     KohaneCoverFlight.flyToDisc(
       context: context,
@@ -709,7 +709,7 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
   ///
   /// 始终使用列表第一首歌；无封面时使用黑色占位。
   void _flyRadarCoverToDisc(SongModel song) {
-    final coverPath = song.coverThumbnailPath ?? song.coverOriginalPath;
+    final coverPath = song.coverThumbnailPath;
 
     // play() 之前立刻冻结，避免底栏跟着 currentSong 提前换图。
     KohaneDiscCoverSlot.freezeDiscArtwork(

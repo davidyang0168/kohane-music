@@ -392,7 +392,7 @@ class _BottomNavigationBarViewState
     });
 
     final coverPath =
-        currentSong?.coverThumbnailPath ?? currentSong?.coverOriginalPath;
+        currentSong?.coverThumbnailPath;
 
     // 详情页初始透明，由联动动画把 opacity 拉到 1。
     KohaneDiscCoverSlot.playerPageOpacity.value = 0;
@@ -458,7 +458,7 @@ class _BottomNavigationBarViewState
     if (frozen) {
       coverPath = KohaneDiscCoverSlot.frozenCoverPath;
     } else {
-      coverPath = song?.coverThumbnailPath ?? song?.coverOriginalPath;
+      coverPath = song?.coverThumbnailPath;
       // 仅在非冻结时更新「上次显示路径」，供下次起飞锁定。
       KohaneDiscCoverSlot.lastDisplayedCoverPath =
           (coverPath != null && coverPath.isNotEmpty) ? coverPath : null;

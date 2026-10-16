@@ -13,41 +13,13 @@ class AppDatabase {
 
   /// 当前数据库版本。
   ///
-  /// v1：
-  /// - 完整初始结构。
-  ///   历史迭代（favorite_songs 表、songs.file_modified 列、
-  ///   user_profile 表及其 card_background 列、
-  ///   app_settings 全部默认记录）已统一合并到 v1，
-  ///   不再保留增量迁移。
+  /// v1：完整最终结构（历史 v2~v7 的表结构与默认配置已全部合并到本版本）。
+  /// - songs：无 cover_original_path、无 lyrics（歌词播放时实时解析）
+  /// - 全部 app_settings 默认记录在 [_onCreate] 一次性写入
+  /// - 不再做增量 onUpgrade；开发机旧库走 [_onDowngrade] 空操作兼容
   ///
-  /// v2：
-  /// - app_settings 新增 bottom_nav_items 默认记录
-  ///   （底部导航栏配置，JSON 数组）。
-  ///   迁移见 [_onUpgrade]，只补缺失记录，已保存的用户配置不动。
-  ///
-  /// v3：
-  /// - app_settings 新增 bottom_nav_disc_position
-  ///   （纯圆盘模式圆盘位置，JSON）与
-  ///   bottom_nav_disc_edge_ratio（吸边露出比例）默认记录。
-  ///   迁移见 [_onUpgrade]，只补缺失记录。
-  ///
-  /// v4：
-  /// - app_settings 新增 bottom_nav_disc_size（圆盘直径）与
-  ///   bottom_nav_disc_center_offset（多 Tab 时圆盘相对导航条
-  ///   顶部的垂直偏移）默认记录。
-  ///   迁移见 [_onUpgrade]，只补缺失记录。
-  ///
-  /// v5：
-  /// - app_settings 新增导航条外观配置默认记录：
-  ///   bottom_nav_bar_height / blur / margin_h / margin_b /
-  ///   indicator_max_width / indicator_expand / icon_expand /
-  ///   slide_duration_ms。
-  ///   迁移见 [_onUpgrade]，只补缺失记录。
-  ///
-  /// 注意：
-  /// 之后再修改表结构时，从这里升到 v6 并新增
-  /// onUpgrade 中的迁移块，恢复增量升级流程。
-  static const int _databaseVersion = 5;
+  /// 之后若再改表结构，升到 v2 并在 onUpgrade 写迁移即可。
+  static const int _databaseVersion = 1;
 
   Database? _db;
 
@@ -105,7 +77,6 @@ class AppDatabase {
         artist TEXT,
         album TEXT,
         album_artist TEXT,
-        lyrics TEXT,
         comment TEXT,
         genre TEXT,
 
@@ -114,7 +85,6 @@ class AppDatabase {
         year TEXT,
         encoder TEXT,
 
-        cover_original_path TEXT,
         cover_thumbnail_path TEXT,
 
         file_created_at INTEGER,
@@ -436,6 +406,12 @@ class AppDatabase {
     await _insertBottomNavBarDefaults(db);
 
     // ============================================================
+    // 外置歌词 / 封面目录配置
+    // ============================================================
+
+    await _insertExternalMediaDefaults(db);
+
+    // ============================================================
     // 默认扫描目录
     // ============================================================
 
@@ -552,54 +528,71 @@ class AppDatabase {
     });
   }
 
-  /// 数据库升级。
-  ///
-  /// v1 → v2：
-  /// - app_settings 补插 bottom_nav_items 默认记录。
-  ///
-  /// v2 → v3：
-  /// - app_settings 补插 bottom_nav_disc_position 与
-  ///   bottom_nav_disc_edge_ratio 默认记录。
-  ///
-  /// v3 → v4：
-  /// - app_settings 补插 bottom_nav_disc_size 与
-  ///   bottom_nav_disc_center_offset 默认记录。
-  ///
-  /// v4 → v5：
-  /// - app_settings 补插导航条外观配置默认记录。
-  ///
-  /// 只补缺失记录：
-  /// 已有该 key（用户保存过配置）时不做任何事，
-  /// 避免覆盖用户数据。
+  /// 增量升级占位。当前为整合后的 v1，无迁移步骤。
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
-    if (oldVersion < 2) {
-      final rows = await db.query(
-        'app_settings',
-        where: 'key = ?',
-        whereArgs: ['bottom_nav_items'],
-      );
+    // no-op
+  }
 
-      if (rows.isEmpty) {
-        await _insertBottomNavItemsDefault(db);
+  /// 插入外置歌词/封面默认配置。
+  Future<void> _insertExternalMediaDefaults(Database db) async {
+    const keys = [
+      'external_media_mode',
+      'external_lyrics_dir',
+      'external_cover_dir',
+      'lyrics_source_priority',
+    ];
+    final rows = await db.query(
+      'app_settings',
+      where: 'key IN (?, ?, ?, ?)',
+      whereArgs: keys,
+    );
+    final existing = rows.map((e) => e['key'] as String).toSet();
+
+    Future<void> put(String key, String value, String short, String full) async {
+      if (existing.contains(key)) {
+        return;
       }
+      // short_description / full_description 为 app_settings 必填说明字段。
+      await db.insert('app_settings', {
+        'key': key,
+        'value': value,
+        'short_description': short,
+        'full_description': full,
+      });
     }
 
-    if (oldVersion < 3) {
-      await _insertBottomNavDiscDefaults(db);
-    }
-
-    if (oldVersion < 4) {
-      await _insertBottomNavDiscDefaults(db);
-    }
-
-    if (oldVersion < 5) {
-      await _insertBottomNavBarDefaults(db);
-    }
+    await put(
+      'external_media_mode',
+      'shared',
+      '外置歌词封面模式',
+      'shared：歌词与封面同一文件夹；separate：分别指定歌词文件夹与封面文件夹。',
+    );
+    await put(
+      'external_lyrics_dir',
+      '',
+      '外置歌词文件夹',
+      '按歌词优先级需要配置目录时，在此目录按歌曲主文件名查找 .lrc；'
+          ' 始终占用一个配置路径。',
+    );
+    await put(
+      'external_cover_dir',
+      '',
+      '外置封面文件夹',
+      'separate 模式下，元数据无封面时在此目录查找同名或 cover/folder/album 图片；'
+          ' shared 模式忽略本项，改用歌词文件夹。',
+    );
+    await put(
+      'lyrics_source_priority',
+      '["embedded","same_dir","config_dir"]',
+      '歌词来源优先级',
+      'JSON 数组，从前到后依次尝试：embedded 内嵌、same_dir 歌曲同目录、'
+          ' config_dir 外置歌词文件夹。播放时按此顺序实时解析，不入库。',
+    );
   }
 
   /// 插入 bottom_nav_items 默认记录。
   ///
-  /// [_onCreate]（新安装）与 [_onUpgrade]（v1 老库迁移）共用。
+  /// [_onCreate] 写入默认记录；已存在 key 时跳过。
   Future<void> _insertBottomNavItemsDefault(Database db) async {
     await db.insert('app_settings', {
       'key': 'bottom_nav_items',
@@ -616,7 +609,7 @@ class AppDatabase {
   /// 插入圆盘相关默认记录。
   ///
   /// 已存在的 key 不覆盖（用户数据优先），
-  /// [_onCreate]（新安装）与 [_onUpgrade]（老库迁移）共用。
+  /// [_onCreate] 写入默认记录；已存在 key 时跳过。
   Future<void> _insertBottomNavDiscDefaults(Database db) async {
     // 四条圆盘配置的 key（位置 / 吸边 / 尺寸 / 垂直偏移）。
     const discKeys = [
@@ -691,7 +684,7 @@ class AppDatabase {
   /// 插入导航条外观默认记录。
   ///
   /// 已存在的 key 不覆盖（用户数据优先），
-  /// [_onCreate] 与 [_onUpgrade]（v4→v5）共用。
+  /// [_onCreate] 写入默认记录；已存在 key 时跳过。
   Future<void> _insertBottomNavBarDefaults(Database db) async {
     const keys = [
       'bottom_nav_bar_height',
@@ -789,13 +782,14 @@ class AppDatabase {
 
   /// 数据库降级（空操作）。
   ///
-  /// 历史版本（v2~v8 的开发迭代）的物理结构与本 v1 完全一致，
-  /// 旧数据库文件无需任何改动即可直接使用。
+  /// 开发过程中库版本曾高于 1；整合回 v1 后走本回调。
+  /// 旧文件可能仍带多余列（如 lyrics、cover_original_path），
+  /// 读写已不再使用这些列，保留无害。
   ///
   /// 不提供本回调时，sqflite 在检测到库文件版本高于
-  /// 请求版本（开发设备上的旧库）会直接抛异常。
+  /// 请求版本会直接抛异常。
   Future<void> _onDowngrade(Database db, int oldVersion, int newVersion) async {
-    // 空操作：旧文件结构已兼容，无需降级处理。
+    // 空操作：旧文件可继续使用。
   }
 
   /// 获取数据库文件路径（用于同步备份复制数据库文件）。

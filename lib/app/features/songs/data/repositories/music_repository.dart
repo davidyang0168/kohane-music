@@ -13,6 +13,7 @@ import '../models/song_palette.dart';
 import '../services/audio_metadata_reader.dart';
 import '../services/cover_storage.dart';
 import '../services/palette_service.dart';
+import '../services/sidecar_media_resolver.dart';
 
 /// 音乐仓库。
 ///
@@ -192,16 +193,18 @@ class MusicRepository {
     final metadata = await _metadataReader.read(file);
     final songId = createSongId(file.path);
 
+    // 封面：元数据优先；缺失时读同目录 / 配置目录外部图。
+    // 只生成并缓存缩略图；歌词不入库，播放时实时解析。
     var palette = SongPalette.fallback();
-    String? originalCoverPath;
     String? thumbnailCoverPath;
 
-    final cover = metadata.cover;
+    Uint8List? coverBytes = metadata.cover;
+    if (coverBytes == null || coverBytes.isEmpty) {
+      coverBytes = await SidecarMediaResolver.readCoverBytes(file.path);
+    }
 
-    if (cover != null && cover.isNotEmpty) {
-      final result = await _saveCover(songId: songId, cover: cover);
-
-      originalCoverPath = result.originalPath;
+    if (coverBytes != null && coverBytes.isNotEmpty) {
+      final result = await _saveCover(songId: songId, cover: coverBytes);
       thumbnailCoverPath = result.thumbnailPath;
 
       if (result.thumbnailBytes != null) {
@@ -226,16 +229,16 @@ class MusicRepository {
       // 已存在歌曲保留旧值，新歌曲为 null。
       fileCreatedAt: fileCreatedAt,
 
-      coverOriginalPath: originalCoverPath,
+      // 不再缓存大图路径。
       coverThumbnailPath: thumbnailCoverPath,
       palette: palette,
     );
   }
 
-  /// 保存封面。
+  /// 生成并仅保存缩略图。
   ///
-  /// 原图保持原始图片格式。
   /// thumbnail 最大边 512px，JPEG quality 60。
+  /// 大图不落盘，播放时现解压。
   Future<CoverStorageResult> _saveCover({
     required String songId,
     required Uint8List cover,
@@ -243,11 +246,7 @@ class MusicRepository {
     final image = img.decodeImage(cover);
 
     if (image == null) {
-      return _coverStorage.save(
-        songId: songId,
-        original: cover,
-        thumbnail: cover,
-      );
+      return _coverStorage.saveThumbnail(songId: songId, thumbnail: cover);
     }
 
     final thumbnailImage = img.copyResize(
@@ -261,11 +260,7 @@ class MusicRepository {
       img.encodeJpg(thumbnailImage, quality: 60),
     );
 
-    return _coverStorage.save(
-      songId: songId,
-      original: cover,
-      thumbnail: thumbnail,
-    );
+    return _coverStorage.saveThumbnail(songId: songId, thumbnail: thumbnail);
   }
 
   /// 从音乐库移除。
@@ -312,11 +307,7 @@ class MusicRepository {
       await _database.deleteSong(txn, songId);
     });
 
-    await _deleteIfExists(song.coverOriginalPath);
-
-    if (song.coverThumbnailPath != song.coverOriginalPath) {
-      await _deleteIfExists(song.coverThumbnailPath);
-    }
+    await _deleteIfExists(song.coverThumbnailPath);
   }
 
   /// 删除歌曲文件。
@@ -522,11 +513,7 @@ class MusicRepository {
     // ============================================================
 
     for (final song in removedSongs) {
-      await _deleteIfExists(song.coverOriginalPath);
-
-      if (song.coverThumbnailPath != song.coverOriginalPath) {
-        await _deleteIfExists(song.coverThumbnailPath);
-      }
+      await _deleteIfExists(song.coverThumbnailPath);
     }
 
     return MusicLibrarySyncResult(
@@ -611,11 +598,7 @@ class MusicRepository {
     // ============================================================
 
     for (final song in targets) {
-      await _deleteIfExists(song.coverOriginalPath);
-
-      if (song.coverThumbnailPath != song.coverOriginalPath) {
-        await _deleteIfExists(song.coverThumbnailPath);
-      }
+      await _deleteIfExists(song.coverThumbnailPath);
     }
 
     return targets.length;
@@ -662,14 +645,12 @@ class MusicRepository {
           artist: oldSong.artist,
           album: oldSong.album,
           albumArtist: oldSong.albumArtist,
-          lyrics: oldSong.lyrics,
           comment: oldSong.comment,
           genre: oldSong.genre,
           track: oldSong.track,
           disc: oldSong.disc,
           year: oldSong.year,
           encoder: oldSong.encoder,
-          coverOriginalPath: oldSong.coverOriginalPath,
           coverThumbnailPath: oldSong.coverThumbnailPath,
           fileCreatedAt: oldSong.fileCreatedAt,
           modifiedTime: oldSong.modifiedTime,
@@ -752,11 +733,7 @@ class MusicRepository {
     // ============================================================
 
     for (final song in toDelete) {
-      await _deleteIfExists(song.coverOriginalPath);
-
-      if (song.coverThumbnailPath != song.coverOriginalPath) {
-        await _deleteIfExists(song.coverThumbnailPath);
-      }
+      await _deleteIfExists(song.coverThumbnailPath);
     }
   }
 
@@ -802,14 +779,8 @@ class MusicRepository {
       whereArgs: [song.id],
     );
 
-    // 封面可能换了格式（例如 jpg -> png），
-    // 清理与本次结果不同的旧封面文件。
-    if (song.coverOriginalPath != oldSong.coverOriginalPath) {
-      await _deleteIfExists(oldSong.coverOriginalPath);
-    }
-
-    if (song.coverThumbnailPath != oldSong.coverThumbnailPath &&
-        song.coverThumbnailPath != oldSong.coverOriginalPath) {
+    // 缩略图路径变化时清理旧文件。
+    if (song.coverThumbnailPath != oldSong.coverThumbnailPath) {
       await _deleteIfExists(oldSong.coverThumbnailPath);
     }
 

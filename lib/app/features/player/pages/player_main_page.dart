@@ -7,8 +7,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/widget/kohane_cover_flight.dart';
 import '../../setting/lyrics/lyric_settings_page.dart';
+import '../../setting/music_library_management/external_media_settings.dart';
 import '../../favorite/data/repositories/favorite_repository.dart';
 import '../../favorite/presentation/providers/favorite_provider.dart';
+import '../../songs/data/models/song_model.dart';
+import '../../songs/data/services/sidecar_media_resolver.dart';
 import '../models/play_mode.dart';
 import '../player_provider.dart';
 import 'landscape_player_controls.dart';
@@ -52,6 +55,12 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
   /// 触发 onPopInvoked → 再次起飞 → 图片循环飞且页面关不掉。
   bool _allowPopOnce = false;
 
+  /// 按当前外置配置实时解析出的歌词（不依赖库内旧缓存）。
+  String? _liveLyrics;
+
+  /// 与 [_liveLyrics] 对应的歌曲 id + 配置指纹，变化时重新解析。
+  String? _liveLyricsToken;
+
   @override
   void initState() {
     super.initState();
@@ -72,6 +81,45 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
     _pageController.dispose();
 
     super.dispose();
+  }
+
+  /// 根据当前歌曲与外置配置，异步解析歌词并刷新歌词页。
+  void _scheduleLiveLyrics(
+    SongModel? song,
+    ExternalMediaConfig? config,
+  ) {
+    if (song == null) {
+      if (_liveLyrics != null || _liveLyricsToken != null) {
+        _liveLyrics = null;
+        _liveLyricsToken = null;
+      }
+      return;
+    }
+
+    final token = [
+      song.id,
+      config?.mode.name ?? '',
+      config?.lyricsDir ?? '',
+      config?.coverDir ?? '',
+      ...(config?.lyricsPriority.map((e) => e.storageKey) ?? const <String>[]),
+    ].join('|');
+
+    if (token == _liveLyricsToken) {
+      return;
+    }
+    _liveLyricsToken = token;
+
+    SidecarMediaResolver.resolveLyrics(
+      audioPath: song.path,
+      extension: song.extension,
+    ).then((lyrics) {
+      if (!mounted || _liveLyricsToken != token) {
+        return;
+      }
+      setState(() {
+        _liveLyrics = lyrics;
+      });
+    });
   }
 
   /// 飞回结束后真正关闭播放页（只 pop 一次）。
@@ -176,6 +224,10 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
       _lastLyricSettings = lyricSettings;
       _isLyricsLocked = false;
     }
+
+    // 外置歌词路径 / 优先级变更时，按最新规则实时重解析。
+    final externalMedia = ref.watch(externalMediaConfigProvider).value;
+    _scheduleLiveLyrics(currentSong, externalMedia);
 
     // ===============================================================
     // 歌词页锁定
@@ -324,7 +376,8 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
                       id: currentSong.id.toString(),
                       title: currentSong.title ?? '未知标题',
                       artist: currentSong.artist ?? '未知艺术家',
-                      rawLyrics: currentSong.lyrics,
+                      // 歌词不入库，仅用实时解析结果。
+                      rawLyrics: _liveLyrics,
                     ),
 
               // -------------------------------------------------------

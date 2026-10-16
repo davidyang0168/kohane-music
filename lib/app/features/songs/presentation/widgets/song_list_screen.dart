@@ -846,7 +846,7 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
   /// 必须在 play() 切歌前同步调用：先冻结圆盘旧封面，
   /// 等飞行图接触圆盘后再解冻切换到新曲。
   void _flySongCoverToDisc(SongModel song) {
-    final coverPath = song.coverThumbnailPath ?? song.coverOriginalPath;
+    final coverPath = song.coverThumbnailPath;
     final coverKey = _songCoverKeys[song.id];
 
     if (coverKey == null) {

@@ -235,6 +235,16 @@ class _SettingPageState extends ConsumerState<SettingPage>
                     ),
                     _buildDivider(),
                     _buildListTile(
+                      icon: Icons.folder_special_rounded,
+                      iconBgColor: const Color(0xFF00B894),
+                      title: '外置歌词与封面',
+                      subtitle: '配置外部 .lrc 与封面图所在文件夹',
+                      onTap: () {
+                        context.push('/setting/external_media');
+                      },
+                    ),
+                    _buildDivider(),
+                    _buildListTile(
                       icon: Icons.build_circle_outlined,
                       iconBgColor: const Color(0xFF0984E3),
                       title: '修复索引',

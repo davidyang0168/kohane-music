@@ -20,19 +20,7 @@ class AudioMetadataReader {
     // 文件最后修改时间。
     final modifiedTime = fileStat.modified.millisecondsSinceEpoch;
 
-    final bytes = await File(file.path).readAsBytes();
-
-    final format = switch (file.extension.toLowerCase()) {
-      'mp3' => Format.mp3,
-      'flac' => Format.flac,
-      _ => Format.unknow,
-    };
-
-    if (format == Format.unknow) {
-      throw UnsupportedError('不支持的音频格式: ${file.extension}');
-    }
-
-    final audioFile = AudioFile(Uint8List.fromList(bytes), format);
+    final audioFile = await _openAudioFile(file.path, file.extension);
 
     return AudioMetadata(
       title: audioFile.getTitle(),
@@ -49,5 +37,57 @@ class AudioMetadataReader {
       encoder: audioFile.getEncoder(),
       modifiedTime: modifiedTime,
     );
+  }
+
+  /// 仅读取内嵌封面（播放器高清现解压用）。
+  ///
+  /// 失败或不支持格式时返回 null。
+  Future<Uint8List?> readEmbeddedCover({
+    required String path,
+    required String extension,
+  }) async {
+    try {
+      final audioFile = await _openAudioFile(path, extension);
+      final cover = audioFile.getCover();
+      if (cover == null || cover.isEmpty) {
+        return null;
+      }
+      return cover;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 仅读取内嵌歌词（播放时按优先级实时解析用）。
+  Future<String?> readEmbeddedLyrics({
+    required String path,
+    required String extension,
+  }) async {
+    try {
+      final audioFile = await _openAudioFile(path, extension);
+      final lyrics = audioFile.getLyric()?.trim();
+      if (lyrics == null || lyrics.isEmpty) {
+        return null;
+      }
+      return lyrics;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<AudioFile> _openAudioFile(String path, String extension) async {
+    final bytes = await File(path).readAsBytes();
+
+    final format = switch (extension.toLowerCase()) {
+      'mp3' => Format.mp3,
+      'flac' => Format.flac,
+      _ => Format.unknow,
+    };
+
+    if (format == Format.unknow) {
+      throw UnsupportedError('不支持的音频格式: $extension');
+    }
+
+    return AudioFile(Uint8List.fromList(bytes), format);
   }
 }
