@@ -83,6 +83,8 @@ class CustomActionSheet extends StatelessWidget {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
+      // 底部安全区由我们按圆盘/导航占用计算，避免与系统 safe area 叠高。
+      useSafeArea: false,
       builder: (context) => CustomActionSheet(
         headerLeading: headerLeading,
         title: title,
@@ -98,11 +100,17 @@ class CustomActionSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final destructiveColor = Theme.of(context).colorScheme.error;
 
-    // 底部留白：安全区与导航条/圆盘占用取较大值，避免被挡住。
-    final safeBottom = MediaQuery.paddingOf(context).bottom;
-    final navInset = ProviderScope.containerOf(context).read(
-      kohaneBottomInsetProvider(MediaQuery.sizeOf(context).width),
-    );
+    // 底部留白：系统底边与导航/圆盘占用取较大值。
+    // 纯圆盘：随位置变化（居中近底 / 左右贴边 / 抬起）。
+    final safeBottom = MediaQuery.viewPaddingOf(context).bottom;
+    double navInset = 0;
+    try {
+      navInset = ProviderScope.containerOf(context).read(
+        kohaneBottomInsetProvider(MediaQuery.sizeOf(context).width),
+      );
+    } catch (_) {
+      navInset = 0;
+    }
     final bottomPad = safeBottom > navInset ? safeBottom : navInset;
 
     return Container(

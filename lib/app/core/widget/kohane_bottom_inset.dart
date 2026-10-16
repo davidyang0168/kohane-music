@@ -125,6 +125,16 @@ class KohaneBottomInset {
   }
 
   /// 从屏幕底边向上，圆盘实际挡住的高度。
+  ///
+  /// 与 [KohaneFloatingBottomBar] 纯圆盘区域坐标一致：
+  /// - 区域底边 = 屏幕底边，高度 = barHeight + discSize
+  /// - [center] 为圆盘中心（区域局部坐标）
+  ///
+  /// 规则：
+  /// - 圆盘抬离底部 → 0
+  /// - 真正下贴边 → 露出高度（edgeRatio）
+  /// - 左右贴边近底 → 只按露出高度（角上不挡中间内容）
+  /// - 默认居中近底 → 从底边到圆盘顶，上限一个直径
   static double _discOccupiedFromBottom({
     required Offset center,
     required double discSize,
@@ -135,21 +145,19 @@ class KohaneBottomInset {
     final double r = discSize / 2;
     final double edgeOffset = (discEdgeRatio - 0.5) * discSize;
 
-    // 是否处于左 / 右 / 下吸边态（与底栏阈值一致）。
+    // 仅当圆心贴近「吸边目标位置」才算下贴边（不要用 snapThreshold 误判默认位）。
+    final double bottomSnapY = regionHeight - edgeOffset;
+    final bool snapBottom = (center.dy - bottomSnapY).abs() < 3.0;
+
     final bool snapLeft =
-        center.dx <= snapThreshold ||
-        (center.dx - edgeOffset).abs() < 1.0;
+        (center.dx - edgeOffset).abs() < 3.0 || center.dx <= r * 0.6;
     final bool snapRight =
-        center.dx >= regionWidth - snapThreshold ||
-        (center.dx - (regionWidth - edgeOffset)).abs() < 1.0;
-    final bool snapBottom =
-        center.dy >= regionHeight - snapThreshold ||
-        (center.dy - (regionHeight - edgeOffset)).abs() < 1.0;
+        (center.dx - (regionWidth - edgeOffset)).abs() < 3.0 ||
+        center.dx >= regionWidth - r * 0.6;
 
     final double discTop = center.dy - r;
     final double discBottom = center.dy + r;
 
-    // 与屏幕区域 [0, regionHeight] 的垂直交集。
     final double visTop = discTop.clamp(0.0, regionHeight);
     final double visBottom = discBottom.clamp(0.0, regionHeight);
     final double visibleHeight = (visBottom - visTop).clamp(0.0, discSize);
@@ -158,29 +166,24 @@ class KohaneBottomInset {
       return 0;
     }
 
-    // 下贴边：露出高度 = 可见高度（由 edgeRatio 决定）。
+    // 圆盘整体抬离底部带：底部空闲。
+    final double bottomBand = discSize * 0.4;
+    if (visBottom <= regionHeight - bottomBand) {
+      return 0;
+    }
+
+    // 下贴边：露出高度。
     if (snapBottom) {
       return visibleHeight;
     }
 
-    // 左右贴边：若圆盘底边贴近或进入屏幕下半，按底边向上占用；
-    // 圆盘整体偏上则底部空闲，返回 0。
+    // 左右贴边：圆盘在角落，中间内容区几乎不挡，只留露出高度。
     if (snapLeft || snapRight) {
-      final double gapBelow = regionHeight - visBottom;
-      if (gapBelow > 1.0) {
-        return 0;
-      }
-      return visibleHeight;
+      return visibleHeight.clamp(0.0, discSize * discEdgeRatio.clamp(0.2, 0.8));
     }
 
-    // 不贴边：若圆盘与屏幕底部有交集（默认位通常如此），
-    // 占用 = 从底边到圆盘顶的距离（可见部分）。
-    final double gapBelow = regionHeight - visBottom;
-    if (gapBelow > 1.0 && visBottom < regionHeight * 0.55) {
-      // 圆盘浮在中上，底部可点穿。
-      return 0;
-    }
-    return (regionHeight - visTop).clamp(0.0, regionHeight);
+    // 默认居中：从底边到圆盘顶，不超过直径。
+    return (regionHeight - visTop).clamp(0.0, discSize);
   }
 }
 
