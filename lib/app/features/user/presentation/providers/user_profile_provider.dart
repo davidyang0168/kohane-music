@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../data/datasources/user_profile_database.dart';
-import '../data/models/user_profile.dart';
+import '../../data/datasources/user_profile_database.dart';
+import '../../data/models/user_profile.dart';
 
 final userProfileDatabaseProvider = Provider<UserProfileDatabase>(
   (ref) => UserProfileDatabase(),

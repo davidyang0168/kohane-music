@@ -26,7 +26,7 @@ import 'package:kohane/app/features/settings/sync/presentation/providers/sync_pr
 import '../../../../core/widgets/kohane_dialog.dart';
 import '../../../../core/widgets/kohane_edge_sidebar.dart';
 import '../../../user/data/models/user_profile.dart';
-import '../../../user/providers/user_profile_provider.dart';
+import '../../../user/presentation/providers/user_profile_provider.dart';
 
 class SettingsPage extends ConsumerStatefulWidget {
   const SettingsPage({super.key});
