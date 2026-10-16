@@ -8,6 +8,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../core/widget/kohane_dialog.dart';
 import '../../../core/widget/kohane_toast.dart';
 import '../../../core/widget/kohane_track_scrollbar.dart';
+import '../../../core/widget/kohane_loading.dart';
 import '../../songs/data/models/song_model.dart';
 import '../../songs/presentation/providers/song_list_provider.dart';
 import '../../songs/presentation/widgets/song_tile.dart';
@@ -83,7 +84,7 @@ class _PlayListPageState extends ConsumerState<PlayListPage> {
     return songsAsync.when(
       loading: () => const Scaffold(
         backgroundColor: Colors.transparent,
-        body: Center(child: CircularProgressIndicator()),
+        body: Center(child: KohaneLoading.page()),
       ),
       error: (error, stack) => Scaffold(
         backgroundColor: Colors.transparent,

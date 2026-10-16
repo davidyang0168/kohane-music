@@ -1,3 +1,4 @@
+import '../../core/widget/kohane_loading.dart';
 // lib/app/features/home/system_playlist_page.dart
 
 import 'dart:io';
@@ -248,7 +249,7 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
       );
     } else {
       body = radarAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () => const Center(child: KohaneLoading.page()),
         error: (error, stackTrace) => Center(
           child: Text(
             '首页数据加载失败：$error',
@@ -258,7 +259,7 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
         data: (radar) {
           // 雷达已就绪，等待常听精选首次加载。
           return frequentlyListenedAsync.when(
-            loading: () => const Center(child: CircularProgressIndicator()),
+            loading: () => const Center(child: KohaneLoading.page()),
             error: (error, stackTrace) => Center(
               child: Text(
                 '首页数据加载失败：$error',

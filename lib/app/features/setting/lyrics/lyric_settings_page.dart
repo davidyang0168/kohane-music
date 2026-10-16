@@ -6,6 +6,7 @@ import '../../player/pages/lyrics_page.dart';
 import '../data/settings_database.dart';
 import '../../../core/widget/kohane_bottom_inset.dart';
 import '../../../core/widget/kohane_toast.dart';
+import '../../../core/widget/kohane_loading.dart';
 
 /// 歌词样式配置 Provider。
 ///
@@ -711,7 +712,7 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
         ),
       ),
       body: !_loaded
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: KohaneLoading.page())
           : CustomScrollView(
               slivers: [
                 SliverPadding(

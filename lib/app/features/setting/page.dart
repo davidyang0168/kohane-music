@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import '../../core/widget/kohane_loading.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1208,7 +1209,7 @@ class _PlaybackSettingsPageState extends State<PlaybackSettingsPage> {
         ),
       ),
       body: !_loaded
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: KohaneLoading.page())
           : CustomScrollView(
               slivers: [
                 SliverPadding(

@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:math';
+import '../../core/widget/kohane_loading.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -43,7 +44,7 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
       backgroundColor: const Color(0xFFF7F9FC),
       // 标题与操作栏放入滚动内容，随页面滑动，不固定置顶。
       body: playlistsAsync.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
+          loading: () => const Center(child: KohaneLoading.page()),
           error: (error, stack) => Center(
             child: Padding(
               padding: const EdgeInsets.all(24),

@@ -4,6 +4,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../../core/widget/kohane_action_sheet_item.dart';
 import '../../../../core/widget/kohane_edge_sidebar.dart';
+import '../../../../core/widget/kohane_loading.dart';
 import '../../data/models/song_model.dart';
 import '../../data/models/song_sort_rule.dart';
 import '../../data/models/song_source.dart';
@@ -32,7 +33,7 @@ class SongListPage extends ConsumerWidget {
       child: songs.when(
         loading: () => const Scaffold(
           backgroundColor: Color(0xFFF7F9FC),
-          body: Center(child: CircularProgressIndicator()),
+          body: Center(child: KohaneLoading.page()),
         ),
         error: (error, stack) => Scaffold(
           backgroundColor: const Color(0xFFF7F9FC),

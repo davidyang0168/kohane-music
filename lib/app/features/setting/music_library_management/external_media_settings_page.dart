@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/widget/kohane_bottom_inset.dart';
+import '../../../core/widget/kohane_loading.dart';
 import 'external_media_settings.dart';
 
 /// 外置歌词 / 封面设置页。
@@ -34,7 +35,7 @@ class ExternalMediaSettingsPage extends ConsumerWidget {
         ),
       ),
       body: configAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () => const Center(child: KohaneLoading.page()),
         error: (e, _) => Center(child: Text('加载失败：$e')),
         data: (config) => ListView(
           padding: EdgeInsets.fromLTRB(

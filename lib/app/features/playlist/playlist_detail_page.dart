@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../../core/widget/kohane_loading.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -33,7 +34,7 @@ class PlaylistDetailPage extends ConsumerWidget {
     return playlistAsync.when(
       loading: () => const Scaffold(
         backgroundColor: Color(0xFFF7F9FC),
-        body: Center(child: CircularProgressIndicator()),
+        body: Center(child: KohaneLoading.page()),
       ),
       error: (error, stack) => Scaffold(
         backgroundColor: const Color(0xFFF7F9FC),
@@ -55,7 +56,7 @@ class PlaylistDetailPage extends ConsumerWidget {
         return songsAsync.when(
           loading: () => const Scaffold(
             backgroundColor: Color(0xFFF7F9FC),
-            body: Center(child: CircularProgressIndicator()),
+            body: Center(child: KohaneLoading.page()),
           ),
           error: (error, stack) => Scaffold(
             backgroundColor: const Color(0xFFF7F9FC),

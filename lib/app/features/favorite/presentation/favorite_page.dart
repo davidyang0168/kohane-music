@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/widget/kohane_loading.dart';
 
 import '../../songs/data/models/song_source.dart';
 import '../../songs/presentation/widgets/song_list_screen.dart';
@@ -17,7 +18,7 @@ class FavoritePage extends ConsumerWidget {
       loading: () {
         return const Scaffold(
           backgroundColor: Color(0xFFF7F9FC),
-          body: Center(child: CircularProgressIndicator()),
+          body: Center(child: KohaneLoading.page()),
         );
       },
       error: (error, stack) {

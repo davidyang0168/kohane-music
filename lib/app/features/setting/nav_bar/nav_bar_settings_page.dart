@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:kohane/app/core/widget/kohane_bottom_inset.dart';
 import 'package:kohane/app/core/widget/kohane_toast.dart';
 import 'package:kohane/app/features/bottom_navigation_bar/nav_config_provider.dart';
+import '../../../core/widget/kohane_loading.dart';
 
 /// 导航栏配置页。
 ///
@@ -87,7 +88,7 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
         ),
       ),
       body: navEdit == null
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: KohaneLoading.page())
           : CustomScrollView(
               slivers: [
                 SliverPadding(
