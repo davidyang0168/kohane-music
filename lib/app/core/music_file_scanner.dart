@@ -8,11 +8,13 @@ class MusicScannerConfig {
     this.rootPath = '/storage/emulated/0',
     this.rootPaths = const [],
     this.minDuration = const Duration(seconds: 30),
+    this.minFileSize = 0,
     this.maxFileSize = 500 * 1024 * 1024,
     this.maxConcurrentParsers = 2,
     this.excludedDirectories = const {},
     this.includeHidden = false,
   }) : assert(maxConcurrentParsers > 0),
+       assert(minFileSize >= 0),
        assert(maxFileSize > 0);
 
   /// 扫描根目录。
@@ -35,6 +37,12 @@ class MusicScannerConfig {
   ///
   /// 只有严格大于这个时长的文件才会返回。
   final Duration minDuration;
+
+  /// 单个文件允许的最小大小（字节）。
+  ///
+  /// 小于等于该值的文件直接跳过。
+  /// 0 表示不限制下限。
+  final int minFileSize;
 
   /// 单个文件允许的最大大小。
   ///
@@ -510,6 +518,11 @@ class MusicFileScanner {
       }
 
       if (stat.size <= 0) {
+        return null;
+      }
+
+      // 排除过小文件（用户可在扫描页配置，单位字节）。
+      if (config.minFileSize > 0 && stat.size < config.minFileSize) {
         return null;
       }
 

@@ -30,11 +30,13 @@ class ScanDirectoriesPage extends ConsumerStatefulWidget {
 
 class _ScanDirectoriesPageState extends ConsumerState<ScanDirectoriesPage> {
   List<String> _directories = const [];
+  int _minFileSizeKb = ScanSettings.defaultMinFileSizeKb;
 
   @override
   void initState() {
     super.initState();
     _loadDirectories();
+    _loadMinFileSize();
   }
 
   Future<void> _loadDirectories() async {
@@ -42,6 +44,63 @@ class _ScanDirectoriesPageState extends ConsumerState<ScanDirectoriesPage> {
 
     if (mounted) {
       setState(() => _directories = directories);
+    }
+  }
+
+  Future<void> _loadMinFileSize() async {
+    final kb = await ScanSettings.getMinFileSizeKb();
+    if (mounted) {
+      setState(() => _minFileSizeKb = kb);
+    }
+  }
+
+  Future<void> _editMinFileSize() async {
+    final controller = TextEditingController(text: '$_minFileSizeKb');
+    final result = await showDialog<int>(
+      context: context,
+      builder: (dialogContext) {
+        return AppDialogTemplate(
+          topIcon: Icons.filter_alt_outlined,
+          title: '最小文件大小',
+          subtitle: '扫描时跳过小于该大小的音频文件（单位 KB）。填 0 表示不限制。',
+          body: TextField(
+            controller: controller,
+            keyboardType: TextInputType.number,
+            autofocus: true,
+            decoration: const InputDecoration(
+              hintText: '例如 100',
+              suffixText: 'KB',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+          ),
+          confirmText: '保存',
+          onConfirm: () {
+            final raw = controller.text.trim();
+            final value = int.tryParse(raw);
+            if (value == null || value < 0) {
+              Navigator.pop(dialogContext);
+              return;
+            }
+            Navigator.pop(dialogContext, value);
+          },
+          cancelText: '取消',
+          onCancel: () => Navigator.pop(dialogContext),
+        );
+      },
+    );
+    // 等对话框从树上卸下后再 dispose，避免
+    // TextField 仍依赖 controller 时触发 _dependents.isEmpty 断言。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      controller.dispose();
+    });
+    if (result == null || !mounted) {
+      return;
+    }
+    await ScanSettings.saveMinFileSizeKb(result);
+    if (mounted) {
+      setState(() => _minFileSizeKb = result);
+      KohaneToast.success(context, '已保存最小文件大小');
     }
   }
 
@@ -364,7 +423,69 @@ class _ScanDirectoriesPageState extends ConsumerState<ScanDirectoriesPage> {
                   padding: EdgeInsets.symmetric(vertical: 8),
                   child: Divider(height: 1, color: Color(0xFFF1F2F6)),
                 ),
-                // 2. 开始扫描（主操作）
+                // 2. 排除过小文件
+                InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: _editMinFileSize,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 8,
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFDCB6E).withOpacity(0.18),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Icon(
+                            Icons.filter_alt_outlined,
+                            color: Color(0xFFE17055),
+                            size: 20,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                '忽略过小文件',
+                                style: TextStyle(
+                                  fontSize: 14.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF2D3436),
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                _minFileSizeKb <= 0
+                                    ? '不限制文件大小'
+                                    : '跳过小于 $_minFileSizeKb KB 的音频',
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  color: Colors.grey,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Icon(
+                          Icons.chevron_right_rounded,
+                          color: Color(0xFFDFE6E9),
+                          size: 22,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 8),
+                  child: Divider(height: 1, color: Color(0xFFF1F2F6)),
+                ),
+                // 3. 开始扫描（主操作）
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton.icon(

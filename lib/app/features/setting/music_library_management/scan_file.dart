@@ -21,10 +21,12 @@ class ScanFile {
   /// 按用户配置的目录执行增量扫描。
   static Future<void> handle(BuildContext context, WidgetRef ref) async {
     final directories = await ScanSettings.getDirectories();
+    final minBytes = await ScanSettings.getMinFileSizeBytes();
 
     final config = MusicScannerConfig(
       rootPaths: directories,
       excludedDirectories: defaultExcludedDirectories,
+      minFileSize: minBytes,
     );
 
     await _runScan(context, ref, config, tip: '扫描完成');
@@ -38,9 +40,12 @@ class ScanFile {
     BuildContext context,
     WidgetRef ref,
   ) async {
+    final minBytes = await ScanSettings.getMinFileSizeBytes();
+
     final config = MusicScannerConfig(
       rootPath: '/storage/emulated/0',
       excludedDirectories: defaultExcludedDirectories,
+      minFileSize: minBytes,
     );
 
     await _runScan(context, ref, config, tip: '全盘扫描完成');

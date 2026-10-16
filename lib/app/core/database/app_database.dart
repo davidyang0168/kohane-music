@@ -422,6 +422,15 @@ class AppDatabase {
       'full_description': '开始扫描时查找音乐文件的目录列表，JSON 数组格式。默认目录不可删除，可添加自定义目录。',
     });
 
+    // 扫描时排除过小文件（KB）。0 = 不限制。
+    await db.insert('app_settings', {
+      'key': 'scan_min_file_size_kb',
+      'value': '100',
+      'short_description': '扫描最小文件大小',
+      'full_description':
+          '扫描时跳过小于该大小的音频文件，单位 KB。默认 100；填 0 表示不限制。',
+    });
+
     //保存歌单的排序规则。
     await db.insert('app_settings', {
       'key': 'playlist_sort_rule',
