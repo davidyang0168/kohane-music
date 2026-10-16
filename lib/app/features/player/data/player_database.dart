@@ -3,7 +3,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../songs/data/models/song_source.dart';
-import '../../setting/data/settings_database.dart';
+import '../../settings/data/settings_database.dart';
 import '../models/playback_state.dart';
 import '../models/play_mode.dart';
 

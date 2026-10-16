@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../core/widget/kohane_cover_flight.dart';
+import '../../core/widgets/kohane_cover_flight.dart';
 import '../player/models/play_mode.dart';
 import '../songs/data/models/song_model.dart';
 import '../songs/data/models/song_source.dart';

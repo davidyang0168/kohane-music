@@ -7,10 +7,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/play_mode.dart';
 import '../player_provider.dart';
-import '../../../core/widget/kohane_cover_flight.dart';
-import '../../../core/widget/kohane_toast.dart';
-import '../../favorite/data/repositories/favorite_repository.dart';
-import '../../favorite/presentation/providers/favorite_provider.dart';
+import '../../../core/widgets/kohane_cover_flight.dart';
+import '../../../core/widgets/kohane_toast.dart';
+import '../../favorites/data/repositories/favorite_repository.dart';
+import '../../favorites/presentation/providers/favorite_provider.dart';
 import '../../songs/data/models/song_model.dart';
 import '../../songs/data/models/song_source.dart';
 import '../../songs/data/services/audio_metadata_reader.dart';

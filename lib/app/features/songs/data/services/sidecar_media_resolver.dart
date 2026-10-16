@@ -4,8 +4,8 @@ import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
 
-import '../../../setting/data/settings_database.dart';
-import '../../../setting/music_library_management/external_media_settings.dart';
+import '../../../settings/data/settings_database.dart';
+import '../../../settings/library/external_media_settings.dart';
 import 'audio_metadata_reader.dart';
 
 /// 外部封面 / 歌词解析。

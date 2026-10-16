@@ -1,5 +1,5 @@
 import '../../../core/database/app_database.dart';
-import '../../setting/data/settings_database.dart';
+import '../../settings/data/settings_database.dart';
 import '../../songs/data/models/song_model.dart';
 
 /// 首页系统歌单的数据仓库。

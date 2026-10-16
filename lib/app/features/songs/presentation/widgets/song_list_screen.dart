@@ -5,10 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
-import '../../../../core/widget/kohane_bottom_inset.dart';
-import '../../../../core/widget/kohane_cover_flight.dart';
-import '../../../../core/widget/kohane_toast.dart';
-import '../../../../core/widget/kohane_track_scrollbar.dart';
+import '../../../../core/widgets/kohane_bottom_inset.dart';
+import '../../../../core/widgets/kohane_cover_flight.dart';
+import '../../../../core/widgets/kohane_toast.dart';
+import '../../../../core/widgets/kohane_track_scrollbar.dart';
 import '../../../player/models/play_request.dart';
 import '../../data/models/song_source.dart';
 import '../../../player/player_provider.dart';

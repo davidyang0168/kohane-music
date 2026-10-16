@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'package:taglib_dart/taglib_dart.dart';
 
-import '../../../../core/music_file_scanner.dart';
+import '../../../../features/settings/library/music_file_scanner.dart';
 import '../models/audio_metadata.dart';
 
 /// 音频元数据读取器。

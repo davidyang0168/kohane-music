@@ -6,16 +6,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
-import '../../../../core/widget/kohane_action_sheet_item.dart';
-import '../../../../core/widget/kohane_dialog.dart';
-import '../../../../core/widget/kohane_toast.dart';
-import '../../../favorite/data/repositories/favorite_repository.dart';
-import '../../../favorite/presentation/providers/favorite_provider.dart';
+import '../../../../core/widgets/kohane_action_sheet.dart';
+import '../../../../core/widgets/kohane_dialog.dart';
+import '../../../../core/widgets/kohane_toast.dart';
+import '../../../favorites/data/repositories/favorite_repository.dart';
+import '../../../favorites/presentation/providers/favorite_provider.dart';
 import '../../../player/models/play_mode.dart';
 import '../../../player/player_provider.dart';
-import '../../../playlist/data/models/playlist_model.dart';
-import '../../../playlist/data/repositories/playlist_repository.dart';
-import '../../../playlist/playlist_provider.dart';
+import '../../../playlists/data/models/playlist_model.dart';
+import '../../../playlists/data/repositories/playlist_repository.dart';
+import '../../../playlists/playlist_provider.dart';
 import '../../data/models/song_model.dart';
 import '../../data/models/song_source.dart';
 import '../../data/repositories/music_repository.dart';
@@ -38,8 +38,8 @@ class SongActionSheet {
       return;
     }
 
-    final items = <ActionSheetItem>[
-      ActionSheetItem(
+    final items = <KohaneActionSheetItem>[
+      KohaneActionSheetItem(
         id: 'play_next',
         icon: Icons.queue_play_next_rounded,
         title: '下一首播放',
@@ -47,7 +47,7 @@ class SongActionSheet {
           unawaited(_playNext(context: context, song: song, source: source));
         },
       ),
-      ActionSheetItem(
+      KohaneActionSheetItem(
         id: 'favorite',
         icon: isFavorite
             ? Icons.favorite_rounded
@@ -57,7 +57,7 @@ class SongActionSheet {
           unawaited(_toggleFavorite(context: context, song: song));
         },
       ),
-      ActionSheetItem(
+      KohaneActionSheetItem(
         id: 'add_to_queue',
         icon: Icons.playlist_play_rounded,
         title: '加入播放队列',
@@ -65,7 +65,7 @@ class SongActionSheet {
           unawaited(_addToQueue(context: context, song: song, source: source));
         },
       ),
-      ActionSheetItem(
+      KohaneActionSheetItem(
         id: 'add_to_playlist',
         icon: Icons.playlist_add_rounded,
         title: '添加到歌单',
@@ -86,7 +86,7 @@ class SongActionSheet {
       // 打开 Lyrico 编辑该歌曲的标签 / 歌词 / 封面。
       // 保存成功后返回会自动刷新音乐库数据。
       // ============================================================
-      ActionSheetItem(
+      KohaneActionSheetItem(
         id: 'edit_tags_lyrico',
         icon: Icons.edit_note_rounded,
         title: '编辑标签（Lyrico）',
@@ -95,7 +95,7 @@ class SongActionSheet {
         },
       ),
       if (source.isFromPlaylist)
-        ActionSheetItem(
+        KohaneActionSheetItem(
           id: 'remove_from_playlist',
           icon: Icons.remove_circle_outline_rounded,
           title: '移除',
@@ -107,7 +107,7 @@ class SongActionSheet {
           },
         ),
       if (source.isFromLibrary) ...[
-        ActionSheetItem(
+        KohaneActionSheetItem(
           id: 'remove_from_library',
           icon: Icons.remove_circle_outline_rounded,
           title: '移除',
@@ -124,7 +124,7 @@ class SongActionSheet {
             });
           },
         ),
-        ActionSheetItem(
+        KohaneActionSheetItem(
           id: 'delete_file',
           icon: Icons.delete_outline_rounded,
           title: '删除文件',
@@ -144,7 +144,7 @@ class SongActionSheet {
       ],
     ];
 
-    await CustomActionSheet.show(
+    await KohaneActionSheet.show(
       context: context,
       headerLeading: _buildSongCover(song),
       title: _songTitle(song),
@@ -175,8 +175,8 @@ class SongActionSheet {
     /// - 点击某个操作项并真正执行（回调）
     VoidCallback? onActionExecuted,
   }) async {
-    final items = <ActionSheetItem>[
-      ActionSheetItem(
+    final items = <KohaneActionSheetItem>[
+      KohaneActionSheetItem(
         id: 'play_next',
         icon: Icons.queue_play_next_rounded,
         title: '下一首播放',
@@ -187,7 +187,7 @@ class SongActionSheet {
           );
         },
       ),
-      ActionSheetItem(
+      KohaneActionSheetItem(
         id: 'favorite',
         icon: Icons.favorite_border_rounded,
         title: '收藏',
@@ -196,7 +196,7 @@ class SongActionSheet {
           unawaited(_toggleFavorites(context: context, songs: songs));
         },
       ),
-      ActionSheetItem(
+      KohaneActionSheetItem(
         id: 'add_to_queue',
         icon: Icons.playlist_play_rounded,
         title: '加入播放队列',
@@ -207,7 +207,7 @@ class SongActionSheet {
           );
         },
       ),
-      ActionSheetItem(
+      KohaneActionSheetItem(
         id: 'add_to_playlist',
         icon: Icons.playlist_add_rounded,
         title: '添加到歌单',
@@ -224,7 +224,7 @@ class SongActionSheet {
         },
       ),
       if (source.isFromPlaylist)
-        ActionSheetItem(
+        KohaneActionSheetItem(
           id: 'remove_from_playlist',
           icon: Icons.remove_circle_outline_rounded,
           title: '移除',
@@ -241,7 +241,7 @@ class SongActionSheet {
           },
         ),
       if (source.isFromLibrary) ...[
-        ActionSheetItem(
+        KohaneActionSheetItem(
           id: 'remove_from_library',
           icon: Icons.remove_circle_outline_rounded,
           title: '移除',
@@ -266,7 +266,7 @@ class SongActionSheet {
             });
           },
         ),
-        ActionSheetItem(
+        KohaneActionSheetItem(
           id: 'delete_file',
           icon: Icons.delete_outline_rounded,
           title: '删除文件',
@@ -293,7 +293,7 @@ class SongActionSheet {
       ],
     ];
 
-    await CustomActionSheet.show(
+    await KohaneActionSheet.show(
       context: context,
       headerLeading: _buildBatchHeaderIcon(songs.length),
       title: '批量操作',
@@ -689,7 +689,7 @@ class SongActionSheet {
         ? '将移除「${_songTitle(songs.first)}」，并删除封面和关联数据。音频文件会保留。'
         : '将移除选中的 ${songs.length} 首歌曲，并删除封面和关联数据。音频文件会保留。';
 
-    final confirmed = await AppConfirmDialog.show(
+    final confirmed = await KohaneConfirmDialog.show(
       context: context,
       title: '从音乐库移除',
       subtitle: subtitle,
@@ -751,7 +751,7 @@ class SongActionSheet {
         ? '将删除「${_songTitle(songs.first)}」的音频文件，并移除音乐库记录、封面和关联数据。'
         : '将删除选中的 ${songs.length} 首歌曲的音频文件，并移除音乐库记录、封面和关联数据。';
 
-    final confirmed = await AppConfirmDialog.show(
+    final confirmed = await KohaneConfirmDialog.show(
       context: context,
       title: '⚠️ 删除文件',
       subtitle: subtitle,
@@ -1223,7 +1223,7 @@ class _PlaylistSelectionSheetState extends State<_PlaylistSelectionSheet> {
         : '已选 ${widget.songs.length} 首歌曲';
 
     if (_loading) {
-      return CustomActionSheet(
+      return KohaneActionSheet(
         headerLeading: widget.songs.length == 1
             ? SongActionSheet._buildSongCover(widget.songs.first)
             : SongActionSheet._buildBatchHeaderIcon(widget.songs.length),
@@ -1244,7 +1244,7 @@ class _PlaylistSelectionSheetState extends State<_PlaylistSelectionSheet> {
 
     final maxHeight = MediaQuery.of(context).size.height * 0.72;
 
-    return CustomActionSheet(
+    return KohaneActionSheet(
       headerLeading: widget.songs.length == 1
           ? SongActionSheet._buildSongCover(widget.songs.first)
           : SongActionSheet._buildBatchHeaderIcon(widget.songs.length),
@@ -1309,7 +1309,7 @@ class _PlaylistSelectionSheetState extends State<_PlaylistSelectionSheet> {
         // --------------------------------------------------------
         color: isSelected ? const Color(0xFFF5F7FC) : Colors.transparent,
       ),
-      child: ActionSheetItemRow(
+      child: KohaneActionSheetItemRow(
         icon: item.isFavorite
             ? Icons.favorite_rounded
             : Icons.queue_music_rounded,
@@ -1388,11 +1388,11 @@ class _PlaylistSelectionSheetState extends State<_PlaylistSelectionSheet> {
 }
 
 // ============================================================================
-// ActionSheetItemRow
+// KohaneActionSheetItemRow
 // ============================================================================
 
-class ActionSheetItemRow extends StatelessWidget {
-  const ActionSheetItemRow({
+class KohaneActionSheetItemRow extends StatelessWidget {
+  const KohaneActionSheetItemRow({
     super.key,
     required this.icon,
     required this.title,

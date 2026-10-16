@@ -6,7 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:image/image.dart' as img;
 import 'package:sqflite/sqflite.dart';
 
-import '../../../../core/music_file_scanner.dart';
+import '../../../../features/settings/library/music_file_scanner.dart';
 import '../datasources/music_database.dart';
 import '../models/song_model.dart';
 import '../models/song_palette.dart';

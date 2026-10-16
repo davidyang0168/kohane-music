@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
-import '../../../../core/widget/kohane_action_sheet_item.dart';
-import '../../../../core/widget/kohane_edge_sidebar.dart';
-import '../../../../core/widget/kohane_loading.dart';
+import '../../../../core/widgets/kohane_action_sheet.dart';
+import '../../../../core/widgets/kohane_edge_sidebar.dart';
+import '../../../../core/widgets/kohane_loading.dart';
 import '../../data/models/song_model.dart';
 import '../../data/models/song_sort_rule.dart';
 import '../../data/models/song_source.dart';
@@ -93,7 +93,7 @@ class SongListPage extends ConsumerWidget {
     WidgetRef ref,
     List<SongModel> songList,
   ) async {
-    await CustomActionSheet.show<void>(
+    await KohaneActionSheet.show<void>(
       context: context,
       title: '歌曲排序',
       subtitle: '调整“全部歌曲”的显示顺序',
@@ -101,7 +101,7 @@ class SongListPage extends ConsumerWidget {
         // --------------------------------------------------------
         // 按歌曲名称
         // --------------------------------------------------------
-        ActionSheetItem(
+        KohaneActionSheetItem(
           id: 'sort_asc',
           icon: Icons.arrow_upward_rounded,
           title: '按歌曲名称升序',
@@ -114,7 +114,7 @@ class SongListPage extends ConsumerWidget {
             );
           },
         ),
-        ActionSheetItem(
+        KohaneActionSheetItem(
           id: 'sort_desc',
           icon: Icons.arrow_downward_rounded,
           title: '按歌曲名称降序',
@@ -133,7 +133,7 @@ class SongListPage extends ConsumerWidget {
         //
         // 从未播放过的歌曲始终排在最后。
         // --------------------------------------------------------
-        ActionSheetItem(
+        KohaneActionSheetItem(
           id: 'sort_last_played_asc',
           icon: Icons.history_rounded,
           title: '按最近播放升序',
@@ -147,7 +147,7 @@ class SongListPage extends ConsumerWidget {
             );
           },
         ),
-        ActionSheetItem(
+        KohaneActionSheetItem(
           id: 'sort_last_played_desc',
           icon: Icons.history_rounded,
           title: '按最近播放降序',
@@ -167,7 +167,7 @@ class SongListPage extends ConsumerWidget {
         //
         // "添加"指加入音乐库的时间（addedAt）。
         // --------------------------------------------------------
-        ActionSheetItem(
+        KohaneActionSheetItem(
           id: 'sort_added_asc',
           icon: Icons.schedule_rounded,
           title: '按最近添加升序',
@@ -180,7 +180,7 @@ class SongListPage extends ConsumerWidget {
             );
           },
         ),
-        ActionSheetItem(
+        KohaneActionSheetItem(
           id: 'sort_added_desc',
           icon: Icons.schedule_rounded,
           title: '按最近添加降序',
@@ -199,7 +199,7 @@ class SongListPage extends ConsumerWidget {
         //
         // 从未播放过的歌曲始终排在最后。
         // --------------------------------------------------------
-        ActionSheetItem(
+        KohaneActionSheetItem(
           id: 'sort_most_played_asc',
           icon: Icons.trending_up_rounded,
           title: '按最多播放升序',
@@ -213,7 +213,7 @@ class SongListPage extends ConsumerWidget {
             );
           },
         ),
-        ActionSheetItem(
+        KohaneActionSheetItem(
           id: 'sort_most_played_desc',
           icon: Icons.trending_up_rounded,
           title: '按最多播放降序',
@@ -233,7 +233,7 @@ class SongListPage extends ConsumerWidget {
         //
         // 规则记录为「默认顺序」。
         // --------------------------------------------------------
-        ActionSheetItem(
+        KohaneActionSheetItem(
           id: 'restore_order',
           icon: Icons.restore_rounded,
           title: '恢复加入顺序',

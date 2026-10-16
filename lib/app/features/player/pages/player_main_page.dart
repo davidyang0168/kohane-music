@@ -5,12 +5,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/widget/kohane_cover_flight.dart';
-import '../../../core/widget/kohane_track_scrollbar.dart';
-import '../../setting/lyrics/lyric_settings_page.dart';
-import '../../setting/music_library_management/external_media_settings.dart';
-import '../../favorite/data/repositories/favorite_repository.dart';
-import '../../favorite/presentation/providers/favorite_provider.dart';
+import '../../../core/widgets/kohane_cover_flight.dart';
+import '../../../core/widgets/kohane_track_scrollbar.dart';
+import '../../settings/lyrics/lyric_settings_page.dart';
+import '../../settings/library/external_media_settings.dart';
+import '../../favorites/data/repositories/favorite_repository.dart';
+import '../../favorites/presentation/providers/favorite_provider.dart';
 import '../../songs/data/models/song_model.dart';
 import '../../songs/data/services/sidecar_media_resolver.dart';
 import '../models/play_mode.dart';
@@ -18,7 +18,7 @@ import '../player_provider.dart';
 import 'landscape_player_controls.dart';
 import 'lyrics_page.dart';
 import 'music_player_page.dart';
-import 'playlist_page.dart';
+import 'player_queue_page.dart';
 
 class PlayerMainPage extends ConsumerStatefulWidget {
   const PlayerMainPage({super.key});
@@ -302,7 +302,7 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
             //
             // 播放列表
             // =========================================================
-            const PlayListPage(),
+            const PlayerQueuePage(),
 
             // =========================================================
             // Index 1

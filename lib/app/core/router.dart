@@ -1,28 +1,28 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:kohane/app/features/bottom_navigation_bar/nav_config_provider.dart';
-import 'package:kohane/app/features/setting/nav_bar/nav_bar_settings_page.dart';
-import 'package:kohane/app/features/favorite/presentation/favorite_page.dart';
-import 'package:kohane/app/features/home/system_playlist_page.dart';
+import 'package:kohane/app/features/shell/nav_config_provider.dart';
+import 'package:kohane/app/features/settings/navigation_bar/nav_bar_settings_page.dart';
+import 'package:kohane/app/features/favorites/presentation/favorite_page.dart';
+import 'package:kohane/app/features/home/home_page.dart';
 import 'package:kohane/app/features/songs/data/models/song_source.dart';
 import 'package:kohane/app/features/player/pages/player_main_page.dart';
 import 'package:kohane/app/features/songs/data/models/song_model.dart';
 import 'package:kohane/app/features/songs/presentation/pages/song_list_page.dart';
 import 'package:kohane/app/features/songs/presentation/widgets/song_list_screen.dart';
 
-import '../features/bottom_navigation_bar/page.dart';
-import '../features/playlist/playlist_detail_page.dart';
-import '../features/playlist/playlist_screen.dart';
-import '../features/setting/about_page.dart';
-import '../features/setting/lyrics/lyric_settings_page.dart';
-import '../features/setting/music_library_management/external_media_settings_page.dart';
-import '../features/setting/music_library_management/repair_index_page.dart';
-import '../features/setting/music_library_management/scan_directories_page.dart';
-import '../features/setting/page.dart';
-import '../features/setting/statistics/statistics_page.dart';
-import '../features/setting/sync/sync_settings_page.dart';
-import 'widget/kohane_animated_branch_container.dart';
+import '../features/shell/shell_page.dart';
+import '../features/playlists/playlist_detail_page.dart';
+import '../features/playlists/playlist_page.dart';
+import '../features/settings/about_page.dart';
+import '../features/settings/lyrics/lyric_settings_page.dart';
+import '../features/settings/library/external_media_settings_page.dart';
+import '../features/settings/library/repair_index_page.dart';
+import '../features/settings/library/scan_directories_page.dart';
+import '../features/settings/settings_page.dart';
+import '../features/settings/statistics/statistics_page.dart';
+import '../features/settings/sync/sync_settings_page.dart';
+import 'widgets/kohane_animated_branch_container.dart';
 
 // ============================================================
 // 路由定义列表
@@ -38,7 +38,7 @@ List<RouteBase> _routes = [
   // 同时保留各分支的导航状态。
   StatefulShellRoute(
     builder: (context, state, navigationShell) {
-      return MusicBottomNavigationBarPage(navigationShell: navigationShell);
+      return ShellPage(navigationShell: navigationShell);
     },
     navigatorContainerBuilder: (context, navigationShell, children) {
       return KohaneAnimatedBranchContainer(
@@ -95,7 +95,7 @@ List<StatefulShellBranch> _branchesRoutes = [
     routes: <RouteBase>[
       GoRoute(
         path: '/home',
-        builder: (context, state) => const SystemPlaylistPage(),
+        builder: (context, state) => const HomePage(),
         routes: [
           // ======================================================
           // 系统歌单详情
@@ -139,7 +139,7 @@ List<StatefulShellBranch> _branchesRoutes = [
           // 我的收藏
           // ======================================================
           GoRoute(
-            path: 'favorite',
+            path: 'favorites',
             builder: (context, state) => const FavoritePage(),
           ),
         ],
@@ -153,8 +153,8 @@ List<StatefulShellBranch> _branchesRoutes = [
   StatefulShellBranch(
     routes: <RouteBase>[
       GoRoute(
-        path: '/playlist',
-        builder: (context, state) => PlaylistScreen(),
+        path: '/playlists',
+        builder: (context, state) => PlaylistPage(),
         routes: [
           GoRoute(
             path: 'detail/:id',
@@ -184,8 +184,8 @@ List<StatefulShellBranch> _branchesRoutes = [
   StatefulShellBranch(
     routes: <RouteBase>[
       GoRoute(
-        path: '/setting',
-        builder: (context, state) => SettingPage(),
+        path: '/settings',
+        builder: (context, state) => SettingsPage(),
         routes: [
           // 数据统计
           GoRoute(
@@ -229,9 +229,9 @@ List<StatefulShellBranch> _branchesRoutes = [
           ),
           // 我的歌单（从「设置」入口进入，返回仍在设置分支）
           GoRoute(
-            path: 'playlist',
+            path: 'playlists',
             builder: (context, state) =>
-                const PlaylistScreen(showBackButton: true),
+                const PlaylistPage(showBackButton: true),
             routes: [
               GoRoute(
                 path: 'detail/:id',

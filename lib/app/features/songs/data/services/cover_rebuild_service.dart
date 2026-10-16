@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../core/widget/kohane_toast.dart';
+import '../../../../core/widgets/kohane_toast.dart';
 import '../../presentation/providers/song_list_provider.dart';
 import '../datasources/music_database.dart';
 import '../repositories/music_repository.dart';

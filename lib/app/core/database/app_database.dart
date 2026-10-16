@@ -605,11 +605,11 @@ class AppDatabase {
   Future<void> _insertBottomNavItemsDefault(Database db) async {
     await db.insert('app_settings', {
       'key': 'bottom_nav_items',
-      'value': '["home","playlist","song_list","setting"]',
+      'value': '["home","playlists","song_list","settings"]',
       'short_description': '底部导航栏配置',
       'full_description':
-          '底部导航栏显示的分支列表（JSON 数组，值为 home / playlist /'
-          ' song_list / setting），顺序即底部导航从左到右的顺序，'
+          '底部导航栏显示的分支列表（JSON 数组，值为 home / playlists /'
+          ' song_list / settingss），顺序即底部导航从左到右的顺序，'
           ' 数量支持 1 ~ 4 个（1 个时只显示中央圆盘），'
           ' 非法时读取侧回退默认配置。',
     });
