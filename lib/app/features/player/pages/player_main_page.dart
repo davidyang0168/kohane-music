@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/widget/kohane_cover_flight.dart';
+import '../../../core/widget/kohane_track_scrollbar.dart';
 import '../../setting/lyrics/lyric_settings_page.dart';
 import '../../setting/music_library_management/external_media_settings.dart';
 import '../../favorite/data/repositories/favorite_repository.dart';
@@ -274,24 +275,28 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
           // 半透明黑底：过渡中首页可透出，opacity=1 时接近不透。
           backgroundColor: Colors.black.withValues(alpha: 0.92),
 
-          body: PageView(
-            controller: _pageController,
+          body: ValueListenableBuilder<bool>(
+            valueListenable: KohaneTrackScrollbar.isDraggingNotifier,
+            builder: (context, scrollbarDragging, _) {
+              // 拖右侧滚动条时禁止 PageView 左右滑，避免手误带出播放详情。
+              final lockHorizontal = scrollbarDragging ||
+                  _isLyricsLocked ||
+                  (_currentPageIndex == 2 && _isLyricsLandscape);
 
-          onPageChanged: (index) {
-            setState(() {
-              _currentPageIndex = index;
-            });
-          },
-
-          // 💡 横屏歌词页禁止滑动（锁定或横屏时都禁止左右滑到其他页面）；
-          // 横屏多行模式为纯展示（无拖动手势），不受影响
-          physics:
-              (_isLyricsLocked ||
-                  (_currentPageIndex == 2 && _isLyricsLandscape))
-              ? const NeverScrollableScrollPhysics()
-              : const PageScrollPhysics(parent: ClampingScrollPhysics()),
-
-          children: [
+              return PageView(
+                controller: _pageController,
+                onPageChanged: (index) {
+                  setState(() {
+                    _currentPageIndex = index;
+                  });
+                },
+                // 💡 横屏歌词页 / 拖滚动条时禁止左右滑到其他页面
+                physics: lockHorizontal
+                    ? const NeverScrollableScrollPhysics()
+                    : const PageScrollPhysics(
+                        parent: ClampingScrollPhysics(),
+                      ),
+                children: [
             // =========================================================
             // Index 0
             //
@@ -509,8 +514,10 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
                 return file.readAsBytes();
               },
             ),
-          ],
-        ),
+                ],
+              );
+            },
+          ),
         ),
       ),
     );
