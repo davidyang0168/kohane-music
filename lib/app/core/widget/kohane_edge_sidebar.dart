@@ -51,7 +51,7 @@ class KohaneEdgeSidebar extends StatefulWidget {
 
   /// 侧边栏「页面」列表的切换回调。
   ///
-  /// 参数为固定分支下标（0 首页 / 1 歌单 / 2 乐库 / 3 我的），
+  /// 参数为固定分支下标（0 首页 / 1 歌单 / 2 乐库 / 3 设置），
   /// 由底部导航 Shell 注入，未注入时列表项点击只收起侧边栏。
   static void Function(int index)? onSelectPage;
 
@@ -62,7 +62,7 @@ class KohaneEdgeSidebar extends StatefulWidget {
     (Icons.home_outlined, '首页'),
     (Icons.queue_music_outlined, '歌单'),
     (Icons.library_music_outlined, '乐库'),
-    (Icons.person_outline_rounded, '我的'),
+    (Icons.settings_outlined, '设置'),
   ];
 
   /// 是否启用「页面任意位置右滑打开侧边栏」。

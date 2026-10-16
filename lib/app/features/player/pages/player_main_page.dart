@@ -315,6 +315,20 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
               },
 
               // -----------------------------------------------------
+              // 点击封面 → 歌词页（与左右划屏同一 PageView 动画）
+              // -----------------------------------------------------
+              onCoverTap: () {
+                if (_isLyricsLocked || _isLyricsLandscape) {
+                  return;
+                }
+                _pageController.animateToPage(
+                  2,
+                  duration: const Duration(milliseconds: 300),
+                  curve: Curves.easeOutCubic,
+                );
+              },
+
+              // -----------------------------------------------------
               // 播放 / 暂停
               // -----------------------------------------------------
               onPlayPausePressed: () {

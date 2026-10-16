@@ -75,7 +75,7 @@ class _SettingPageState extends ConsumerState<SettingPage>
           elevation: 0,
           centerTitle: false,
           title: const Text(
-            '我的',
+            '设置',
             style: TextStyle(
               color: Color(0xFF2D3436),
               fontSize: 24,
@@ -779,7 +779,7 @@ class _SettingPageState extends ConsumerState<SettingPage>
             color: const Color(0xFF6C5CE7),
             title: '我的歌单',
             onTap: () {
-              // 走设置分支子路由，返回仍回到「我的」；
+              // 走设置分支子路由，返回仍回到「设置」；
               // 不要 push('/playlist')，那会切到歌单 Tab 根页。
               context.push('/setting/playlist');
             },

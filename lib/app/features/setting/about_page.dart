@@ -4,7 +4,7 @@ import '../../core/widget/kohane_bottom_inset.dart';
 
 /// 关于页面。
 ///
-/// 视觉风格与「我的」页面（SettingPage）保持一致：
+/// 视觉风格与「设置」页面（SettingPage）保持一致：
 /// 背景色、白色圆角卡片、彩色图标列表项、组标题配色
 /// 全部复用相同取值，保证两个页面观感统一。
 class AboutPage extends StatelessWidget {
@@ -12,7 +12,7 @@ class AboutPage extends StatelessWidget {
 
   /// 应用版本号。
   ///
-  /// 与「我的」页面关于入口的版本号保持一致；
+  /// 与「设置」页面关于入口的版本号保持一致；
   /// 如果后续引入 package_info_plus，可改为动态读取。
   static const String _kVersion = '1.0.0';
 
@@ -39,7 +39,7 @@ class AboutPage extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             sliver: SliverList(
               delegate: SliverChildListDelegate([
-                // 1. 应用信息头部卡片（复用「我的」页面的紫色渐变）
+                // 1. 应用信息头部卡片（复用「设置」页面的紫色渐变）
                 _buildAppHeaderCard(),
                 const SizedBox(height: 24),
 
@@ -218,7 +218,7 @@ class AboutPage extends StatelessWidget {
     );
   }
 
-  /// 通用列表项 ListTile（与「我的」页面完全一致）
+  /// 通用列表项 ListTile（与「设置」页面完全一致）
   Widget _buildListTile({
     required IconData icon,
     required Color iconBgColor,

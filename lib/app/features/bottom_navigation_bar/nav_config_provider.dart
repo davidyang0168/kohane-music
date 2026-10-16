@@ -25,9 +25,9 @@ kBottomNavBranchMeta = {
     label: '乐库',
   ),
   'setting': (
-    icon: Icons.person_outline_rounded,
-    activeIcon: Icons.person_rounded,
-    label: '我的',
+    icon: Icons.settings_outlined,
+    activeIcon: Icons.settings_rounded,
+    label: '设置',
   ),
 };
 

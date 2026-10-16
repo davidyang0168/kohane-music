@@ -13,7 +13,7 @@ import 'data/models/playlist_model.dart';
 import 'playlist_provider.dart';
 
 class PlaylistScreen extends ConsumerStatefulWidget {
-  /// 作为「我的」等页面的子页时显示返回按钮，
+  /// 作为「设置」等页面的子页时显示返回按钮，
   /// 且不再套一层边缘侧边栏（由上级页面负责）。
   final bool showBackButton;
 
@@ -45,7 +45,7 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
         backgroundColor: const Color(0xFFF7F9FC),
         elevation: 0,
         centerTitle: false,
-        // 从「我的」等入口进入时显示返回，回到上一页。
+        // 从「设置」等入口进入时显示返回，回到上一页。
         automaticallyImplyLeading: widget.showBackButton,
         leading: widget.showBackButton
             ? IconButton(
@@ -212,7 +212,7 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
     );
 
     // 作为底栏「歌单」Tab 根页时套侧边栏；
-    // 从「我的」等入口进入时只显示 Scaffold + 返回按钮。
+    // 从「设置」等入口进入时只显示 Scaffold + 返回按钮。
     if (widget.showBackButton) {
       return scaffold;
     }

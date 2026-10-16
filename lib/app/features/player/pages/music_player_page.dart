@@ -38,6 +38,9 @@ class MusicPlayerPage extends ConsumerStatefulWidget {
   final ValueChanged<Duration>? onSeek;
   final ValueChanged<PlayMode>? onPlayModeChanged;
 
+  /// 点击封面区域：切换到歌词页（与左右划屏同一套 PageView 动画）。
+  final VoidCallback? onCoverTap;
+
   const MusicPlayerPage({
     super.key,
     this.playMode = PlayMode.sequence,
@@ -47,6 +50,7 @@ class MusicPlayerPage extends ConsumerStatefulWidget {
     this.onNextPressed,
     this.onSeek,
     this.onPlayModeChanged,
+    this.onCoverTap,
   });
 
   @override
@@ -241,17 +245,21 @@ class _MusicPlayerPageState extends ConsumerState<MusicPlayerPage>
             bottom: bottomControlsHeight,
             left: 0,
             right: 0,
-            child: KeyedSubtree(
-              key: KohaneDiscCoverSlot.playerCoverKey,
-              child: ValueListenableBuilder<bool>(
-                valueListenable: KohaneDiscCoverSlot.playerCoverVisible,
-                builder: (context, visible, child) {
-                  return Opacity(opacity: visible ? 1 : 0, child: child);
-                },
-                child: RepaintBoundary(
-                  child: _buildCenterCover(
-                    highResCover,
-                    fallbackPath: fallbackCoverPath,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onCoverTap,
+              child: KeyedSubtree(
+                key: KohaneDiscCoverSlot.playerCoverKey,
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: KohaneDiscCoverSlot.playerCoverVisible,
+                  builder: (context, visible, child) {
+                    return Opacity(opacity: visible ? 1 : 0, child: child);
+                  },
+                  child: RepaintBoundary(
+                    child: _buildCenterCover(
+                      highResCover,
+                      fallbackPath: fallbackCoverPath,
+                    ),
                   ),
                 ),
               ),
