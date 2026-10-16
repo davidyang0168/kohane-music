@@ -70,21 +70,25 @@ class _SettingPageState extends ConsumerState<SettingPage>
     return KohaneEdgeSidebar(
       child: Scaffold(
         backgroundColor: const Color(0xFFF7F9FC),
-        appBar: AppBar(
-          backgroundColor: const Color(0xFFF7F9FC),
-          elevation: 0,
-          centerTitle: false,
-          title: const Text(
-            '设置',
-            style: TextStyle(
-              color: Color(0xFF2D3436),
-              fontSize: 24,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-        ),
+        // 标题放入滚动内容，随页面滑动，不固定置顶。
         body: CustomScrollView(
           slivers: [
+            SliverToBoxAdapter(
+              child: SafeArea(
+                bottom: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                  child: const Text(
+                    '设置',
+                    style: TextStyle(
+                      color: Color(0xFF2D3436),
+                      fontSize: 24,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ),
+            ),
             SliverPadding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               sliver: SliverList(

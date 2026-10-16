@@ -41,62 +41,7 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
 
     final scaffold = Scaffold(
       backgroundColor: const Color(0xFFF7F9FC),
-      appBar: AppBar(
-        backgroundColor: const Color(0xFFF7F9FC),
-        elevation: 0,
-        centerTitle: false,
-        // 从「设置」等入口进入时显示返回，回到上一页。
-        automaticallyImplyLeading: widget.showBackButton,
-        leading: widget.showBackButton
-            ? IconButton(
-                icon: const Icon(Icons.arrow_back_rounded),
-                color: const Color(0xFF2D3436),
-                onPressed: () => context.pop(),
-              )
-            : null,
-        title: Text(
-          widget.showBackButton ? '我的歌单' : '歌单广场',
-          style: const TextStyle(
-            color: Color(0xFF2D3436),
-            fontSize: 24,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        actions: [
-          if (!_isBatchMode)
-            Padding(
-              padding: const EdgeInsets.only(right: 12),
-              child: TextButton.icon(
-                style: TextButton.styleFrom(
-                  backgroundColor: const Color(
-                    0xFF6C5CE7,
-                  ).withValues(alpha: 0.1),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
-                  ),
-                ),
-                onPressed: () => _showCreatePlaylistDialog(context),
-                icon: const Icon(
-                  Icons.add_rounded,
-                  size: 20,
-                  color: Color(0xFF6C5CE7),
-                ),
-                label: const Text(
-                  '新建歌单',
-                  style: TextStyle(
-                    color: Color(0xFF6C5CE7),
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
+      // 标题与操作栏放入滚动内容，随页面滑动，不固定置顶。
       body: playlistsAsync.when(
           loading: () => const Center(child: CircularProgressIndicator()),
           error: (error, stack) => Center(
@@ -112,6 +57,63 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
           data: (playlists) {
             return CustomScrollView(
               slivers: [
+                SliverToBoxAdapter(
+                  child: SafeArea(
+                    bottom: false,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 4, 12, 4),
+                      child: Row(
+                        children: [
+                          if (widget.showBackButton)
+                            IconButton(
+                              icon: const Icon(Icons.arrow_back_rounded),
+                              color: const Color(0xFF2D3436),
+                              onPressed: () => context.pop(),
+                            ),
+                          Expanded(
+                            child: Text(
+                              widget.showBackButton ? '我的歌单' : '歌单广场',
+                              style: const TextStyle(
+                                color: Color(0xFF2D3436),
+                                fontSize: 24,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                          if (!_isBatchMode)
+                            TextButton.icon(
+                              style: TextButton.styleFrom(
+                                backgroundColor: const Color(0xFF6C5CE7)
+                                    .withValues(alpha: 0.1),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 6,
+                                ),
+                              ),
+                              onPressed: () =>
+                                  _showCreatePlaylistDialog(context),
+                              icon: const Icon(
+                                Icons.add_rounded,
+                                size: 20,
+                                color: Color(0xFF6C5CE7),
+                              ),
+                              label: const Text(
+                                '新建歌单',
+                                style: TextStyle(
+                                  color: Color(0xFF6C5CE7),
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
                 SliverToBoxAdapter(
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),

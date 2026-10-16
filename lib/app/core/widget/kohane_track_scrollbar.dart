@@ -31,7 +31,7 @@ class KohaneTrackScrollbar extends StatefulWidget {
     this.segmentInterval,
     this.themeColor,
     this.secondaryColor,
-    this.hideDelayMillis = 1600,
+    this.hideDelayMillis = 800,
   });
 
   @override
@@ -44,8 +44,8 @@ class _KohaneTrackScrollbarState extends State<KohaneTrackScrollbar> {
   bool _isDragging = false;
   final GlobalKey _trackKey = GlobalKey();
 
-  /// 热区宽度（逻辑像素经 ScreenUtil 缩放）。
-  double get _hitWidth => 56.w;
+  /// 热区宽度：贴右缘，尽量窄以免挡住列表点击。
+  double get _hitWidth => 28.w;
 
   @override
   void initState() {
@@ -158,7 +158,7 @@ class _KohaneTrackScrollbarState extends State<KohaneTrackScrollbar> {
       children: [
         widget.child,
 
-        // 右侧热区：始终可点（视觉可隐藏），贴屏幕右缘加宽。
+        // 右侧热区：贴右缘，宽度仅覆盖轨道，避免挡住列表项点击。
         Positioned(
           top: 80.h,
           bottom: 100.h,
@@ -229,22 +229,26 @@ class _KohaneTrackScrollbarState extends State<KohaneTrackScrollbar> {
           width: _hitWidth,
           height: trackHeight,
           alignment: Alignment.centerRight,
-          padding: EdgeInsets.only(right: 8.w),
+          padding: EdgeInsets.only(right: 4.w),
           child: Stack(
             clipBehavior: Clip.none,
-            alignment: Alignment.topCenter,
+            alignment: Alignment.topRight,
             children: [
               // 轨道细线
-              Container(
-                width: 4.w,
-                height: trackHeight,
-                decoration: BoxDecoration(
-                  color: primaryColor.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(2.r),
+              Positioned(
+                right: 2.w,
+                top: 0,
+                bottom: 0,
+                child: Container(
+                  width: 3.w,
+                  decoration: BoxDecoration(
+                    color: primaryColor.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(2.r),
+                  ),
                 ),
               ),
 
-              // 刻度
+              // 刻度（画在热区左侧外侧，不占命中宽度）
               ...List.generate(segmentCount, (index) {
                 final itemIndex = (index + 1) * interval;
                 if (itemIndex >= widget.totalCount) {
@@ -256,6 +260,7 @@ class _KohaneTrackScrollbarState extends State<KohaneTrackScrollbar> {
 
                 return Positioned(
                   top: topPosition - 6.h,
+                  right: 8.w,
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -268,9 +273,9 @@ class _KohaneTrackScrollbarState extends State<KohaneTrackScrollbar> {
                           height: 1.0,
                         ),
                       ),
-                      SizedBox(width: 3.w),
+                      SizedBox(width: 2.w),
                       Container(
-                        width: 6.w,
+                        width: 5.w,
                         height: 1.5.h,
                         decoration: BoxDecoration(
                           color: accentColor.withValues(alpha: 0.6),
@@ -285,12 +290,13 @@ class _KohaneTrackScrollbarState extends State<KohaneTrackScrollbar> {
               // 滑块
               Positioned(
                 top: indicatorTop,
+                right: 0,
                 child: Container(
-                  width: 10.w,
+                  width: 8.w,
                   height: indicatorHeight,
                   decoration: BoxDecoration(
                     color: primaryColor,
-                    borderRadius: BorderRadius.circular(5.r),
+                    borderRadius: BorderRadius.circular(4.r),
                     boxShadow: [
                       BoxShadow(
                         color: primaryColor.withValues(alpha: 0.35),
@@ -305,31 +311,22 @@ class _KohaneTrackScrollbarState extends State<KohaneTrackScrollbar> {
               // 当前播放指示
               if (isPlayingValid)
                 Positioned(
-                  top: (playingTop - 7.h).clamp(0.0, trackHeight - 14.h),
+                  top: (playingTop - 6.h).clamp(0.0, trackHeight - 12.h),
+                  right: (-2).w,
                   child: Container(
-                    width: 14.w,
-                    height: 14.w,
+                    width: 12.w,
+                    height: 12.w,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       color: accentColor,
-                      border: Border.all(color: Colors.white, width: 2.r),
+                      border: Border.all(color: Colors.white, width: 1.5.r),
                       boxShadow: [
                         BoxShadow(
                           color: accentColor.withValues(alpha: 0.8),
-                          blurRadius: 6,
-                          spreadRadius: 2,
+                          blurRadius: 5,
+                          spreadRadius: 1,
                         ),
                       ],
-                    ),
-                    child: Center(
-                      child: Container(
-                        width: 4.w,
-                        height: 4.w,
-                        decoration: const BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: Colors.white,
-                        ),
-                      ),
                     ),
                   ),
                 ),

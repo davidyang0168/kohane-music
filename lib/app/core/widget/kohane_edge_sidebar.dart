@@ -660,46 +660,236 @@ class _KohaneEdgeSidebarState extends State<KohaneEdgeSidebar>
 
   /// 默认侧边栏内容。
   ///
-  /// 「页面」标题 + 四个顶级页面列表，
-  /// 底部是退出应用入口。
+  /// 风格对齐设置页：紫渐变头图 + 白卡片分组 + 圆角图标底。
   Widget _buildDefaultSidebarContent() {
+    const iconColors = [
+      Color(0xFF6C5CE7), // 首页
+      Color(0xFF00B894), // 歌单
+      Color(0xFF0984E3), // 乐库
+      Color(0xFF636E72), // 设置
+    ];
+
     return SafeArea(
-      child: ListView(
-        padding: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // ------------------------------------------------------
-          // 页面
-          // ------------------------------------------------------
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              children: [
+                _buildSidebarHeader(),
+                const SizedBox(height: 20),
+                const Padding(
+                  padding: EdgeInsets.only(left: 6, bottom: 8),
+                  child: Text(
+                    '导航',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 0.3,
+                      color: Color(0xFF636E72),
+                    ),
+                  ),
+                ),
+                _sidebarCard([
+                  for (var i = 0;
+                      i < KohaneEdgeSidebar.pageItems.length;
+                      i++) ...[
+                    if (i > 0) _sidebarDivider(),
+                    _sidebarTile(
+                      icon: KohaneEdgeSidebar.pageItems[i].$1,
+                      iconBg: iconColors[i % iconColors.length],
+                      title: KohaneEdgeSidebar.pageItems[i].$2,
+                      onTap: () => _selectPage(i),
+                    ),
+                  ],
+                ]),
+                const SizedBox(height: 20),
+                const Padding(
+                  padding: EdgeInsets.only(left: 6, bottom: 8),
+                  child: Text(
+                    '其他',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 0.3,
+                      color: Color(0xFF636E72),
+                    ),
+                  ),
+                ),
+                _sidebarCard([
+                  _sidebarTile(
+                    icon: Icons.logout_rounded,
+                    iconBg: const Color(0xFFE17055),
+                    title: '退出应用',
+                    titleColor: const Color(0xFFE17055),
+                    onTap: _exitApp,
+                  ),
+                ]),
+              ],
+            ),
+          ),
           const Padding(
-            padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
+            padding: EdgeInsets.fromLTRB(16, 0, 16, 16),
             child: Text(
-              '页面',
+              'Kohane Music',
+              textAlign: TextAlign.center,
               style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.bold,
-                color: Color(0xFF636E72),
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                color: Color(0xFFB2BEC3),
+                letterSpacing: 0.4,
               ),
             ),
           ),
+        ],
+      ),
+    );
+  }
 
-          for (var i = 0; i < KohaneEdgeSidebar.pageItems.length; i++)
-            ListTile(
-              leading: Icon(KohaneEdgeSidebar.pageItems[i].$1),
-              title: Text(KohaneEdgeSidebar.pageItems[i].$2),
-              onTap: () => _selectPage(i),
-            ),
-
-          const Divider(height: 24, indent: 16, endIndent: 16),
-
-          // ------------------------------------------------------
-          // 退出应用
-          // ------------------------------------------------------
-          ListTile(
-            leading: const Icon(Icons.logout_rounded),
-            title: const Text('退出应用'),
-            onTap: _exitApp,
+  /// 顶部品牌头图（与设置页用户卡同色渐变）。
+  Widget _buildSidebarHeader() {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(18, 20, 18, 20),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        gradient: const LinearGradient(
+          colors: [Color(0xFFA29BFE), Color(0xFF6C5CE7)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF6C5CE7).withValues(alpha: 0.28),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
           ),
         ],
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.22),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.35),
+                width: 1.2,
+              ),
+            ),
+            child: const Icon(
+              Icons.music_note_rounded,
+              color: Colors.white,
+              size: 26,
+            ),
+          ),
+          const SizedBox(width: 14),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Kohane Music',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 0.2,
+                  ),
+                ),
+                SizedBox(height: 4),
+                Text(
+                  '快速切换页面',
+                  style: TextStyle(
+                    color: Color(0xE6FFFFFF),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _sidebarCard(List<Widget> children) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 14,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(children: children),
+    );
+  }
+
+  Widget _sidebarDivider() {
+    // 与设置页 _buildDivider 一致。
+    return const Divider(
+      height: 1,
+      thickness: 0.6,
+      indent: 60,
+      endIndent: 16,
+      color: Color(0xFFF1F2F6),
+    );
+  }
+
+  Widget _sidebarTile({
+    required IconData icon,
+    required Color iconBg,
+    required String title,
+    required VoidCallback onTap,
+    Color titleColor = const Color(0xFF2D3436),
+  }) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: iconBg.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(icon, color: iconBg, size: 20),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: titleColor,
+                  ),
+                ),
+              ),
+              Icon(
+                Icons.chevron_right_rounded,
+                color: titleColor == const Color(0xFFE17055)
+                    ? titleColor.withValues(alpha: 0.55)
+                    : const Color(0xFFB2BEC3),
+                size: 20,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

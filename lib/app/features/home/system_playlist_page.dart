@@ -283,17 +283,7 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
     return KohaneEdgeSidebar(
       child: Scaffold(
         backgroundColor: const Color(0xFFF8F9FA),
-        appBar: AppBar(
-          title: const Text(
-            '系统歌单',
-            style: TextStyle(
-              color: Colors.black87,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          elevation: 0,
-          centerTitle: false,
-        ),
+        // 标题随内容滚动，不固定置顶。
         body: body,
       ),
     );
@@ -314,6 +304,20 @@ class _SystemPlaylistPageState extends ConsumerState<SystemPlaylistPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          SafeArea(
+            bottom: false,
+            child: const Padding(
+              padding: EdgeInsets.only(bottom: 8),
+              child: Text(
+                '系统歌单',
+                style: TextStyle(
+                  color: Colors.black87,
+                  fontSize: 24,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ),
           // 1. 系统播放轮播区
           //
           // 排除区：轮播图自己横向翻页，
