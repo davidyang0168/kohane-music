@@ -115,6 +115,18 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
     {'label': '最少播放', 'color': const Color(0xFF2563EB)},
   ];
 
+
+  /// 暗色主题下大幅压低轮播渐变饱和度与明度，避免过艳。
+  List<Color> _darkenGradient(BuildContext context, List<Color> colors) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    if (!isDark) return colors;
+    final blend = context.appColors.scaffoldBg;
+    return [
+      for (final c in colors)
+        Color.lerp(Color.lerp(c, blend, 0.55)!, Colors.black, 0.25)!,
+    ];
+  }
+
   @override
   void initState() {
     super.initState();
@@ -726,13 +738,13 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(24),
         gradient: LinearGradient(
-          colors: mode['gradient'] as List<Color>,
+          colors: _darkenGradient(context, mode['gradient'] as List<Color>),
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
         boxShadow: [
           BoxShadow(
-            color: (mode['shadow'] as Color).withOpacity(0.5),
+            color: _darkenGradient(context, [mode['shadow'] as Color]).first.withOpacity(0.35),
             blurRadius: 12,
             offset: const Offset(0, 6),
           ),
@@ -751,25 +763,31 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
                   children: [
                     Text(
                       mode['tag'] as String,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
-                        color: Color(0xFF5D4037),
+                        color: Theme.of(context).brightness == Brightness.dark
+                            ? context.appColors.secondaryText
+                            : const Color(0xFF5D4037),
                         fontWeight: FontWeight.w600,
                       ),
                     ),
                     Text(
                       mode['title'] as String,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 22,
                         fontWeight: FontWeight.bold,
-                        color: Color(0xFF2C1810),
+                        color: Theme.of(context).brightness == Brightness.dark
+                            ? context.appColors.primaryText
+                            : const Color(0xFF2C1810),
                       ),
                     ),
                     Text(
                       mode['subtitle'] as String,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
-                        color: Color(0xFF6D4C41),
+                        color: Theme.of(context).brightness == Brightness.dark
+                            ? context.appColors.secondaryText
+                            : const Color(0xFF6D4C41),
                       ),
                     ),
                     if (isPlaying)

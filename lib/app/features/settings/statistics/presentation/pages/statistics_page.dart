@@ -179,6 +179,13 @@ class _StatisticsPageState extends State<StatisticsPage> {
     );
   }
 
+  List<Color> _themeGradient(List<Color> lightColors) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    if (!isDark) return lightColors;
+    final blend = context.appColors.cardBg;
+    return [for (final c in lightColors) Color.lerp(c, blend, 0.78)!];
+  }
+
   /// 1. 累计总览卡（蓝色渐变）。
   Widget _buildOverviewCard(ListeningSummary summary) {
     final dominantHour = summary.dominantHour;
@@ -188,8 +195,8 @@ class _StatisticsPageState extends State<StatisticsPage> {
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(20),
-        gradient: const LinearGradient(
-          colors: [Color(0xFFDCEEFB), Color(0xFFEAF4FD)],
+        gradient: LinearGradient(
+          colors: _themeGradient(const [Color(0xFFDCEEFB), Color(0xFFEAF4FD)]),
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
@@ -197,12 +204,12 @@ class _StatisticsPageState extends State<StatisticsPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             'TOTAL LISTENING',
             style: TextStyle(
               fontSize: 11,
               letterSpacing: 2,
-              color: Color(0xFF6C8BA4),
+              color: context.appColors.secondaryText,
             ),
           ),
           const SizedBox(height: 8),
@@ -219,7 +226,7 @@ class _StatisticsPageState extends State<StatisticsPage> {
             '${summary.totalPlayCount} 次播放 · '
             '活跃 ${summary.activeDays} 天 · '
             '日均 ${_formatDuration(summary.averageDailyMs)}',
-            style: const TextStyle(fontSize: 12, color: Color(0xFF6C8BA4)),
+            style: TextStyle(fontSize: 12, color: context.appColors.secondaryText),
           ),
           const SizedBox(height: 14),
           Wrap(
@@ -244,12 +251,12 @@ class _StatisticsPageState extends State<StatisticsPage> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.7),
+        color: context.appColors.cardBg.withOpacity(0.75),
         borderRadius: BorderRadius.circular(20),
       ),
       child: Text(
         text,
-        style: const TextStyle(fontSize: 11, color: Color(0xFF4A6B84)),
+        style: TextStyle(fontSize: 11, color: context.appColors.secondaryText),
       ),
     );
   }
@@ -276,7 +283,7 @@ class _StatisticsPageState extends State<StatisticsPage> {
                 decoration: BoxDecoration(
                   color: day.hasData
                       ? const Color(0xFF74B9FF)
-                      : const Color(0xFFDCE9F5),
+                      : context.appColors.divider,
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
@@ -296,8 +303,8 @@ class _StatisticsPageState extends State<StatisticsPage> {
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(20),
-        gradient: const LinearGradient(
-          colors: [Color(0xFFD8F3E3), Color(0xFFEBFAF2)],
+        gradient: LinearGradient(
+          colors: _themeGradient([Color(0xFFD8F3E3), Color(0xFFEBFAF2)]),
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
@@ -307,26 +314,26 @@ class _StatisticsPageState extends State<StatisticsPage> {
         children: [
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: const [
+            children: [
               Text(
                 'WEEKLY LISTENING',
                 style: TextStyle(
                   fontSize: 11,
                   letterSpacing: 2,
-                  color: Color(0xFF5E8C7B),
+                  color: context.appColors.secondaryText,
                 ),
               ),
               Text(
                 '最近 7 天',
-                style: TextStyle(fontSize: 11, color: Color(0xFF5E8C7B)),
+                style: TextStyle(fontSize: 11, color: context.appColors.secondaryText),
               ),
             ],
           ),
           const SizedBox(height: 10),
           if (dominantHour == null)
-            const Text(
+            Text(
               '这周还没有听歌',
-              style: TextStyle(fontSize: 14, color: Color(0xFF4A7563)),
+              style: TextStyle(fontSize: 14, color: context.appColors.secondaryText),
             )
           else ...[
             Text(
@@ -338,9 +345,9 @@ class _StatisticsPageState extends State<StatisticsPage> {
               ),
             ),
             const SizedBox(height: 4),
-            const Text(
+            Text(
               '是你这周的主场',
-              style: TextStyle(fontSize: 12, color: Color(0xFF5E8C7B)),
+              style: TextStyle(fontSize: 12, color: context.appColors.secondaryText),
             ),
           ],
           const SizedBox(height: 14),
@@ -348,7 +355,7 @@ class _StatisticsPageState extends State<StatisticsPage> {
             '${_formatCompact(summary.weekListeningMs)} · '
             '${summary.weekPlayCount} 次播放 · '
             '活跃 ${summary.weekActiveDays} 天',
-            style: const TextStyle(fontSize: 12, color: Color(0xFF5E8C7B)),
+            style: TextStyle(fontSize: 12, color: context.appColors.secondaryText),
           ),
         ],
       ),
@@ -380,7 +387,7 @@ class _StatisticsPageState extends State<StatisticsPage> {
             ),
             Text(
               '共 ${_formatCompact(summary.weekListeningMs)}',
-              style: const TextStyle(fontSize: 12, color: Colors.grey),
+              style: TextStyle(fontSize: 12, color: context.appColors.secondaryText),
             ),
           ],
         ),
@@ -390,8 +397,8 @@ class _StatisticsPageState extends State<StatisticsPage> {
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(18),
-            gradient: const LinearGradient(
-              colors: [Color(0xFFE9E4FB), Color(0xFFF5F2FD)],
+            gradient: LinearGradient(
+          colors: _themeGradient([Color(0xFFE9E4FB), Color(0xFFF5F2FD)]),
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
             ),
@@ -420,9 +427,9 @@ class _StatisticsPageState extends State<StatisticsPage> {
                       Text(
                         '${selectedDay.playCount} 次播放 · '
                         '平均 ${_formatDuration(avgPerPlay)} / 次',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11,
-                          color: Color(0xFF8B84B3),
+                          color: context.appColors.secondaryText,
                         ),
                       ),
                     ],
@@ -545,8 +552,8 @@ class _StatisticsPageState extends State<StatisticsPage> {
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(18),
-            gradient: const LinearGradient(
-              colors: [Color(0xFFFCEFD9), Color(0xFFFDF7EC)],
+            gradient: LinearGradient(
+          colors: _themeGradient([Color(0xFFFCEFD9), Color(0xFFFDF7EC)]),
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
             ),
@@ -581,36 +588,36 @@ class _StatisticsPageState extends State<StatisticsPage> {
               const SizedBox(height: 6),
               // 时刻刻度
               Row(
-                children: const [
+                children: [
                   Expanded(
                     child: Text(
                       '0',
-                      style: TextStyle(fontSize: 10, color: Color(0xFFB09B7A)),
+                      style: TextStyle(fontSize: 10, color: context.appColors.secondaryText),
                     ),
                   ),
                   Expanded(
                     child: Text(
                       '6',
-                      style: TextStyle(fontSize: 10, color: Color(0xFFB09B7A)),
+                      style: TextStyle(fontSize: 10, color: context.appColors.secondaryText),
                     ),
                   ),
                   Expanded(
                     child: Text(
                       '12',
-                      style: TextStyle(fontSize: 10, color: Color(0xFFB09B7A)),
+                      style: TextStyle(fontSize: 10, color: context.appColors.secondaryText),
                     ),
                   ),
                   Expanded(
                     child: Text(
                       '18',
-                      style: TextStyle(fontSize: 10, color: Color(0xFFB09B7A)),
+                      style: TextStyle(fontSize: 10, color: context.appColors.secondaryText),
                     ),
                   ),
                   Expanded(
                     child: Text(
                       '24',
                       textAlign: TextAlign.right,
-                      style: TextStyle(fontSize: 10, color: Color(0xFFB09B7A)),
+                      style: TextStyle(fontSize: 10, color: context.appColors.secondaryText),
                     ),
                   ),
                 ],
@@ -627,9 +634,9 @@ class _StatisticsPageState extends State<StatisticsPage> {
                           : '最活跃 ${_periodLabel(peakHour.hour)} '
                                 '${peakHour.hour} 点 · '
                                 '峰值 ${_formatDuration(peakHour.listeningMs, withSeconds: true)}',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
-                        color: Color(0xFF9C7A4D),
+                        color: context.appColors.secondaryText,
                       ),
                     ),
                   ),

@@ -152,7 +152,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                     _buildListTile(
                       icon: Icons.palette_outlined,
                       iconBgColor: const Color(0xFFFD79A8),
-                      title: '外观',
+                      title: '外观设置',
                       subtitle:
                           '${ThemeModeNotifier.labelOf(themeMode)} · ${SongListStyleNotifier.labelOf(listStyle)}',
                       trailingText: ThemeModeNotifier.labelOf(themeMode),
@@ -774,7 +774,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
         ref.read(songListStyleProvider).value ?? SongListStyle.colorful;
     await KohaneActionSheet.show<void>(
       context: context,
-      title: '外观',
+      title: '外观设置',
       subtitle: '主题与列表配色切换后立即生效',
       items: [
         for (final mode in const [
@@ -795,22 +795,31 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
               await ref.read(themeModeProvider.notifier).setMode(mode);
             },
           ),
-        for (final style in SongListStyle.values)
-          KohaneActionSheetItem(
-            id: 'list_${style.name}',
-            icon: style == SongListStyle.simple
-                ? Icons.format_color_text_rounded
-                : Icons.palette_rounded,
-            title: SongListStyleNotifier.labelOf(style),
-            subtitle: style == currentStyle
-                ? '歌曲列表 · 当前'
-                : (style == SongListStyle.simple
-                    ? '歌曲列表 · 统一字色'
-                    : '歌曲列表 · 封面色'),
-            onTap: () async {
-              await ref.read(songListStyleProvider.notifier).setStyle(style);
+        KohaneActionSheetItem(
+          id: 'list_colorful_switch',
+          icon: Icons.palette_rounded,
+          title: '炫彩模式',
+          subtitle: '开启后列表使用封面提取色渲染文字',
+          closeOnTap: false,
+          trailing: Switch.adaptive(
+            value: currentStyle == SongListStyle.colorful,
+            activeColor: const Color(0xFF6C5CE7),
+            onChanged: (enabled) async {
+              await ref.read(songListStyleProvider.notifier).setStyle(
+                    enabled ? SongListStyle.colorful : SongListStyle.simple,
+                  );
+              if (context.mounted) {
+                Navigator.of(context).pop();
+              }
             },
           ),
+          onTap: () async {
+            final next = currentStyle == SongListStyle.colorful
+                ? SongListStyle.simple
+                : SongListStyle.colorful;
+            await ref.read(songListStyleProvider.notifier).setStyle(next);
+          },
+        ),
       ],
     );
     if (mounted) {
@@ -1581,12 +1590,12 @@ class _PlaybackSettingsPageState extends State<PlaybackSettingsPage> {
 
   /// 通用分割线（样式与歌词设置页保持一致）
   Widget _buildDivider() {
-    return const Divider(
+    return Divider(
       height: 16,
       thickness: 1,
       indent: 16,
       endIndent: 16,
-      color: Color.fromARGB(255, 236, 239, 254),
+      color: context.appColors.divider,
     );
   }
 }

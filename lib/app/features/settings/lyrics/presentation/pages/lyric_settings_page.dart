@@ -1076,12 +1076,12 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
 
   /// 通用分割线
   Widget _buildDivider() {
-    return const Divider(
+    return Divider(
       height: 16,
       thickness: 1,
       indent: 16,
       endIndent: 16,
-      color: Color.fromARGB(255, 236, 239, 254),
+      color: context.appColors.divider,
     );
   }
 
