@@ -23,6 +23,8 @@ import 'package:kohane/app/features/settings/sync/data/models/sync_config.dart';
 import 'package:kohane/app/features/settings/sync/data/repositories/sync_repository.dart';
 import 'package:kohane/app/features/settings/sync/presentation/providers/sync_provider.dart';
 
+import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/theme_mode_provider.dart';
 import '../../../../core/widgets/kohane_dialog.dart';
 import '../../../../core/widgets/kohane_edge_sidebar.dart';
 import '../../../user/data/models/user_profile.dart';
@@ -68,9 +70,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
     // 用边缘手势侧边栏包裹：
     // 左右边缘滑动可拖出侧边栏，
     // 子页面（统计、同步设置等）没有此手势。
+    final colors = context.appColors;
+    final themeMode =
+        ref.watch(themeModeProvider).value ?? ThemeMode.system;
+
     return KohaneEdgeSidebar(
       child: Scaffold(
-        backgroundColor: const Color(0xFFF7F9FC),
+        backgroundColor: colors.scaffoldBg,
         // 标题放入滚动内容，随页面滑动，不固定置顶。
         body: CustomScrollView(
           slivers: [
@@ -79,10 +85,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                 bottom: false,
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                  child: const Text(
+                  child: Text(
                     '设置',
                     style: TextStyle(
-                      color: Color(0xFF2D3436),
+                      color: colors.primaryText,
                       fontSize: 24,
                       fontWeight: FontWeight.bold,
                     ),
@@ -140,13 +146,15 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                       },
                     ),
                     _buildDivider(),
-                    // _buildListTile(
-                    //   icon: Icons.color_lens_outlined,
-                    //   iconBgColor: const Color(0xFFFD79A8),
-                    //   title: '外观设置',
-                    //   onTap: () {},
-                    // ),
-                    // _buildDivider(),
+                    _buildListTile(
+                      icon: Icons.palette_outlined,
+                      iconBgColor: const Color(0xFFFD79A8),
+                      title: '外观',
+                      subtitle: ThemeModeNotifier.labelOf(themeMode),
+                      trailingText: ThemeModeNotifier.labelOf(themeMode),
+                      onTap: () => _showThemeModePicker(context),
+                    ),
+                    _buildDivider(),
                     _buildListTile(
                       icon: Icons.subtitles_outlined,
                       iconBgColor: const Color(0xFF6C5CE7),
@@ -741,17 +749,53 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
 
   /// 组标题
   Widget _buildSectionHeader(String title) {
+    final colors = context.appColors;
     return Padding(
       padding: const EdgeInsets.only(left: 4),
       child: Text(
         title,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 14,
           fontWeight: FontWeight.bold,
-          color: Color(0xFF636E72),
+          color: colors.secondaryText,
         ),
       ),
     );
+  }
+
+  /// 外观模式选择（跟随系统 / 浅色 / 深色）。
+  Future<void> _showThemeModePicker(BuildContext context) async {
+    final current = ref.read(themeModeProvider).value ?? ThemeMode.system;
+    await KohaneActionSheet.show<void>(
+      context: context,
+      title: '外观',
+      subtitle: '切换后立即生效，可用来预览亮暗效果',
+      items: [
+        for (final mode in const [
+          ThemeMode.system,
+          ThemeMode.light,
+          ThemeMode.dark,
+        ])
+          KohaneActionSheetItem(
+            id: mode.name,
+            icon: mode == ThemeMode.system
+                ? Icons.brightness_auto_rounded
+                : mode == ThemeMode.light
+                    ? Icons.light_mode_rounded
+                    : Icons.dark_mode_rounded,
+            title: ThemeModeNotifier.labelOf(mode),
+            subtitle: mode == current ? '当前' : null,
+            onTap: () async {
+              await ref.read(themeModeProvider.notifier).setMode(mode);
+            },
+          ),
+      ],
+    );
+    // 避免 unused 提示（若 sheet 不自动 pop，调用方仍刷新 subtitle）
+    if (current != (ref.read(themeModeProvider).value ?? ThemeMode.system) &&
+        mounted) {
+      setState(() {});
+    }
   }
 
   /// 我的音乐：三列网格快捷入口（我喜欢、最近播放、我的歌单）
@@ -878,13 +922,15 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
 
   /// 卡片外框组
   Widget _buildCardGroup(List<Widget> children) {
+    final colors = context.appColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: colors.cardBg,
         borderRadius: BorderRadius.circular(18),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.02),
+            color: Colors.black.withOpacity(isDark ? 0.25 : 0.02),
             blurRadius: 10,
             offset: const Offset(0, 2),
           ),
@@ -903,6 +949,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
     String? trailingText,
     required VoidCallback onTap,
   }) {
+    final colors = context.appColors;
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
       leading: Container(
@@ -915,16 +962,16 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
       ),
       title: Text(
         title,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 15,
           fontWeight: FontWeight.w600,
-          color: Color(0xFF2D3436),
+          color: colors.primaryText,
         ),
       ),
       subtitle: subtitle != null
           ? Text(
               subtitle,
-              style: const TextStyle(fontSize: 12, color: Colors.grey),
+              style: TextStyle(fontSize: 12, color: colors.secondaryText),
             )
           : null,
       trailing: Row(
@@ -933,12 +980,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
           if (trailingText != null)
             Text(
               trailingText,
-              style: const TextStyle(fontSize: 13, color: Colors.grey),
+              style: TextStyle(fontSize: 13, color: colors.secondaryText),
             ),
           const SizedBox(width: 4),
-          const Icon(
+          Icon(
             Icons.chevron_right_rounded,
-            color: Color(0xFFDFE6E9),
+            color: colors.iconMuted,
             size: 22,
           ),
         ],
@@ -949,12 +996,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
 
   /// 通用分割线
   Widget _buildDivider() {
-    return const Divider(
+    final colors = context.appColors;
+    return Divider(
       height: 1,
       thickness: 0.6,
       indent: 56,
       endIndent: 16,
-      color: Color(0xFFF1F2F6),
+      color: colors.divider,
     );
   }
 

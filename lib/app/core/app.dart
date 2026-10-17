@@ -4,7 +4,8 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../features/settings/sync/data/sync_bootstrap.dart';
 import 'router.dart';
-
+import 'theme/app_theme.dart';
+import 'theme/theme_mode_provider.dart';
 
 //初始化app
 class MyApp extends StatelessWidget {
@@ -39,33 +40,22 @@ class MyApp extends StatelessWidget {
     );
   }
 
-  //使用 Material App，并绑定路由
+  //使用 Material App，并绑定路由；主题模式由 [themeModeProvider] 驱动。
   Widget _buildMaterialApp(BuildContext context, Widget? child) {
-    return MaterialApp.router(
-      // 注入 GoRouter 配置
-      routerConfig: AppRouter.router,
-      debugShowCheckedModeBanner: false,
-      title: 'music',
-      // theme: _buildTheme(),
-    );
-  }
+    return Consumer(
+      builder: (context, ref, _) {
+        final themeMode =
+            ref.watch(themeModeProvider).value ?? ThemeMode.system;
 
-  //自定义主题
-  ThemeData _buildTheme() {
-    return ThemeData(
-      canvasColor: Colors.transparent,
-      bottomNavigationBarTheme: const BottomNavigationBarThemeData(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-      ),
-      useMaterial3: true,
-      // 1. 设置所有 Scaffold 页面的默认背景色
-      scaffoldBackgroundColor: Color.fromARGB(255, 244, 244, 244),
-      // 2. 以该颜色为种子色，生成一套匹配的主题配色方案
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: Color.fromARGB(255, 243, 243, 243),
-        brightness: Brightness.light, // 如果需要深色模式可改用 Brightness.dark
-      ),
+        return MaterialApp.router(
+          routerConfig: AppRouter.router,
+          debugShowCheckedModeBanner: false,
+          title: 'music',
+          theme: AppTheme.light,
+          darkTheme: AppTheme.dark,
+          themeMode: themeMode,
+        );
+      },
     );
   }
 }

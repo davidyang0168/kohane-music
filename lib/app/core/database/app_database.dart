@@ -431,6 +431,15 @@ class AppDatabase {
           '扫描时跳过小于该大小的音频文件，单位 KB。默认 100；填 0 表示不限制。',
     });
 
+    // 外观：跟随系统 / 浅色 / 深色。
+    await db.insert('app_settings', {
+      'key': 'theme_mode',
+      'value': 'system',
+      'short_description': '外观模式',
+      'full_description':
+          '应用亮暗主题：system 跟随系统，light 浅色，dark 深色。',
+    });
+
     //保存歌单的排序规则。
     await db.insert('app_settings', {
       'key': 'playlist_sort_rule',
