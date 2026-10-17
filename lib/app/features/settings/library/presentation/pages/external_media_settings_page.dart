@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../../core/widgets/kohane_bottom_inset.dart';
 import '../../../../../core/widgets/kohane_loading.dart';
 import '../../data/services/external_media_settings.dart';
+import '../../../../../core/theme/app_colors.dart';
 
 /// 外置歌词 / 封面设置页。
 ///
@@ -20,15 +21,15 @@ class ExternalMediaSettingsPage extends ConsumerWidget {
     final configAsync = ref.watch(externalMediaConfigProvider);
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF7F9FC),
+      backgroundColor: context.appColors.scaffoldBg,
       appBar: AppBar(
-        backgroundColor: const Color(0xFFF7F9FC),
+        backgroundColor: context.appColors.scaffoldBg,
         elevation: 0,
         centerTitle: false,
-        title: const Text(
+        title: Text(
           '外置歌词与封面',
           style: TextStyle(
-            color: Color(0xFF2D3436),
+            color: context.appColors.primaryText,
             fontSize: 22,
             fontWeight: FontWeight.bold,
           ),
@@ -45,17 +46,17 @@ class ExternalMediaSettingsPage extends ConsumerWidget {
             KohaneBottomInset.ofContext(ref, context),
           ),
           children: [
-            const Padding(
+            Padding(
               padding: EdgeInsets.only(left: 4, bottom: 8),
               child: Text(
                 '歌词按下方优先级依次尝试，修改后播放页立即生效（不入库）。'
                 '封面：内嵌 → 歌曲同目录 → 配置目录（播放时现取；列表缩略图在扫盘时生成）。',
-                style: TextStyle(fontSize: 12, color: Color(0xFF636E72)),
+                style: TextStyle(fontSize: 12, color: context.appColors.secondaryText),
               ),
             ),
-            _sectionHeader('歌词优先级'),
+            _sectionHeader(context, '歌词优先级'),
             const SizedBox(height: 8),
-            _card([
+            _card(context, [
               for (var i = 0; i < config.lyricsPriority.length; i++) ...[
                 if (i > 0)
                   const Divider(height: 1, indent: 16, endIndent: 16),
@@ -63,9 +64,9 @@ class ExternalMediaSettingsPage extends ConsumerWidget {
               ],
             ]),
             const SizedBox(height: 20),
-            _sectionHeader('文件夹模式'),
+            _sectionHeader(context, '文件夹模式'),
             const SizedBox(height: 8),
-            _card([
+            _card(context, [
               _modeTile(
                 context,
                 ref,
@@ -85,9 +86,9 @@ class ExternalMediaSettingsPage extends ConsumerWidget {
               ),
             ]),
             const SizedBox(height: 20),
-            _sectionHeader('路径'),
+            _sectionHeader(context, '路径'),
             const SizedBox(height: 8),
-            _card([
+            _card(context, [
               _pathTile(
                 context,
                 title: config.mode == ExternalMediaMode.shared
@@ -121,12 +122,12 @@ class ExternalMediaSettingsPage extends ConsumerWidget {
               ],
             ]),
             const SizedBox(height: 16),
-            const Padding(
+            Padding(
               padding: EdgeInsets.symmetric(horizontal: 4),
               child: Text(
                 '匹配规则：歌词为「主文件名.lrc」；封面为同名图片或 cover/folder/album'
                 '（jpg/png/webp），忽略大小写。',
-                style: TextStyle(fontSize: 12, color: Color(0xFF636E72)),
+                style: TextStyle(fontSize: 12, color: context.appColors.secondaryText),
               ),
             ),
           ],
@@ -135,24 +136,24 @@ class ExternalMediaSettingsPage extends ConsumerWidget {
     );
   }
 
-  Widget _sectionHeader(String title) {
+  Widget _sectionHeader(BuildContext context, String title) {
     return Padding(
       padding: const EdgeInsets.only(left: 4),
       child: Text(
         title,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 13,
           fontWeight: FontWeight.w600,
-          color: Color(0xFF636E72),
+          color: context.appColors.secondaryText,
         ),
       ),
     );
   }
 
-  Widget _card(List<Widget> children) {
+  Widget _card(BuildContext context, List<Widget> children) {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: context.appColors.cardBg,
         borderRadius: BorderRadius.circular(16),
       ),
       child: Column(children: children),
@@ -183,15 +184,15 @@ class ExternalMediaSettingsPage extends ConsumerWidget {
       ),
       title: Text(
         source.label,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 15,
           fontWeight: FontWeight.w500,
-          color: Color(0xFF2D3436),
+          color: context.appColors.primaryText,
         ),
       ),
       subtitle: Text(
         source.description,
-        style: const TextStyle(fontSize: 12, color: Color(0xFF636E72)),
+        style: TextStyle(fontSize: 12, color: context.appColors.secondaryText),
       ),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
@@ -203,7 +204,7 @@ class ExternalMediaSettingsPage extends ConsumerWidget {
                     .moveLyricsPriority(index, up: true)
                 : null,
             icon: const Icon(Icons.keyboard_arrow_up_rounded),
-            color: canUp ? const Color(0xFF2D3436) : const Color(0xFFDFE6E9),
+            color: canUp ? context.appColors.primaryText : context.appColors.iconMuted,
           ),
           IconButton(
             onPressed: canDown
@@ -212,7 +213,7 @@ class ExternalMediaSettingsPage extends ConsumerWidget {
                     .moveLyricsPriority(index, up: false)
                 : null,
             icon: const Icon(Icons.keyboard_arrow_down_rounded),
-            color: canDown ? const Color(0xFF2D3436) : const Color(0xFFDFE6E9),
+            color: canDown ? context.appColors.primaryText : context.appColors.iconMuted,
           ),
         ],
       ),
@@ -233,19 +234,19 @@ class ExternalMediaSettingsPage extends ConsumerWidget {
           ref.read(externalMediaConfigProvider.notifier).setMode(mode),
       title: Text(
         title,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 15,
           fontWeight: FontWeight.w500,
-          color: Color(0xFF2D3436),
+          color: context.appColors.primaryText,
         ),
       ),
       subtitle: Text(
         subtitle,
-        style: const TextStyle(fontSize: 12, color: Color(0xFF636E72)),
+        style: TextStyle(fontSize: 12, color: context.appColors.secondaryText),
       ),
       trailing: Icon(
         selected ? Icons.radio_button_checked : Icons.radio_button_off,
-        color: selected ? const Color(0xFF6C5CE7) : const Color(0xFFB2BEC3),
+        color: selected ? Color(0xFF6C5CE7) : context.appColors.tertiaryText,
       ),
     );
   }
@@ -261,15 +262,15 @@ class ExternalMediaSettingsPage extends ConsumerWidget {
       onTap: onPick,
       title: Text(
         title,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 15,
           fontWeight: FontWeight.w500,
-          color: Color(0xFF2D3436),
+          color: context.appColors.primaryText,
         ),
       ),
       subtitle: Text(
         subtitle,
-        style: const TextStyle(fontSize: 12, color: Color(0xFF636E72)),
+        style: TextStyle(fontSize: 12, color: context.appColors.secondaryText),
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
       ),
@@ -279,7 +280,7 @@ class ExternalMediaSettingsPage extends ConsumerWidget {
           if (onClear != null)
             IconButton(
               icon: const Icon(Icons.clear_rounded, size: 20),
-              color: const Color(0xFFB2BEC3),
+              color: context.appColors.tertiaryText,
               onPressed: onClear,
             ),
           const Icon(Icons.folder_open_rounded, color: Color(0xFF6C5CE7)),
@@ -378,13 +379,13 @@ class _DirectoryBrowserPageState extends State<_DirectoryBrowserPage> {
     final canGoUp = _currentPath.lastIndexOf('/') > 0;
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF7F9FC),
+      backgroundColor: context.appColors.scaffoldBg,
       appBar: AppBar(
-        backgroundColor: const Color(0xFFF7F9FC),
+        backgroundColor: context.appColors.scaffoldBg,
         elevation: 0,
         title: Text(
           _currentPath,
-          style: const TextStyle(fontSize: 14, color: Color(0xFF2D3436)),
+          style: TextStyle(fontSize: 14, color: context.appColors.primaryText),
         ),
         actions: [
           TextButton(
@@ -424,14 +425,14 @@ class _DirectoryBrowserPageState extends State<_DirectoryBrowserPage> {
                         ),
                         title: Text(
                           name,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 14,
-                            color: Color(0xFF2D3436),
+                            color: context.appColors.primaryText,
                           ),
                         ),
-                        trailing: const Icon(
+                        trailing: Icon(
                           Icons.chevron_right_rounded,
-                          color: Color(0xFFB2BEC3),
+                          color: context.appColors.tertiaryText,
                         ),
                         onTap: () => _enter(directory),
                       );

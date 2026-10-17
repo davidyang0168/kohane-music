@@ -12,6 +12,7 @@ import '../../../../songs/data/repositories/music_repository.dart';
 import '../../../../songs/presentation/providers/song_list_provider.dart';
 import '../../data/services/music_scan_flow.dart';
 import '../../data/services/scan_settings.dart';
+import '../../../../../core/theme/app_colors.dart';
 
 /// 修复索引页。
 ///
@@ -197,15 +198,15 @@ class _RepairIndexPageState extends ConsumerState<RepairIndexPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF7F9FC),
+      backgroundColor: context.appColors.scaffoldBg,
       appBar: AppBar(
-        backgroundColor: const Color(0xFFF7F9FC),
+        backgroundColor: context.appColors.scaffoldBg,
         elevation: 0,
         centerTitle: false,
-        title: const Text(
+        title: Text(
           '修复索引',
           style: TextStyle(
-            color: Color(0xFF2D3436),
+            color: context.appColors.primaryText,
             fontSize: 20,
             fontWeight: FontWeight.bold,
           ),
@@ -239,7 +240,7 @@ class _RepairIndexPageState extends ConsumerState<RepairIndexPage> {
               Text(
                 '分析失败：$_error',
                 textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 13, color: Color(0xFF636E72)),
+                style: TextStyle(fontSize: 13, color: context.appColors.secondaryText),
               ),
               const SizedBox(height: 16),
               OutlinedButton(onPressed: _analyze, child: const Text('重试')),
@@ -264,13 +265,13 @@ class _RepairIndexPageState extends ConsumerState<RepairIndexPage> {
             color: const Color(0xFFFF7675).withOpacity(0.08),
             borderRadius: BorderRadius.circular(14),
           ),
-          child: const Text(
+          child: Text(
             '移动或重命名过音乐文件后，请先在当前页完成配对，'
             '再点击「开始扫描」。\n直接扫描会把失联歌曲连同其收藏、'
             '歌单引用一起删除，无法恢复。',
             style: TextStyle(
               fontSize: 13,
-              color: Color(0xFF2D3436),
+              color: context.appColors.primaryText,
               height: 1.5,
             ),
           ),
@@ -290,9 +291,9 @@ class _RepairIndexPageState extends ConsumerState<RepairIndexPage> {
               title: pair.song.title ?? pair.song.fileName,
               subtitle: '新位置：${pair.newPath}',
               trailing: IconButton(
-                icon: const Icon(
+                icon: Icon(
                   Icons.close_rounded,
-                  color: Colors.grey,
+                  color: context.appColors.secondaryText,
                   size: 20,
                 ),
                 onPressed: () => _cancelPair(index),
@@ -470,10 +471,10 @@ class _RepairIndexPageState extends ConsumerState<RepairIndexPage> {
       padding: const EdgeInsets.only(left: 4),
       child: Text(
         title,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 14,
           fontWeight: FontWeight.bold,
-          color: Color(0xFF636E72),
+          color: context.appColors.secondaryText,
         ),
       ),
     );
@@ -533,10 +534,10 @@ class _RepairIndexPageState extends ConsumerState<RepairIndexPage> {
                         title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 13.5,
                           fontWeight: FontWeight.w500,
-                          color: Color(0xFF2D3436),
+                          color: context.appColors.primaryText,
                         ),
                       ),
                       const SizedBox(height: 2),
@@ -544,9 +545,9 @@ class _RepairIndexPageState extends ConsumerState<RepairIndexPage> {
                         subtitle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11.5,
-                          color: Colors.grey,
+                          color: context.appColors.secondaryText,
                         ),
                       ),
                     ],

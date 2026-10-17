@@ -29,7 +29,7 @@ class FavoritePage extends ConsumerWidget {
           body: Center(
             child: Text(
               '加载收藏失败：$error',
-              style: const TextStyle(color: Color(0xFF636E72)),
+              style: TextStyle(color: context.appColors.secondaryText),
             ),
           ),
         );

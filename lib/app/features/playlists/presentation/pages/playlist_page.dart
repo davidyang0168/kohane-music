@@ -157,7 +157,7 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
                   ),
                 ),
                 if (playlists.isEmpty)
-                  const SliverToBoxAdapter(
+                  SliverToBoxAdapter(
                     child: Padding(
                       padding: EdgeInsets.only(top: 100),
                       child: Center(
@@ -173,7 +173,7 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
                               '还没有歌单',
                               style: TextStyle(
                                 fontSize: 16,
-                                color: Color(0xFF636E72),
+                                color: context.appColors.secondaryText,
                               ),
                             ),
                             SizedBox(height: 6),
@@ -181,7 +181,7 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
                               '点击右上角创建第一个歌单',
                               style: TextStyle(
                                 fontSize: 13,
-                                color: Color(0xFFB2BEC3),
+                                color: context.appColors.tertiaryText,
                               ),
                             ),
                           ],
@@ -284,10 +284,10 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
           playlist.name,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
+          style: TextStyle(
             fontWeight: FontWeight.bold,
             fontSize: 15,
-            color: Color(0xFF2D3436),
+            color: context.appColors.primaryText,
           ),
         ),
         subtitle: Padding(
@@ -555,7 +555,7 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return InputDecoration(
       hintText: hintText,
-      hintStyle: const TextStyle(color: Colors.grey, fontSize: 14),
+      hintStyle: TextStyle(color: context.appColors.secondaryText, fontSize: 14),
       filled: true,
       fillColor: isDark ? Colors.white10 : const Color(0xFFF2F3F7),
       border: OutlineInputBorder(

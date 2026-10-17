@@ -4,6 +4,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../../../core/widgets/kohane_bottom_inset.dart';
 import '../../data/repositories/statistics_repository.dart';
+import '../../../../../core/theme/app_colors.dart';
 
 /// 数据统计页。
 ///
@@ -93,15 +94,15 @@ class _StatisticsPageState extends State<StatisticsPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF7F9FC),
+      backgroundColor: context.appColors.scaffoldBg,
       appBar: AppBar(
-        backgroundColor: const Color(0xFFF7F9FC),
+        backgroundColor: context.appColors.scaffoldBg,
         elevation: 0,
         centerTitle: false,
-        title: const Text(
+        title: Text(
           '数据统计',
           style: TextStyle(
-            color: Color(0xFF2D3436),
+            color: context.appColors.primaryText,
             fontSize: 20,
             fontWeight: FontWeight.bold,
           ),
@@ -128,14 +129,14 @@ class _StatisticsPageState extends State<StatisticsPage> {
           final summary = snapshot.data!;
 
           if (summary.totalPlayCount == 0) {
-            return const Center(
+            return Center(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
                     Icons.bar_chart_rounded,
                     size: 48,
-                    color: Color(0xFFB2BEC3),
+                    color: context.appColors.tertiaryText,
                   ),
                   SizedBox(height: 12),
                   Text(
@@ -207,10 +208,10 @@ class _StatisticsPageState extends State<StatisticsPage> {
           const SizedBox(height: 8),
           Text(
             _formatDuration(summary.totalListeningMs),
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 32,
               fontWeight: FontWeight.bold,
-              color: Color(0xFF2D3436),
+              color: context.appColors.primaryText,
             ),
           ),
           const SizedBox(height: 8),
@@ -330,10 +331,10 @@ class _StatisticsPageState extends State<StatisticsPage> {
           else ...[
             Text(
               '${_periodLabel(dominantHour)} ${dominantHour} 点',
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 24,
                 fontWeight: FontWeight.bold,
-                color: Color(0xFF2D3436),
+                color: context.appColors.primaryText,
               ),
             ),
             const SizedBox(height: 4),
@@ -369,12 +370,12 @@ class _StatisticsPageState extends State<StatisticsPage> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const Text(
+            Text(
               '本周节奏',
               style: TextStyle(
                 fontSize: 17,
                 fontWeight: FontWeight.bold,
-                color: Color(0xFF2D3436),
+                color: context.appColors.primaryText,
               ),
             ),
             Text(
@@ -409,10 +410,10 @@ class _StatisticsPageState extends State<StatisticsPage> {
                         '${selectedDay.date.month}.'
                         '${selectedDay.date.day} · '
                         '${isToday ? '今天' : ''}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.bold,
-                          color: Color(0xFF2D3436),
+                          color: context.appColors.primaryText,
                         ),
                       ),
                       const SizedBox(height: 4),
@@ -530,12 +531,12 @@ class _StatisticsPageState extends State<StatisticsPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
+        Text(
           '听歌时刻',
           style: TextStyle(
             fontSize: 17,
             fontWeight: FontWeight.bold,
-            color: Color(0xFF2D3436),
+            color: context.appColors.primaryText,
           ),
         ),
         const SizedBox(height: 12),

@@ -183,7 +183,7 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
                   child: Text(
                     '暂无歌曲',
                     style: TextStyle(
-                      color: const Color(0xFFB2BEC3),
+                      color: context.appColors.tertiaryText,
                       fontSize: 14.sp,
                     ),
                   ),
@@ -202,7 +202,7 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
 
                         return Container(
                           decoration: BoxDecoration(
-                            color: Colors.white,
+                            color: context.appColors.cardBg,
                             borderRadius: BorderRadius.vertical(
                               top: isFirst
                                   ? Radius.circular(20.r)
@@ -244,7 +244,7 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
                                   thickness: 0.5,
                                   indent: 12.w,
                                   endIndent: 12.w,
-                                  color: const Color(0xFFF1F2F6),
+                                  color: context.appColors.divider,
                                 ),
                             ],
                           ),
@@ -434,7 +434,7 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  color: Colors.white,
+                                  color: context.appColors.cardBg,
                                   fontSize: 18.sp,
                                   fontWeight: FontWeight.w800,
                                   letterSpacing: 0.3,
@@ -486,13 +486,13 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
                                     Icon(
                                       Icons.music_note_rounded,
                                       size: 11.sp,
-                                      color: Colors.white,
+                                      color: context.appColors.cardBg,
                                     ),
                                     SizedBox(width: 3.w),
                                     Text(
                                       '${widget.songList.length} 首歌曲',
                                       style: TextStyle(
-                                        color: Colors.white,
+                                        color: context.appColors.cardBg,
                                         fontSize: 10.sp,
                                         fontWeight: FontWeight.w600,
                                         letterSpacing: 0.2,
@@ -530,7 +530,7 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
                             ),
                             child: Icon(
                               Icons.arrow_back_ios_new_rounded,
-                              color: Colors.white,
+                              color: context.appColors.cardBg,
                               size: 14.sp,
                             ),
                           ),
@@ -597,7 +597,7 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
     return Container(
       padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 10.w),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: context.appColors.cardBg,
         borderRadius: BorderRadius.circular(18.r),
       ),
       child: Row(
@@ -664,7 +664,7 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
                 child: Text(
                   '批量操作',
                   style: TextStyle(
-                    color: Colors.white,
+                    color: context.appColors.cardBg,
                     fontSize: 12.sp,
                     fontWeight: FontWeight.w600,
                   ),
@@ -677,7 +677,7 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
               padding: EdgeInsets.zero,
               icon: Icon(
                 Icons.close_rounded,
-                color: const Color(0xFF636E72),
+                color: context.appColors.secondaryText,
                 size: 21.sp,
               ),
               tooltip: '关闭',
@@ -706,7 +706,7 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
                 padding: EdgeInsets.zero,
                 icon: Icon(
                   Icons.sort_rounded,
-                  color: const Color(0xFF636E72),
+                  color: context.appColors.secondaryText,
                   size: 21.sp,
                 ),
                 onPressed: widget.onSortPressed,
@@ -719,7 +719,7 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
               padding: EdgeInsets.zero,
               icon: Icon(
                 Icons.checklist_rounded,
-                color: const Color(0xFF636E72),
+                color: context.appColors.secondaryText,
                 size: 21.sp,
               ),
               tooltip: '批量编辑',

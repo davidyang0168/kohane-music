@@ -351,19 +351,19 @@ class _HomePageState extends ConsumerState<HomePage> {
           // 5. 常听精选
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
-            children: const [
+            children: [
               Text(
                 '常听精选',
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
-                  color: Colors.black87,
+                  color: context.appColors.primaryText,
                 ),
               ),
-              SizedBox(height: 2),
+              const SizedBox(height: 2),
               Text(
                 '听不够的单曲循环',
-                style: TextStyle(fontSize: 12, color: Colors.grey),
+                style: TextStyle(fontSize: 12, color: context.appColors.secondaryText),
               ),
             ],
           ),
@@ -491,10 +491,10 @@ class _HomePageState extends ConsumerState<HomePage> {
               children: [
                 Text(
                   title,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 13,
-                    color: Colors.black87,
+                    color: context.appColors.primaryText,
                   ),
                 ),
                 Icon(icon, size: 16, color: Colors.black45),
@@ -544,12 +544,12 @@ class _HomePageState extends ConsumerState<HomePage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                const Text(
+                Text(
                   '我的收藏',
                   style: TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.bold,
-                    color: Colors.black87,
+                    color: context.appColors.primaryText,
                   ),
                 ),
                 const SizedBox(height: 4),
@@ -561,8 +561,8 @@ class _HomePageState extends ConsumerState<HomePage> {
             ),
             Container(
               padding: const EdgeInsets.all(12),
-              decoration: const BoxDecoration(
-                color: Colors.white,
+              decoration: BoxDecoration(
+                color: context.appColors.cardBg,
                 shape: BoxShape.circle,
               ),
               child: const Icon(
@@ -624,19 +624,19 @@ class _HomePageState extends ConsumerState<HomePage> {
               children: [
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: const [
+                  children: [
                     Text(
                       '今日雷达',
                       style: TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.bold,
-                        color: Colors.black87,
+                        color: context.appColors.primaryText,
                       ),
                     ),
-                    SizedBox(height: 2),
+                    const SizedBox(height: 2),
                     Text(
                       '唤醒灵感的声音',
-                      style: TextStyle(fontSize: 12, color: Colors.black54),
+                      style: TextStyle(fontSize: 12, color: context.appColors.secondaryText),
                     ),
                   ],
                 ),
@@ -766,10 +766,10 @@ class _HomePageState extends ConsumerState<HomePage> {
                   title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontWeight: FontWeight.w600,
                     fontSize: 13,
-                    color: Colors.black87,
+                    color: context.appColors.primaryText,
                   ),
                 ),
                 const SizedBox(height: 1),
@@ -913,10 +913,10 @@ class _HomePageState extends ConsumerState<HomePage> {
             _songTitle(item.song),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
+            style: TextStyle(
               fontWeight: FontWeight.bold,
               fontSize: 13,
-              color: Colors.black87,
+              color: context.appColors.primaryText,
             ),
           ),
           const SizedBox(height: 2),

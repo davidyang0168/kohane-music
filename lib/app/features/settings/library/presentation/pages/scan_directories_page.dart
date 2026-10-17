@@ -11,6 +11,7 @@ import '../../../../songs/presentation/providers/song_list_provider.dart';
 import '../../data/services/music_scan_flow.dart';
 import '../../data/services/scan_settings.dart';
 import 'repair_index_page.dart';
+import '../../../../../core/theme/app_colors.dart';
 
 /// 扫描范围设置页。
 ///
@@ -198,7 +199,7 @@ class _ScanDirectoriesPageState extends ConsumerState<ScanDirectoriesPage> {
       subtitle: '将扫描整个设备存储，可能需要较长时间。\n平时使用「开始扫描」即可，全盘扫描用于兜底找不到的音乐。',
       topIcon: Icons.dns_rounded,
       confirmText: '开始全盘扫描',
-      iconGradientColors: const [Color(0xFFB2BEC3), Color(0xFF636E72)],
+      iconGradientColors: [context.appColors.tertiaryText, context.appColors.secondaryText],
     );
 
     if (!confirmed || !mounted) {
@@ -228,7 +229,7 @@ class _ScanDirectoriesPageState extends ConsumerState<ScanDirectoriesPage> {
         ),
         style: TextButton.styleFrom(
           backgroundColor: const Color(0xFFECEFF1),
-          foregroundColor: const Color(0xFF636E72),
+          foregroundColor: context.appColors.secondaryText,
           padding: const EdgeInsets.symmetric(vertical: 14),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
@@ -241,15 +242,15 @@ class _ScanDirectoriesPageState extends ConsumerState<ScanDirectoriesPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF7F9FC),
+      backgroundColor: context.appColors.scaffoldBg,
       appBar: AppBar(
-        backgroundColor: const Color(0xFFF7F9FC),
+        backgroundColor: context.appColors.scaffoldBg,
         elevation: 0,
         centerTitle: false,
-        title: const Text(
+        title: Text(
           '扫描音乐',
           style: TextStyle(
-            color: Color(0xFF2D3436),
+            color: context.appColors.primaryText,
             fontSize: 20,
             fontWeight: FontWeight.bold,
           ),
@@ -271,12 +272,12 @@ class _ScanDirectoriesPageState extends ConsumerState<ScanDirectoriesPage> {
               color: const Color(0xFF6C5CE7).withOpacity(0.08),
               borderRadius: BorderRadius.circular(14),
             ),
-            child: const Text(
+            child: Text(
               '开始扫描时，只会在以下目录中查找音乐文件，可显著缩短扫描时间。\n'
               '找不到的音乐可以在这里添加对应文件夹。',
               style: TextStyle(
                 fontSize: 13,
-                color: Color(0xFF2D3436),
+                color: context.appColors.primaryText,
                 height: 1.5,
               ),
             ),
@@ -300,7 +301,7 @@ class _ScanDirectoriesPageState extends ConsumerState<ScanDirectoriesPage> {
               padding: const EdgeInsets.only(bottom: 6),
               child: Container(
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: context.appColors.cardBg,
                   borderRadius: BorderRadius.circular(14),
                   boxShadow: [
                     BoxShadow(
@@ -316,7 +317,7 @@ class _ScanDirectoriesPageState extends ConsumerState<ScanDirectoriesPage> {
                   leading: Icon(
                     Icons.folder_rounded,
                     color: isDefault
-                        ? const Color(0xFFB2BEC3)
+                        ? context.appColors.tertiaryText
                         : const Color(0xFF6C5CE7),
                     size: 22,
                   ),
@@ -326,16 +327,16 @@ class _ScanDirectoriesPageState extends ConsumerState<ScanDirectoriesPage> {
                       fontSize: 13.5,
                       fontWeight: FontWeight.w500,
                       // 默认目录用灰色字体，与普通目录区分
-                      color: isDefault ? Colors.grey : const Color(0xFF2D3436),
+                      color: isDefault ? Colors.grey : context.appColors.primaryText,
                     ),
                   ),
                   // 默认目录不可删除，不显示删除按钮
                   trailing: isDefault
                       ? null
                       : IconButton(
-                          icon: const Icon(
+                          icon: Icon(
                             Icons.delete_outline_rounded,
-                            color: Colors.grey,
+                            color: context.appColors.secondaryText,
                             size: 20,
                           ),
                           onPressed: () => _removeDirectory(index),
@@ -351,7 +352,7 @@ class _ScanDirectoriesPageState extends ConsumerState<ScanDirectoriesPage> {
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: context.appColors.cardBg,
               borderRadius: BorderRadius.circular(18),
               boxShadow: [
                 BoxShadow(
@@ -387,7 +388,7 @@ class _ScanDirectoriesPageState extends ConsumerState<ScanDirectoriesPage> {
                           ),
                         ),
                         const SizedBox(width: 12),
-                        const Expanded(
+                        Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -396,7 +397,7 @@ class _ScanDirectoriesPageState extends ConsumerState<ScanDirectoriesPage> {
                                 style: TextStyle(
                                   fontSize: 14.5,
                                   fontWeight: FontWeight.w600,
-                                  color: Color(0xFF2D3436),
+                                  color: context.appColors.primaryText,
                                 ),
                               ),
                               SizedBox(height: 2),
@@ -404,24 +405,24 @@ class _ScanDirectoriesPageState extends ConsumerState<ScanDirectoriesPage> {
                                 '将新的文件夹加入扫描范围',
                                 style: TextStyle(
                                   fontSize: 11.5,
-                                  color: Colors.grey,
+                                  color: context.appColors.secondaryText,
                                 ),
                               ),
                             ],
                           ),
                         ),
-                        const Icon(
+                        Icon(
                           Icons.chevron_right_rounded,
-                          color: Color(0xFFDFE6E9),
+                          color: context.appColors.iconMuted,
                           size: 22,
                         ),
                       ],
                     ),
                   ),
                 ),
-                const Padding(
+                Padding(
                   padding: EdgeInsets.symmetric(vertical: 8),
-                  child: Divider(height: 1, color: Color(0xFFF1F2F6)),
+                  child: Divider(height: 1, color: context.appColors.divider),
                 ),
                 // 2. 排除过小文件
                 InkWell(
@@ -451,12 +452,12 @@ class _ScanDirectoriesPageState extends ConsumerState<ScanDirectoriesPage> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text(
+                              Text(
                                 '忽略过小文件',
                                 style: TextStyle(
                                   fontSize: 14.5,
                                   fontWeight: FontWeight.w600,
-                                  color: Color(0xFF2D3436),
+                                  color: context.appColors.primaryText,
                                 ),
                               ),
                               const SizedBox(height: 2),
@@ -464,26 +465,26 @@ class _ScanDirectoriesPageState extends ConsumerState<ScanDirectoriesPage> {
                                 _minFileSizeKb <= 0
                                     ? '不限制文件大小'
                                     : '跳过小于 $_minFileSizeKb KB 的音频',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 11.5,
-                                  color: Colors.grey,
+                                  color: context.appColors.secondaryText,
                                 ),
                               ),
                             ],
                           ),
                         ),
-                        const Icon(
+                        Icon(
                           Icons.chevron_right_rounded,
-                          color: Color(0xFFDFE6E9),
+                          color: context.appColors.iconMuted,
                           size: 22,
                         ),
                       ],
                     ),
                   ),
                 ),
-                const Padding(
+                Padding(
                   padding: EdgeInsets.symmetric(vertical: 8),
-                  child: Divider(height: 1, color: Color(0xFFF1F2F6)),
+                  child: Divider(height: 1, color: context.appColors.divider),
                 ),
                 // 3. 开始扫描（主操作）
                 SizedBox(
@@ -527,7 +528,7 @@ class _ScanDirectoriesPageState extends ConsumerState<ScanDirectoriesPage> {
               ),
               style: TextButton.styleFrom(
                 backgroundColor: const Color(0xFFECEFF1),
-                foregroundColor: const Color(0xFF636E72),
+                foregroundColor: context.appColors.secondaryText,
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
@@ -624,13 +625,13 @@ class _DirectoryBrowserPageState extends State<_DirectoryBrowserPage> {
     final canGoUp = _currentPath.lastIndexOf('/') > 0;
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF7F9FC),
+      backgroundColor: context.appColors.scaffoldBg,
       appBar: AppBar(
-        backgroundColor: const Color(0xFFF7F9FC),
+        backgroundColor: context.appColors.scaffoldBg,
         elevation: 0,
         title: Text(
           _currentPath,
-          style: const TextStyle(fontSize: 14, color: Color(0xFF2D3436)),
+          style: TextStyle(fontSize: 14, color: context.appColors.primaryText),
         ),
         actions: [
           TextButton(
@@ -671,14 +672,14 @@ class _DirectoryBrowserPageState extends State<_DirectoryBrowserPage> {
                         ),
                         title: Text(
                           name,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 14,
-                            color: Color(0xFF2D3436),
+                            color: context.appColors.primaryText,
                           ),
                         ),
-                        trailing: const Icon(
+                        trailing: Icon(
                           Icons.chevron_right_rounded,
-                          color: Color(0xFFDFE6E9),
+                          color: context.appColors.iconMuted,
                         ),
                         onTap: () => _enter(directory),
                       );

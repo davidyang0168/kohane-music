@@ -11,6 +11,7 @@ import '../../../songs/data/models/song_model.dart';
 import '../../../songs/data/models/song_source.dart';
 import '../../../player/presentation/providers/player_provider.dart';
 import '../../data/repositories/home_repository.dart';
+import '../../../../core/theme/app_colors.dart';
 
 /// 独立的轮播图组件
 class CarouselBannerCard extends ConsumerStatefulWidget {

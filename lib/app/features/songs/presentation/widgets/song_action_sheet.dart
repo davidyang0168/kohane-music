@@ -21,6 +21,7 @@ import '../../data/models/song_source.dart';
 import '../../data/repositories/music_repository.dart';
 import '../../data/services/lyrico_editor_service.dart';
 import '../providers/song_list_provider.dart';
+import '../../../../core/theme/app_colors.dart';
 
 ///点击更多的弹窗
 class SongActionSheet {
@@ -1231,7 +1232,7 @@ class _PlaylistSelectionSheetState extends State<_PlaylistSelectionSheet> {
         subtitle: subtitle,
         content: Container(
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: context.appColors.cardBg,
             borderRadius: BorderRadius.circular(20),
           ),
           child: SizedBox(
@@ -1254,7 +1255,7 @@ class _PlaylistSelectionSheetState extends State<_PlaylistSelectionSheet> {
         constraints: BoxConstraints(maxHeight: maxHeight),
         child: Container(
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: context.appColors.cardBg,
             borderRadius: BorderRadius.circular(20),
           ),
           clipBehavior: Clip.antiAlias,

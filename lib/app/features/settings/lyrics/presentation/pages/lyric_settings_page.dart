@@ -7,6 +7,7 @@ import '../../../data/settings_database.dart';
 import '../../../../../core/widgets/kohane_bottom_inset.dart';
 import '../../../../../core/widgets/kohane_toast.dart';
 import '../../../../../core/widgets/kohane_loading.dart';
+import '../../../../../core/theme/app_colors.dart';
 
 /// 歌词样式配置 Provider。
 ///
@@ -697,15 +698,15 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF7F9FC),
+      backgroundColor: context.appColors.scaffoldBg,
       appBar: AppBar(
-        backgroundColor: const Color(0xFFF7F9FC),
+        backgroundColor: context.appColors.scaffoldBg,
         elevation: 0,
         centerTitle: false,
-        title: const Text(
+        title: Text(
           '歌词设置',
           style: TextStyle(
-            color: Color(0xFF2D3436),
+            color: context.appColors.primaryText,
             fontSize: 24,
             fontWeight: FontWeight.bold,
           ),
@@ -723,13 +724,13 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
                   sliver: SliverList(
                     delegate: SliverChildListDelegate([
                       // 提示
-                      const Padding(
+                      Padding(
                         padding: EdgeInsets.only(left: 4, bottom: 4),
                         child: Text(
                           '修改后自动保存到本地，无需手动确认',
                           style: TextStyle(
                             fontSize: 12,
-                            color: Color(0xFF636E72),
+                            color: context.appColors.secondaryText,
                           ),
                         ),
                       ),
@@ -1059,7 +1060,7 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
   Widget _buildCardGroup(List<Widget> children) {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: context.appColors.cardBg,
         borderRadius: BorderRadius.circular(18),
         boxShadow: [
           BoxShadow(
@@ -1104,10 +1105,10 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
       ),
       title: Text(
         title,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 15,
           fontWeight: FontWeight.w600,
-          color: Color(0xFF2D3436),
+          color: context.appColors.primaryText,
         ),
       ),
       subtitle: subtitle != null
@@ -1116,9 +1117,9 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
               style: const TextStyle(fontSize: 12, color: Colors.grey),
             )
           : null,
-      trailing: const Icon(
+      trailing: Icon(
         Icons.chevron_right_rounded,
-        color: Color(0xFFDFE6E9),
+        color: context.appColors.iconMuted,
         size: 22,
       ),
       onTap: onTap,
@@ -1151,10 +1152,10 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
               Expanded(
                 child: Text(
                   title,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w600,
-                    color: Color(0xFF2D3436),
+                    color: context.appColors.primaryText,
                   ),
                 ),
               ),
@@ -1216,10 +1217,10 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
               children: [
                 Text(
                   title,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w600,
-                    color: Color(0xFF2D3436),
+                    color: context.appColors.primaryText,
                   ),
                 ),
                 if (desc != null) ...[
@@ -1263,10 +1264,10 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
         children: [
           Text(
             title,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w600,
-              color: Color(0xFF2D3436),
+              color: context.appColors.primaryText,
             ),
           ),
           if (desc != null) ...[
@@ -1318,7 +1319,7 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
           style: TextStyle(
             fontSize: 13,
             fontWeight: FontWeight.w600,
-            color: selected ? Colors.white : const Color(0xFF636E72),
+            color: selected ? Colors.white : context.appColors.secondaryText,
           ),
         ),
       ),
@@ -1342,10 +1343,10 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
               Expanded(
                 child: Text(
                   title,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w600,
-                    color: Color(0xFF2D3436),
+                    color: context.appColors.primaryText,
                   ),
                 ),
               ),
@@ -1416,7 +1417,7 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
             width: 64,
             child: Text(
               subLabel,
-              style: const TextStyle(fontSize: 12, color: Color(0xFF636E72)),
+              style: TextStyle(fontSize: 12, color: context.appColors.secondaryText),
             ),
           ),
           Expanded(
@@ -1466,10 +1467,10 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
         children: [
           Text(
             title,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w600,
-              color: Color(0xFF2D3436),
+              color: context.appColors.primaryText,
             ),
           ),
           if (desc != null) ...[
@@ -1507,10 +1508,10 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
         children: [
           Text(
             spec.label,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w600,
-              color: Color(0xFF2D3436),
+              color: context.appColors.primaryText,
             ),
           ),
           if (spec.desc != null) ...[
@@ -1525,10 +1526,10 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
             controller: controller,
             minLines: 1,
             maxLines: 3,
-            style: const TextStyle(fontSize: 13, color: Color(0xFF2D3436)),
+            style: TextStyle(fontSize: 13, color: context.appColors.primaryText),
             decoration: InputDecoration(
               hintText: '以 "|" 分隔多个关键字',
-              hintStyle: const TextStyle(color: Colors.grey, fontSize: 13),
+              hintStyle: TextStyle(color: context.appColors.secondaryText, fontSize: 13),
               filled: true,
               fillColor: const Color(0xFFF2F3F7),
               border: OutlineInputBorder(

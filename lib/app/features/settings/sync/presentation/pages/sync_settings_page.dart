@@ -12,6 +12,7 @@ import '../../data/repositories/sync_repository.dart';
 import '../../data/services/webdav_profile_store.dart';
 import '../../data/services/webdav_service.dart';
 import '../providers/sync_provider.dart';
+import '../../../../../core/theme/app_colors.dart';
 
 /// 同步设置页面。
 ///
@@ -121,15 +122,15 @@ class _SyncSettingsPageState extends ConsumerState<SyncSettingsPage> {
     final busy = _testing || _saving || _syncing || _restoring;
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF7F9FC),
+      backgroundColor: context.appColors.scaffoldBg,
       appBar: AppBar(
-        backgroundColor: const Color(0xFFF7F9FC),
+        backgroundColor: context.appColors.scaffoldBg,
         elevation: 0,
         centerTitle: false,
-        title: const Text(
+        title: Text(
           '同步设置',
           style: TextStyle(
-            color: Color(0xFF2D3436),
+            color: context.appColors.primaryText,
             fontSize: 20,
             fontWeight: FontWeight.bold,
           ),
@@ -214,7 +215,7 @@ class _SyncSettingsPageState extends ConsumerState<SyncSettingsPage> {
                             ? Icons.visibility_off_outlined
                             : Icons.visibility_outlined,
                         size: 20,
-                        color: Colors.grey,
+                        color: context.appColors.secondaryText,
                       ),
                       onPressed: () {
                         setState(() {
@@ -261,14 +262,14 @@ class _SyncSettingsPageState extends ConsumerState<SyncSettingsPage> {
                                     _rememberWebdav = !_rememberWebdav;
                                   });
                                 },
-                          child: const Padding(
+                          child: Padding(
                             padding: EdgeInsets.symmetric(vertical: 6),
                             child: Text(
                               '记住服务器地址、用户名、远端目录到 Music 目录'
                               '（卸载重装后可自动回填，密码不保存）',
                               style: TextStyle(
                                 fontSize: 12,
-                                color: Colors.grey,
+                                color: context.appColors.secondaryText,
                               ),
                             ),
                           ),
@@ -310,12 +311,12 @@ class _SyncSettingsPageState extends ConsumerState<SyncSettingsPage> {
                         child: ElevatedButton.icon(
                           onPressed: busy ? null : _saveConfig,
                           icon: _saving
-                              ? const SizedBox(
+                              ? SizedBox(
                                   width: 16,
                                   height: 16,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 2,
-                                    color: Colors.white,
+                                    color: context.appColors.cardBg,
                                   ),
                                 )
                               : const Icon(Icons.save_outlined, size: 18),
@@ -436,8 +437,8 @@ class _SyncSettingsPageState extends ConsumerState<SyncSettingsPage> {
               const SizedBox(width: 8),
               Text(
                 _statusText(status),
-                style: const TextStyle(
-                  color: Colors.white,
+                style: TextStyle(
+                  color: context.appColors.cardBg,
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
                 ),
@@ -467,7 +468,7 @@ class _SyncSettingsPageState extends ConsumerState<SyncSettingsPage> {
                   : const Icon(Icons.sync_rounded, size: 18),
               label: Text(_syncing ? '同步中…' : '立即同步（上传备份）'),
               style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.white,
+                backgroundColor: context.appColors.cardBg,
                 foregroundColor: const Color(0xFF00B894),
                 elevation: 0,
                 shape: RoundedRectangleBorder(
@@ -500,7 +501,7 @@ class _SyncSettingsPageState extends ConsumerState<SyncSettingsPage> {
         padding: const EdgeInsets.symmetric(vertical: 16),
         child: Text(
           '无法获取备份列表，请检查服务器配置',
-          style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+          style: TextStyle(fontSize: 12, color: context.appColors.secondaryText),
         ),
       ),
       data: (backups) {
@@ -531,7 +532,7 @@ class _SyncSettingsPageState extends ConsumerState<SyncSettingsPage> {
           separatorBuilder: (_, _) => Divider(
             height: 1,
             thickness: 0.6,
-            color: const Color(0xFFF1F2F6),
+            color: context.appColors.divider,
           ),
           itemBuilder: (context, index) {
             final backup = backups[index];
@@ -540,7 +541,7 @@ class _SyncSettingsPageState extends ConsumerState<SyncSettingsPage> {
             final isLegacy = backup.isLegacy;
 
             final iconColor = isLegacy
-                ? const Color(0xFFB2BEC3)
+                ? context.appColors.tertiaryText
                 : const Color(0xFF0984E3);
 
             return ListTile(
@@ -559,7 +560,7 @@ class _SyncSettingsPageState extends ConsumerState<SyncSettingsPage> {
               ),
               title: Text(
                 backup.name,
-                style: const TextStyle(fontSize: 13, color: Color(0xFF2D3436)),
+                style: TextStyle(fontSize: 13, color: context.appColors.primaryText),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -571,7 +572,7 @@ class _SyncSettingsPageState extends ConsumerState<SyncSettingsPage> {
               ),
               trailing: Icon(
                 isLegacy ? Icons.block_rounded : Icons.download_rounded,
-                color: const Color(0xFFDFE6E9),
+                color: context.appColors.iconMuted,
                 size: 20,
               ),
               onTap: busy
@@ -888,10 +889,10 @@ class _SyncSettingsPageState extends ConsumerState<SyncSettingsPage> {
       padding: const EdgeInsets.only(left: 4),
       child: Text(
         title,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 14,
           fontWeight: FontWeight.bold,
-          color: Color(0xFF636E72),
+          color: context.appColors.secondaryText,
         ),
       ),
     );
@@ -900,7 +901,7 @@ class _SyncSettingsPageState extends ConsumerState<SyncSettingsPage> {
   Widget _buildCardGroup(List<Widget> children) {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: context.appColors.cardBg,
         borderRadius: BorderRadius.circular(18),
         boxShadow: [
           BoxShadow(
@@ -933,10 +934,10 @@ class _SyncSettingsPageState extends ConsumerState<SyncSettingsPage> {
       ),
       title: Text(
         title,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 15,
           fontWeight: FontWeight.w600,
-          color: Color(0xFF2D3436),
+          color: context.appColors.primaryText,
         ),
       ),
       subtitle: subtitle != null
@@ -945,9 +946,9 @@ class _SyncSettingsPageState extends ConsumerState<SyncSettingsPage> {
               style: const TextStyle(fontSize: 12, color: Colors.grey),
             )
           : null,
-      trailing: const Icon(
+      trailing: Icon(
         Icons.chevron_right_rounded,
-        color: Color(0xFFDFE6E9),
+        color: context.appColors.iconMuted,
         size: 22,
       ),
       onTap: onTap,
@@ -955,12 +956,12 @@ class _SyncSettingsPageState extends ConsumerState<SyncSettingsPage> {
   }
 
   Widget _buildDivider() {
-    return const Divider(
+    return Divider(
       height: 1,
       thickness: 0.6,
       indent: 56,
       endIndent: 16,
-      color: Color(0xFFF1F2F6),
+      color: context.appColors.divider,
     );
   }
 
@@ -1040,7 +1041,7 @@ class _SyncSettingsPageState extends ConsumerState<SyncSettingsPage> {
         prefixIcon: Icon(icon, size: 18, color: Colors.grey),
         suffixIcon: suffixIcon,
         hintText: hint,
-        hintStyle: const TextStyle(color: Colors.grey, fontSize: 13),
+        hintStyle: TextStyle(color: context.appColors.secondaryText, fontSize: 13),
         filled: true,
         fillColor: const Color(0xFFF2F3F7),
         border: OutlineInputBorder(
@@ -1068,7 +1069,7 @@ class _SyncSettingsPageState extends ConsumerState<SyncSettingsPage> {
       case SyncServerStatus.checking:
       case SyncServerStatus.notConfigured:
       case SyncServerStatus.unknown:
-        return const Color(0xFFDFE6E9);
+        return context.appColors.iconMuted;
     }
   }
 

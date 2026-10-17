@@ -7,6 +7,7 @@ import '../../../../songs/data/repositories/music_repository.dart';
 import '../../../../songs/presentation/providers/song_list_provider.dart';
 import 'music_file_scanner.dart';
 import 'scan_settings.dart';
+import '../../../../../core/theme/app_colors.dart';
 
 class MusicScanFlow {
   /// 默认排除的目录（相对目录名）。
@@ -321,9 +322,9 @@ class _ScanProgressDialog extends StatelessWidget {
                 builder: (context, message, _) {
                   return Text(
                     message,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 14,
-                      color: Color(0xFF2D3436),
+                      color: context.appColors.primaryText,
                     ),
                   );
                 },

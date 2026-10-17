@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/widgets/kohane_bottom_inset.dart';
+import '../../../../core/theme/app_colors.dart';
 
 /// 关于页面。
 ///
@@ -19,15 +20,15 @@ class AboutPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF7F9FC),
+      backgroundColor: context.appColors.scaffoldBg,
       appBar: AppBar(
-        backgroundColor: const Color(0xFFF7F9FC),
+        backgroundColor: context.appColors.scaffoldBg,
         elevation: 0,
         centerTitle: false,
-        title: const Text(
+        title: Text(
           '关于',
           style: TextStyle(
-            color: Color(0xFF2D3436),
+            color: context.appColors.primaryText,
             fontSize: 24,
             fontWeight: FontWeight.bold,
           ),
@@ -40,27 +41,27 @@ class AboutPage extends StatelessWidget {
             sliver: SliverList(
               delegate: SliverChildListDelegate([
                 // 1. 应用信息头部卡片（复用「设置」页面的紫色渐变）
-                _buildAppHeaderCard(),
+                _buildAppHeaderCard(context),
                 const SizedBox(height: 24),
 
                 // 2. 功能介绍
-                _buildIntroCard(),
+                _buildIntroCard(context),
                 const SizedBox(height: 24),
 
                 // 3. 应用信息
-                _buildSectionHeader('应用信息'),
+                _buildSectionHeader(context, '应用信息'),
                 const SizedBox(height: 8),
-                _buildCardGroup([
-                  _buildListTile(
+                _buildCardGroup(context, [
+                  _buildListTile(context, 
                     icon: Icons.tag_rounded,
-                    iconBgColor: const Color(0xFFB2BEC3),
+                    iconBgColor: context.appColors.tertiaryText,
                     title: '版本信息',
                     trailingText: 'v$_kVersion',
                     onTap: () {},
                   ),
-                  _buildDivider(),
+                  _buildDivider(context),
                   // 使用 Flutter SDK 自带的许可页，无需新增依赖
-                  _buildListTile(
+                  _buildListTile(context, 
                     icon: Icons.code_rounded,
                     iconBgColor: const Color(0xFF6C5CE7),
                     title: '开源软件许可',
@@ -71,7 +72,7 @@ class AboutPage extends StatelessWidget {
                 const SizedBox(height: 24),
 
                 // 4. 底部说明
-                _buildFooter(),
+                _buildFooter(context),
 
                 const KohaneBottomInsetSpace(),
               ]),
@@ -83,7 +84,7 @@ class AboutPage extends StatelessWidget {
   }
 
   /// 应用信息头部卡片
-  Widget _buildAppHeaderCard() {
+  Widget _buildAppHeaderCard(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 28),
       decoration: BoxDecoration(
@@ -106,14 +107,14 @@ class AboutPage extends StatelessWidget {
           CircleAvatar(
             radius: 32,
             backgroundColor: Colors.white.withOpacity(0.2),
-            child: const Icon(
+            child: Icon(
               Icons.music_note_rounded,
               size: 36,
               color: Colors.white,
             ),
           ),
           const SizedBox(height: 14),
-          const Text(
+          Text(
             'Kohane Music',
             style: TextStyle(
               color: Colors.white,
@@ -128,7 +129,7 @@ class AboutPage extends StatelessWidget {
               color: Colors.white.withOpacity(0.18),
               borderRadius: BorderRadius.circular(20),
             ),
-            child: const Text(
+            child: Text(
               'v$_kVersion',
               style: TextStyle(color: Colors.white, fontSize: 12),
             ),
@@ -144,11 +145,11 @@ class AboutPage extends StatelessWidget {
   }
 
   /// 功能介绍卡片
-  Widget _buildIntroCard() {
+  Widget _buildIntroCard(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: context.appColors.cardBg,
         borderRadius: BorderRadius.circular(18),
         boxShadow: [
           BoxShadow(
@@ -158,7 +159,7 @@ class AboutPage extends StatelessWidget {
           ),
         ],
       ),
-      child: const Column(
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
@@ -166,7 +167,7 @@ class AboutPage extends StatelessWidget {
             style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.bold,
-              color: Color(0xFF2D3436),
+              color: context.appColors.primaryText,
             ),
           ),
           SizedBox(height: 10),
@@ -177,7 +178,7 @@ class AboutPage extends StatelessWidget {
             style: TextStyle(
               fontSize: 13,
               height: 1.6,
-              color: Color(0xFF636E72),
+              color: context.appColors.secondaryText,
             ),
           ),
         ],
@@ -186,25 +187,25 @@ class AboutPage extends StatelessWidget {
   }
 
   /// 组标题
-  Widget _buildSectionHeader(String title) {
+  Widget _buildSectionHeader(BuildContext context, String title) {
     return Padding(
       padding: const EdgeInsets.only(left: 4),
       child: Text(
         title,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 14,
           fontWeight: FontWeight.bold,
-          color: Color(0xFF636E72),
+          color: context.appColors.secondaryText,
         ),
       ),
     );
   }
 
   /// 卡片外框组
-  Widget _buildCardGroup(List<Widget> children) {
+  Widget _buildCardGroup(BuildContext context, List<Widget> children) {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: context.appColors.cardBg,
         borderRadius: BorderRadius.circular(18),
         boxShadow: [
           BoxShadow(
@@ -219,7 +220,7 @@ class AboutPage extends StatelessWidget {
   }
 
   /// 通用列表项 ListTile（与「设置」页面完全一致）
-  Widget _buildListTile({
+  Widget _buildListTile(BuildContext context, {
     required IconData icon,
     required Color iconBgColor,
     required String title,
@@ -239,10 +240,10 @@ class AboutPage extends StatelessWidget {
       ),
       title: Text(
         title,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 15,
           fontWeight: FontWeight.w600,
-          color: Color(0xFF2D3436),
+          color: context.appColors.primaryText,
         ),
       ),
       subtitle: subtitle != null
@@ -260,9 +261,9 @@ class AboutPage extends StatelessWidget {
               style: const TextStyle(fontSize: 13, color: Colors.grey),
             ),
           const SizedBox(width: 4),
-          const Icon(
+          Icon(
             Icons.chevron_right_rounded,
-            color: Color(0xFFDFE6E9),
+            color: context.appColors.iconMuted,
             size: 22,
           ),
         ],
@@ -272,28 +273,28 @@ class AboutPage extends StatelessWidget {
   }
 
   /// 通用分割线
-  Widget _buildDivider() {
-    return const Divider(
+  Widget _buildDivider(BuildContext context) {
+    return Divider(
       height: 1,
       thickness: 0.6,
       indent: 56,
       endIndent: 16,
-      color: Color(0xFFF1F2F6),
+      color: context.appColors.divider,
     );
   }
 
   /// 底部说明文字
-  Widget _buildFooter() {
-    return const Column(
+  Widget _buildFooter(BuildContext context) {
+    return Column(
       children: [
         Text(
           'Kohane Music · v$_kVersion',
-          style: TextStyle(fontSize: 12, color: Color(0xFFB2BEC3)),
+          style: TextStyle(fontSize: 12, color: context.appColors.tertiaryText),
         ),
         SizedBox(height: 6),
         Text(
           '本地优先 · 纯粹听歌体验',
-          style: TextStyle(fontSize: 11, color: Color(0xFFDFE6E9)),
+          style: TextStyle(fontSize: 11, color: context.appColors.iconMuted),
         ),
       ],
     );

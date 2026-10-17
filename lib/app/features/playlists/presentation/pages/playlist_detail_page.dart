@@ -43,7 +43,7 @@ class PlaylistDetailPage extends ConsumerWidget {
         body: Center(
           child: Text(
             '歌单加载失败：$error',
-            style: TextStyle(fontSize: 14.sp, color: const Color(0xFF636E72)),
+            style: TextStyle(fontSize: 14.sp, color: context.appColors.secondaryText),
           ),
         ),
       ),
@@ -67,7 +67,7 @@ class PlaylistDetailPage extends ConsumerWidget {
                 '歌曲加载失败：$error',
                 style: TextStyle(
                   fontSize: 14.sp,
-                  color: const Color(0xFF636E72),
+                  color: context.appColors.secondaryText,
                 ),
               ),
             ),
@@ -754,7 +754,7 @@ class _AddSongsSheetContentState extends State<_AddSongsSheetContent> {
     // ------------------------------------------------------------
 
     final selectedColor = isExisting
-        ? const Color(0xFFB2BEC3)
+        ? context.appColors.tertiaryText
         : const Color(0xFF4285F4);
 
     return SizedBox(
@@ -776,7 +776,7 @@ class _AddSongsSheetContentState extends State<_AddSongsSheetContent> {
             return Colors.transparent;
           }),
           checkColor: Colors.white,
-          side: BorderSide(color: const Color(0xFFB2BEC3), width: 1.5.w),
+          side: BorderSide(color: context.appColors.tertiaryText, width: 1.5.w),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(5.r),
           ),
@@ -794,7 +794,7 @@ class _AddSongsSheetContentState extends State<_AddSongsSheetContent> {
     return Container(
       height: MediaQuery.of(context).size.height * 0.72,
       decoration: BoxDecoration(
-        color: const Color(0xFFF7F9FC),
+        color: context.appColors.scaffoldBg,
         borderRadius: BorderRadius.circular(20),
       ),
       clipBehavior: Clip.antiAlias,

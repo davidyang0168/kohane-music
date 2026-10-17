@@ -7,6 +7,7 @@ import '../../../../core/widgets/kohane_toast.dart';
 import '../../presentation/providers/song_list_provider.dart';
 import '../datasources/music_database.dart';
 import '../repositories/music_repository.dart';
+import '../../../../core/theme/app_colors.dart';
 
 /// 封面缓存重建服务。
 ///
@@ -190,9 +191,9 @@ class CoverRebuildProgressDialog extends StatelessWidget {
                 style: const TextStyle(fontSize: 13, color: Color(0xFF636E72)),
               ),
               const SizedBox(height: 8),
-              const Text(
+              Text(
                 '需要从音频文件中重新提取封面，请稍候',
-                style: TextStyle(fontSize: 14, color: Color(0xFF2D3436)),
+                style: TextStyle(fontSize: 14, color: context.appColors.primaryText),
               ),
             ],
           );

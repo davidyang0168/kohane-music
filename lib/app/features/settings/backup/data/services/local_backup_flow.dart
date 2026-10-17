@@ -11,6 +11,7 @@ import '../../../../../core/widgets/kohane_dialog.dart';
 import '../../../../../core/widgets/kohane_toast.dart';
 import '../../../../songs/data/services/cover_rebuild_service.dart';
 import 'backup_service.dart';
+import '../../../../../core/theme/app_colors.dart';
 
 /// 本地文件备份/恢复流程。
 ///
@@ -211,7 +212,7 @@ class LocalBackupFlow {
               const SizedBox(height: 16),
               Text(
                 text,
-                style: const TextStyle(fontSize: 14, color: Color(0xFF2D3436)),
+                style: TextStyle(fontSize: 14, color: context.appColors.primaryText),
               ),
             ],
           ),

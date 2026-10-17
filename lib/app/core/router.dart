@@ -23,6 +23,7 @@ import '../features/settings/presentation/pages/settings_page.dart';
 import '../features/settings/statistics/presentation/pages/statistics_page.dart';
 import '../features/settings/sync/presentation/pages/sync_settings_page.dart';
 import 'widgets/kohane_animated_branch_container.dart';
+import '../core/theme/app_colors.dart';
 
 // ============================================================
 // 路由定义列表
@@ -106,7 +107,15 @@ List<StatefulShellBranch> _branchesRoutes = [
               final extra = state.extra;
 
               if (extra is! Map<String, dynamic>) {
-                return const Scaffold(body: Center(child: Text('系统歌单参数错误')));
+                return Scaffold(
+                  backgroundColor: context.appColors.scaffoldBg,
+                  body: Center(
+                    child: Text(
+                      '系统歌单参数错误',
+                      style: TextStyle(color: context.appColors.primaryText),
+                    ),
+                  ),
+                );
               }
 
               final title = extra['title'];
@@ -121,7 +130,15 @@ List<StatefulShellBranch> _branchesRoutes = [
                   sourceType is! SongSourceType ||
                   sourceName is! String ||
                   headerIcon is! IconData) {
-                return const Scaffold(body: Center(child: Text('系统歌单参数错误')));
+                return Scaffold(
+                  backgroundColor: context.appColors.scaffoldBg,
+                  body: Center(
+                    child: Text(
+                      '系统歌单参数错误',
+                      style: TextStyle(color: context.appColors.primaryText),
+                    ),
+                  ),
+                );
               }
 
               return SongListScreen(
@@ -294,7 +311,15 @@ class AppRouter {
 
     // 全局 404 错误处理页面
     errorBuilder: (context, state) {
-      return Scaffold(body: Center(child: Text('页面未找到: ${state.error}')));
+      return Scaffold(
+        backgroundColor: context.appColors.scaffoldBg,
+        body: Center(
+          child: Text(
+            '页面未找到: ${state.error}',
+            style: TextStyle(color: context.appColors.primaryText),
+          ),
+        ),
+      );
     },
 
     routes: _routes,

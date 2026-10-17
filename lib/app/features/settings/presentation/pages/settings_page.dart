@@ -295,7 +295,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                   _buildCardGroup([
                     _buildListTile(
                       icon: Icons.info_outline_rounded,
-                      iconBgColor: const Color(0xFFB2BEC3),
+                      iconBgColor: context.appColors.tertiaryText,
                       title: '关于',
                       trailingText: 'v1.0.0',
                       onTap: () {
@@ -641,7 +641,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
       case SyncServerStatus.checking:
       case SyncServerStatus.notConfigured:
       case SyncServerStatus.unknown:
-        color = const Color(0xFFDFE6E9);
+        color = context.appColors.iconMuted;
         break;
     }
 
@@ -866,7 +866,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
   }) {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: context.appColors.cardBg,
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
@@ -897,10 +897,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                 const SizedBox(height: 8),
                 Text(
                   title,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
-                    color: Color(0xFF2D3436),
+                    color: context.appColors.primaryText,
                   ),
                 ),
               ],
@@ -1081,9 +1081,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
             },
             decoration: InputDecoration(
               hintText: '请输入「$confirmText」以确认操作',
-              hintStyle: const TextStyle(color: Colors.grey, fontSize: 13),
+              hintStyle: TextStyle(color: context.appColors.secondaryText, fontSize: 13),
               filled: true,
-              fillColor: const Color(0xFFF2F3F7),
+              fillColor: context.appColors.divider,
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(14),
                 borderSide: BorderSide.none,
@@ -1262,15 +1262,15 @@ class _PlaybackSettingsPageState extends State<PlaybackSettingsPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF7F9FC),
+      backgroundColor: context.appColors.scaffoldBg,
       appBar: AppBar(
-        backgroundColor: const Color(0xFFF7F9FC),
+        backgroundColor: context.appColors.scaffoldBg,
         elevation: 0,
         centerTitle: false,
-        title: const Text(
+        title: Text(
           '播放设置',
           style: TextStyle(
-            color: Color(0xFF2D3436),
+            color: context.appColors.primaryText,
             fontSize: 24,
             fontWeight: FontWeight.bold,
           ),
@@ -1288,13 +1288,13 @@ class _PlaybackSettingsPageState extends State<PlaybackSettingsPage> {
                   sliver: SliverList(
                     delegate: SliverChildListDelegate([
                       // 提示
-                      const Padding(
+                      Padding(
                         padding: EdgeInsets.only(left: 4, bottom: 4),
                         child: Text(
                           '修改后自动保存到本地，无需手动确认',
                           style: TextStyle(
                             fontSize: 12,
-                            color: Color(0xFF636E72),
+                            color: context.appColors.secondaryText,
                           ),
                         ),
                       ),
@@ -1455,10 +1455,10 @@ class _PlaybackSettingsPageState extends State<PlaybackSettingsPage> {
               Expanded(
                 child: Text(
                   title,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w600,
-                    color: Color(0xFF2D3436),
+                    color: context.appColors.primaryText,
                   ),
                 ),
               ),
@@ -1486,7 +1486,7 @@ class _PlaybackSettingsPageState extends State<PlaybackSettingsPage> {
               thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
               overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
               activeTrackColor: const Color(0xFF6C5CE7),
-              inactiveTrackColor: const Color(0xFFEDEEF7),
+              inactiveTrackColor: context.appColors.divider,
               thumbColor: const Color(0xFF6C5CE7),
               overlayColor: const Color(0xFF6C5CE7).withOpacity(0.12),
             ),
@@ -1540,10 +1540,10 @@ class _PlaybackSettingsPageState extends State<PlaybackSettingsPage> {
       ),
       title: Text(
         title,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 15,
           fontWeight: FontWeight.w600,
-          color: Color(0xFF2D3436),
+          color: context.appColors.primaryText,
         ),
       ),
       subtitle: subtitle != null
@@ -1552,9 +1552,9 @@ class _PlaybackSettingsPageState extends State<PlaybackSettingsPage> {
               style: const TextStyle(fontSize: 12, color: Colors.grey),
             )
           : null,
-      trailing: const Icon(
+      trailing: Icon(
         Icons.chevron_right_rounded,
-        color: Color(0xFFDFE6E9),
+        color: context.appColors.iconMuted,
         size: 22,
       ),
       onTap: onTap,
@@ -1565,7 +1565,7 @@ class _PlaybackSettingsPageState extends State<PlaybackSettingsPage> {
   Widget _buildCardGroup(List<Widget> children) {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: context.appColors.cardBg,
         borderRadius: BorderRadius.circular(18),
         boxShadow: [
           BoxShadow(

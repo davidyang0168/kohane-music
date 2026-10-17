@@ -4,6 +4,7 @@ import 'package:kohane/app/core/widgets/kohane_bottom_inset.dart';
 import 'package:kohane/app/core/widgets/kohane_toast.dart';
 import 'package:kohane/app/features/shell/presentation/providers/nav_config_provider.dart';
 import '../../../../../core/widgets/kohane_loading.dart';
+import '../../../../../core/theme/app_colors.dart';
 
 /// 导航栏配置页。
 ///
@@ -73,15 +74,15 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
     final navEdit = _navEdit;
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF7F9FC),
+      backgroundColor: context.appColors.scaffoldBg,
       appBar: AppBar(
-        backgroundColor: const Color(0xFFF7F9FC),
+        backgroundColor: context.appColors.scaffoldBg,
         elevation: 0,
         centerTitle: false,
-        title: const Text(
+        title: Text(
           '导航栏',
           style: TextStyle(
-            color: Color(0xFF2D3436),
+            color: context.appColors.primaryText,
             fontSize: 24,
             fontWeight: FontWeight.bold,
           ),
@@ -102,13 +103,13 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
                   sliver: SliverList(
                     delegate: SliverChildListDelegate([
                       // 提示
-                      const Padding(
+                      Padding(
                         padding: EdgeInsets.only(left: 4, bottom: 4),
                         child: Text(
                           '底部导航显示 1 ~ 4 个页面，修改立即生效，顺序即显示顺序',
                           style: TextStyle(
                             fontSize: 12,
-                            color: Color(0xFF636E72),
+                            color: context.appColors.secondaryText,
                           ),
                         ),
                       ),
@@ -177,7 +178,7 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
   Widget _buildCardGroup(List<Widget> children) {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: context.appColors.cardBg,
         borderRadius: BorderRadius.circular(18),
         boxShadow: [
           BoxShadow(
@@ -197,10 +198,10 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
       padding: const EdgeInsets.only(left: 4),
       child: Text(
         title,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 14,
           fontWeight: FontWeight.bold,
-          color: Color(0xFF636E72),
+          color: context.appColors.secondaryText,
         ),
       ),
     );
@@ -237,10 +238,10 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
             Expanded(
               child: Text(
                 title,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.w600,
-                  color: Color(0xFF2D3436),
+                  color: context.appColors.primaryText,
                 ),
               ),
             ),
@@ -503,21 +504,21 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
           size: 20,
         ),
       ),
-      title: const Text(
+      title: Text(
         '恢复默认设置',
         style: TextStyle(
           fontSize: 15,
           fontWeight: FontWeight.w600,
-          color: Color(0xFF2D3436),
+          color: context.appColors.primaryText,
         ),
       ),
       subtitle: const Text(
         '页面、圆盘与导航条外观全部恢复默认',
         style: TextStyle(fontSize: 12, color: Colors.grey),
       ),
-      trailing: const Icon(
+      trailing: Icon(
         Icons.chevron_right_rounded,
-        color: Color(0xFFDFE6E9),
+        color: context.appColors.iconMuted,
         size: 22,
       ),
       onTap: _restoreDefaults,
@@ -537,10 +538,10 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
       leading: Icon(meta.icon),
       title: Text(
         meta.label,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 15,
           fontWeight: FontWeight.w600,
-          color: Color(0xFF2D3436),
+          color: context.appColors.primaryText,
         ),
       ),
       trailing: Row(

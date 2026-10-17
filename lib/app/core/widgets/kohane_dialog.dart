@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/theme/app_colors.dart';
 
 ///纯粹的对话框视觉容器
 class KohaneDialog extends StatelessWidget {
