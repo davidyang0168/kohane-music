@@ -269,7 +269,7 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
           thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
           overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
           activeTrackColor: const Color(0xFF6C5CE7),
-          inactiveTrackColor: const Color(0xFFEDEEF7),
+          inactiveTrackColor: context.appColors.divider,
           thumbColor: const Color(0xFF6C5CE7),
           overlayColor: const Color(0xFF6C5CE7).withOpacity(0.12),
         ),

@@ -228,7 +228,7 @@ class _ScanDirectoriesPageState extends ConsumerState<ScanDirectoriesPage> {
           style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500),
         ),
         style: TextButton.styleFrom(
-          backgroundColor: const Color(0xFFECEFF1),
+          backgroundColor: context.appColors.divider,
           foregroundColor: context.appColors.secondaryText,
           padding: const EdgeInsets.symmetric(vertical: 14),
           shape: RoundedRectangleBorder(
@@ -527,7 +527,7 @@ class _ScanDirectoriesPageState extends ConsumerState<ScanDirectoriesPage> {
                 style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500),
               ),
               style: TextButton.styleFrom(
-                backgroundColor: const Color(0xFFECEFF1),
+                backgroundColor: context.appColors.divider,
                 foregroundColor: context.appColors.secondaryText,
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 shape: RoundedRectangleBorder(

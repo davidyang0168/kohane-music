@@ -1182,7 +1182,7 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
               thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
               overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
               activeTrackColor: const Color(0xFF6C5CE7),
-              inactiveTrackColor: const Color(0xFFEDEEF7),
+              inactiveTrackColor: context.appColors.divider,
               thumbColor: const Color(0xFF6C5CE7),
               overlayColor: const Color(0xFF6C5CE7).withOpacity(0.12),
             ),
@@ -1238,7 +1238,7 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
             activeColor: Colors.white,
             activeTrackColor: const Color(0xFF6C5CE7),
             inactiveThumbColor: Colors.white,
-            inactiveTrackColor: const Color(0xFFE4E6F0),
+            inactiveTrackColor: context.appColors.divider,
             onChanged: onChanged,
           ),
         ],
@@ -1308,10 +1308,10 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
         duration: const Duration(milliseconds: 150),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
         decoration: BoxDecoration(
-          color: selected ? const Color(0xFF6C5CE7) : Colors.white,
+          color: selected ? const Color(0xFF6C5CE7) : context.appColors.cardBg,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: selected ? const Color(0xFF6C5CE7) : const Color(0xFFE4E6F0),
+            color: selected ? const Color(0xFF6C5CE7) : context.appColors.divider,
           ),
         ),
         child: Text(
@@ -1356,7 +1356,7 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
                 decoration: BoxDecoration(
                   color: current,
                   shape: BoxShape.circle,
-                  border: Border.all(color: const Color(0xFFE4E6F0)),
+                  border: Border.all(color: context.appColors.divider),
                 ),
               ),
             ],
@@ -1385,7 +1385,7 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
                         border: Border.all(
                           color: preset == current.value
                               ? const Color(0xFF6C5CE7)
-                              : const Color(0xFFE4E6F0),
+                              : context.appColors.divider,
                           width: preset == current.value ? 2.5 : 1,
                         ),
                       ),
@@ -1427,7 +1427,7 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
                 thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
                 overlayShape: const RoundSliderOverlayShape(overlayRadius: 10),
                 activeTrackColor: const Color(0xFF6C5CE7),
-                inactiveTrackColor: const Color(0xFFEDEEF7),
+                inactiveTrackColor: context.appColors.divider,
                 thumbColor: const Color(0xFF6C5CE7),
               ),
               child: Slider(
@@ -1531,7 +1531,7 @@ class _LyricSettingsPageState extends State<LyricSettingsPage> {
               hintText: '以 "|" 分隔多个关键字',
               hintStyle: TextStyle(color: context.appColors.secondaryText, fontSize: 13),
               filled: true,
-              fillColor: const Color(0xFFF2F3F7),
+              fillColor: context.appColors.divider,
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
                 borderSide: BorderSide.none,

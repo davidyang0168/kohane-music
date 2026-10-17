@@ -973,7 +973,7 @@ class _SyncSettingsPageState extends ConsumerState<SyncSettingsPage> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(
-          color: const Color(0xFFF2F3F7),
+          color: context.appColors.divider,
           borderRadius: BorderRadius.circular(8),
           border: Border.all(color: const Color(0xFFE4E7EF)),
         ),
@@ -1043,7 +1043,7 @@ class _SyncSettingsPageState extends ConsumerState<SyncSettingsPage> {
         hintText: hint,
         hintStyle: TextStyle(color: context.appColors.secondaryText, fontSize: 13),
         filled: true,
-        fillColor: const Color(0xFFF2F3F7),
+        fillColor: context.appColors.divider,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide.none,

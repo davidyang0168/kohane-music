@@ -183,7 +183,7 @@ class CoverRebuildProgressDialog extends StatelessWidget {
               LinearProgressIndicator(
                 value: total == 0 ? null : done / total,
                 color: const Color(0xFF6C5CE7),
-                backgroundColor: const Color(0xFFF1F2F6),
+                backgroundColor: context.appColors.divider,
               ),
               const SizedBox(height: 16),
               Text(

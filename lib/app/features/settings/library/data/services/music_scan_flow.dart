@@ -244,9 +244,9 @@ class _ScanProgressDialog extends StatelessWidget {
               // - 入库阶段：总数已知，确定进度条 + "12/50"
               // ============================================================
               if (phase == _ScanPhase.scanning)
-                const LinearProgressIndicator(
+                LinearProgressIndicator(
                   color: Color(0xFF6C5CE7),
-                  backgroundColor: Color(0xFFF1F2F6),
+                  backgroundColor: context.appColors.divider,
                 )
               else
                 ValueListenableBuilder<int>(
@@ -258,7 +258,7 @@ class _ScanProgressDialog extends StatelessWidget {
                         return LinearProgressIndicator(
                           value: total == 0 ? null : done / total,
                           color: Color(0xFF6C5CE7),
-                          backgroundColor: Color(0xFFF1F2F6),
+                          backgroundColor: context.appColors.divider,
                         );
                       },
                     );

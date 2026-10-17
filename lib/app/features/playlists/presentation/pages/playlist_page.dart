@@ -229,7 +229,7 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
   // ============================================================
 
   Widget _buildPlaylistItemCard(PlaylistModel playlist, bool isSelected) {
-    final gradient = _gradientForPlaylist(playlist);
+    final gradient = _adaptPlaylistGradient(context, _gradientForPlaylist(playlist));
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -296,13 +296,13 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
             _buildPlaylistSubtitle(playlist),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 12, color: Colors.grey),
+            style: TextStyle(fontSize: 12, color: context.appColors.secondaryText),
           ),
         ),
         trailing: _isBatchMode
             ? null
             : IconButton(
-                icon: const Icon(Icons.more_vert_rounded, color: Colors.grey),
+                icon: Icon(Icons.more_vert_rounded, color: context.appColors.secondaryText),
                 onPressed: () => _showPlaylistMenu(playlist),
               ),
         onTap: () {
@@ -557,7 +557,7 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
       hintText: hintText,
       hintStyle: TextStyle(color: context.appColors.secondaryText, fontSize: 14),
       filled: true,
-      fillColor: isDark ? Colors.white10 : const Color(0xFFF2F3F7),
+      fillColor: context.appColors.divider,
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(14),
         borderSide: BorderSide.none,
@@ -699,6 +699,19 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
   // ============================================================
   // 渐变计算与辅助逻辑
   // ============================================================
+
+
+  _PlaylistGradient _adaptPlaylistGradient(
+    BuildContext context,
+    _PlaylistGradient g,
+  ) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    if (!isDark) return g;
+    final blend = context.appColors.cardBg;
+    List<Color> mix(List<Color> cs) =>
+        [for (final c in cs) Color.lerp(c, blend, 0.72)!];
+    return _PlaylistGradient(card: mix(g.card), cover: g.cover);
+  }
 
   _PlaylistGradient _gradientForPlaylist(PlaylistModel playlist) {
     final index = _fallbackGradientIndexes.putIfAbsent(

@@ -254,7 +254,7 @@ class _HomePageState extends ConsumerState<HomePage> {
         error: (error, stackTrace) => Center(
           child: Text(
             '首页数据加载失败：$error',
-            style: const TextStyle(color: Colors.black54),
+            style: TextStyle(color: context.appColors.secondaryText),
           ),
         ),
         data: (radar) {
@@ -264,7 +264,7 @@ class _HomePageState extends ConsumerState<HomePage> {
             error: (error, stackTrace) => Center(
               child: Text(
                 '首页数据加载失败：$error',
-                style: const TextStyle(color: Colors.black54),
+                style: TextStyle(color: context.appColors.secondaryText),
               ),
             ),
             data: (frequentlyListened) {
@@ -377,6 +377,16 @@ class _HomePageState extends ConsumerState<HomePage> {
     );
   }
 
+  /// 浅色渐变在暗色主题下压暗，避免卡片过亮。
+  List<Color> _themeGradient(BuildContext context, List<Color> lightColors) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    if (!isDark) return lightColors;
+    final blend = context.appColors.cardBg;
+    return [
+      for (final c in lightColors) Color.lerp(c, blend, 0.72)!,
+    ];
+  }
+
   /// 2. 金刚区。
   ///
   /// 包含：
@@ -437,6 +447,8 @@ class _HomePageState extends ConsumerState<HomePage> {
           final title = item['title'] as String;
           final rule = item['rule'] as String;
           final sourceType = item['sourceType'] as SongSourceType;
+          final rawColors = item['colors'] as List<Color>;
+          final gradientColors = _themeGradient(context, rawColors);
 
           return Container(
             width: 110,
@@ -444,7 +456,7 @@ class _HomePageState extends ConsumerState<HomePage> {
             child: _buildSmallCard(
               title: title,
               subtitle: item['subtitle'] as String,
-              gradientColors: item['colors'] as List<Color>,
+              gradientColors: gradientColors,
               icon: item['icon'] as IconData,
               onTap: () {
                 _openSystemPlaylist(
@@ -497,12 +509,12 @@ class _HomePageState extends ConsumerState<HomePage> {
                     color: context.appColors.primaryText,
                   ),
                 ),
-                Icon(icon, size: 16, color: Colors.black45),
+                Icon(icon, size: 16, color: context.appColors.secondaryText),
               ],
             ),
             Text(
               subtitle,
-              style: const TextStyle(fontSize: 11, color: Colors.black54),
+              style: TextStyle(fontSize: 11, color: context.appColors.secondaryText),
             ),
           ],
         ),
@@ -531,8 +543,8 @@ class _HomePageState extends ConsumerState<HomePage> {
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(20),
-          gradient: const LinearGradient(
-            colors: [Color(0xFFFFE4E6), Color(0xFFFECDD3)],
+          gradient: LinearGradient(
+            colors: _themeGradient(context, const [Color(0xFFFFE4E6), Color(0xFFFECDD3)]),
             begin: Alignment.centerLeft,
             end: Alignment.centerRight,
           ),
@@ -555,7 +567,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                 const SizedBox(height: 4),
                 Text(
                   subtitle,
-                  style: const TextStyle(fontSize: 13, color: Colors.black54),
+                  style: TextStyle(fontSize: 13, color: context.appColors.secondaryText),
                 ),
               ],
             ),
@@ -603,8 +615,8 @@ class _HomePageState extends ConsumerState<HomePage> {
         padding: const EdgeInsets.all(18),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(20),
-          gradient: const LinearGradient(
-            colors: [Color(0xFFCFFAFE), Color(0xFF67E8F9)],
+          gradient: LinearGradient(
+            colors: _themeGradient(context, const [Color(0xFFCFFAFE), Color(0xFF67E8F9)]),
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),
@@ -668,11 +680,11 @@ class _HomePageState extends ConsumerState<HomePage> {
             ),
             const SizedBox(height: 12),
             if (items.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 12),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
                 child: Text(
                   '暂时没有可推荐的歌曲',
-                  style: TextStyle(fontSize: 13, color: Colors.black54),
+                  style: TextStyle(fontSize: 13, color: context.appColors.secondaryText),
                 ),
               )
             else
@@ -777,7 +789,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                   artist,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 10, color: Colors.black45),
+                  style: TextStyle(fontSize: 10, color: context.appColors.tertiaryText),
                 ),
               ],
             ),
@@ -789,7 +801,7 @@ class _HomePageState extends ConsumerState<HomePage> {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.right,
-              style: const TextStyle(fontSize: 10, color: Colors.black45),
+              style: TextStyle(fontSize: 10, color: context.appColors.tertiaryText),
             ),
           ),
         ],
@@ -924,7 +936,7 @@ class _HomePageState extends ConsumerState<HomePage> {
             _songArtist(item.song),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 11, color: Colors.black54),
+            style: TextStyle(fontSize: 11, color: context.appColors.secondaryText),
           ),
           const SizedBox(height: 2),
           Text(

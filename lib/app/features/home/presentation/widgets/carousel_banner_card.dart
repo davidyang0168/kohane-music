@@ -859,7 +859,7 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
       decoration: BoxDecoration(
         color: selected
             ? const Color(0xFF2C1810)
-            : Colors.white.withOpacity(0.55),
+            : context.appColors.cardBg.withOpacity(0.85),
         borderRadius: BorderRadius.circular(20),
       ),
       child: Row(
@@ -878,7 +878,7 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
             rule['label'] as String,
             style: TextStyle(
               fontSize: 12,
-              color: selected ? Colors.white : const Color(0xFF4A3E3D),
+              color: selected ? Colors.white : context.appColors.primaryText,
               fontWeight: selected ? FontWeight.bold : FontWeight.w500,
             ),
           ),

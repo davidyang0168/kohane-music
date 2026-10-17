@@ -292,11 +292,9 @@ class KohaneInputDialog {
           maxLength: maxLength,
           decoration: InputDecoration(
             hintText: hintText,
-            hintStyle: const TextStyle(color: Colors.grey, fontSize: 14),
+            hintStyle: TextStyle(color: context.appColors.secondaryText, fontSize: 14),
             filled: true,
-            fillColor: Theme.of(context).brightness == Brightness.dark
-                ? Colors.white10
-                : const Color(0xFFF2F3F7),
+            fillColor: context.appColors.divider,
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(14),
               borderSide: BorderSide.none,
