@@ -11,6 +11,7 @@ import '../../data/models/song_source.dart';
 import '../../data/repositories/music_repository.dart';
 import '../providers/song_list_provider.dart';
 import '../widgets/song_list_screen.dart';
+import '../../../../core/theme/app_colors.dart';
 
 /// 全部歌曲页。
 ///
@@ -31,16 +32,16 @@ class SongListPage extends ConsumerWidget {
     // 侧边栏手势只作用于这个顶级页面。
     return KohaneEdgeSidebar(
       child: songs.when(
-        loading: () => const Scaffold(
-          backgroundColor: Color(0xFFF7F9FC),
-          body: Center(child: KohaneLoading.page()),
+        loading: () => Scaffold(
+          backgroundColor: context.appColors.scaffoldBg,
+          body: const Center(child: KohaneLoading.page()),
         ),
         error: (error, stack) => Scaffold(
-          backgroundColor: const Color(0xFFF7F9FC),
+          backgroundColor: context.appColors.scaffoldBg,
           body: Center(
             child: Text(
               '加载失败：$error',
-              style: TextStyle(fontSize: 14.sp, color: const Color(0xFF636E72)),
+              style: TextStyle(fontSize: 14.sp, color: context.appColors.secondaryText),
             ),
           ),
         ),

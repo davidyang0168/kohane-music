@@ -19,6 +19,8 @@ import '../../data/repositories/playlist_repository.dart';
 import '../providers/playlist_provider.dart';
 import '../../../songs/data/repositories/music_repository.dart';
 import '../../../songs/data/models/song_sort_rule.dart';
+import '../../../../core/theme/app_colors.dart';
+import '../../../songs/presentation/providers/song_list_style_provider.dart';
 
 class PlaylistDetailPage extends ConsumerWidget {
   final String playlistId;
@@ -32,12 +34,12 @@ class PlaylistDetailPage extends ConsumerWidget {
     final songsAsync = ref.watch(playlistSongsProvider(playlistId));
 
     return playlistAsync.when(
-      loading: () => const Scaffold(
-        backgroundColor: Color(0xFFF7F9FC),
-        body: Center(child: KohaneLoading.page()),
+      loading: () => Scaffold(
+        backgroundColor: context.appColors.scaffoldBg,
+        body: const Center(child: KohaneLoading.page()),
       ),
       error: (error, stack) => Scaffold(
-        backgroundColor: const Color(0xFFF7F9FC),
+        backgroundColor: context.appColors.scaffoldBg,
         body: Center(
           child: Text(
             '歌单加载失败：$error',
@@ -47,19 +49,19 @@ class PlaylistDetailPage extends ConsumerWidget {
       ),
       data: (playlist) {
         if (playlist == null) {
-          return const Scaffold(
-            backgroundColor: Color(0xFFF7F9FC),
-            body: Center(child: Text('歌单不存在')),
+          return Scaffold(
+            backgroundColor: context.appColors.scaffoldBg,
+            body: const Center(child: Text('歌单不存在')),
           );
         }
 
         return songsAsync.when(
-          loading: () => const Scaffold(
-            backgroundColor: Color(0xFFF7F9FC),
-            body: Center(child: KohaneLoading.page()),
+          loading: () => Scaffold(
+            backgroundColor: context.appColors.scaffoldBg,
+            body: const Center(child: KohaneLoading.page()),
           ),
           error: (error, stack) => Scaffold(
-            backgroundColor: const Color(0xFFF7F9FC),
+            backgroundColor: context.appColors.scaffoldBg,
             body: Center(
               child: Text(
                 '歌曲加载失败：$error',
@@ -857,7 +859,13 @@ class _AddSongsSheetContentState extends State<_AddSongsSheetContent> {
                               Expanded(
                                 child: SongTile(
                                   song: song,
-                                  theme: SongTileTheme.colorful,
+                                  theme: songTileThemeForListStyle(
+                                    widget.ref
+                                            .watch(songListStyleProvider)
+                                            .value ??
+                                        SongListStyle.colorful,
+                                    Theme.of(context).brightness,
+                                  ),
                                   isShowMoreIcon: false,
                                   onTap: null,
                                 ),

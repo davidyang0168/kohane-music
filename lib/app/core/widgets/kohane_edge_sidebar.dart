@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:flutter/services.dart';
+import '../theme/app_colors.dart';
 
 /// 边缘手势侧边栏。
 ///
@@ -636,7 +637,7 @@ class _KohaneEdgeSidebarState extends State<KohaneEdgeSidebar>
       onPointerUp: _onRegionPointerUp,
       onPointerCancel: _onRegionPointerCancel,
       child: Container(
-        color: const Color(0xFFF7F9FC),
+        color: context.appColors.scaffoldBg,
         child: widget.sidebarContent ?? _buildDefaultSidebarContent(),
       ),
     );
@@ -679,15 +680,15 @@ class _KohaneEdgeSidebarState extends State<KohaneEdgeSidebar>
               children: [
                 _buildSidebarHeader(),
                 const SizedBox(height: 20),
-                const Padding(
-                  padding: EdgeInsets.only(left: 6, bottom: 8),
+                Padding(
+                  padding: const EdgeInsets.only(left: 6, bottom: 8),
                   child: Text(
                     '导航',
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.bold,
                       letterSpacing: 0.3,
-                      color: Color(0xFF636E72),
+                      color: context.appColors.secondaryText,
                     ),
                   ),
                 ),
@@ -705,15 +706,15 @@ class _KohaneEdgeSidebarState extends State<KohaneEdgeSidebar>
                   ],
                 ]),
                 const SizedBox(height: 20),
-                const Padding(
-                  padding: EdgeInsets.only(left: 6, bottom: 8),
+                Padding(
+                  padding: const EdgeInsets.only(left: 6, bottom: 8),
                   child: Text(
                     '其他',
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.bold,
                       letterSpacing: 0.3,
-                      color: Color(0xFF636E72),
+                      color: context.appColors.secondaryText,
                     ),
                   ),
                 ),
@@ -729,15 +730,15 @@ class _KohaneEdgeSidebarState extends State<KohaneEdgeSidebar>
               ],
             ),
           ),
-          const Padding(
-            padding: EdgeInsets.fromLTRB(16, 0, 16, 16),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
             child: Text(
               'Kohane Music',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w500,
-                color: Color(0xFFB2BEC3),
+                color: context.appColors.tertiaryText,
                 letterSpacing: 0.4,
               ),
             ),
@@ -819,7 +820,7 @@ class _KohaneEdgeSidebarState extends State<KohaneEdgeSidebar>
   Widget _sidebarCard(List<Widget> children) {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: context.appColors.cardBg,
         borderRadius: BorderRadius.circular(18),
         boxShadow: [
           BoxShadow(
@@ -836,12 +837,12 @@ class _KohaneEdgeSidebarState extends State<KohaneEdgeSidebar>
 
   Widget _sidebarDivider() {
     // 与设置页 _buildDivider 一致。
-    return const Divider(
+    return Divider(
       height: 1,
       thickness: 0.6,
       indent: 60,
       endIndent: 16,
-      color: Color(0xFFF1F2F6),
+      color: context.appColors.divider,
     );
   }
 
@@ -850,8 +851,12 @@ class _KohaneEdgeSidebarState extends State<KohaneEdgeSidebar>
     required Color iconBg,
     required String title,
     required VoidCallback onTap,
-    Color titleColor = const Color(0xFF2D3436),
+    Color? titleColor,
   }) {
+    final colors = context.appColors;
+    final effectiveTitle = titleColor ?? colors.primaryText;
+    final isDanger = titleColor == colors.danger ||
+        titleColor == const Color(0xFFE17055);
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -876,15 +881,15 @@ class _KohaneEdgeSidebarState extends State<KohaneEdgeSidebar>
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w600,
-                    color: titleColor,
+                    color: effectiveTitle,
                   ),
                 ),
               ),
               Icon(
                 Icons.chevron_right_rounded,
-                color: titleColor == const Color(0xFFE17055)
-                    ? titleColor.withValues(alpha: 0.55)
-                    : const Color(0xFFB2BEC3),
+                color: isDanger
+                    ? effectiveTitle.withValues(alpha: 0.55)
+                    : colors.tertiaryText,
                 size: 20,
               ),
             ],

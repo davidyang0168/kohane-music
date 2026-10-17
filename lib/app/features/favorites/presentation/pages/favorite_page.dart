@@ -5,6 +5,7 @@ import '../../../../core/widgets/kohane_loading.dart';
 import '../../../songs/data/models/song_source.dart';
 import '../../../songs/presentation/widgets/song_list_screen.dart';
 import '../providers/favorite_provider.dart';
+import '../../../../core/theme/app_colors.dart';
 
 /// 我的收藏页面。
 class FavoritePage extends ConsumerWidget {
@@ -16,14 +17,14 @@ class FavoritePage extends ConsumerWidget {
 
     return songsAsync.when(
       loading: () {
-        return const Scaffold(
-          backgroundColor: Color(0xFFF7F9FC),
+        return Scaffold(
+          backgroundColor: context.appColors.scaffoldBg,
           body: Center(child: KohaneLoading.page()),
         );
       },
       error: (error, stack) {
         return Scaffold(
-          backgroundColor: const Color(0xFFF7F9FC),
+          backgroundColor: context.appColors.scaffoldBg,
           appBar: AppBar(title: const Text('我的收藏'), elevation: 0),
           body: Center(
             child: Text(

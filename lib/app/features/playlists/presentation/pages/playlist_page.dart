@@ -12,6 +12,7 @@ import '../../../../core/widgets/kohane_dialog.dart';
 import '../../../../core/widgets/kohane_edge_sidebar.dart';
 import '../../data/models/playlist_model.dart';
 import '../providers/playlist_provider.dart';
+import '../../../../core/theme/app_colors.dart';
 
 class PlaylistPage extends ConsumerStatefulWidget {
   /// 作为「设置」等页面的子页时显示返回按钮，
@@ -41,7 +42,7 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
     final playlistsAsync = ref.watch(playlistsProvider);
 
     final scaffold = Scaffold(
-      backgroundColor: const Color(0xFFF7F9FC),
+      backgroundColor: context.appColors.scaffoldBg,
       // 标题与操作栏放入滚动内容，随页面滑动，不固定置顶。
       body: playlistsAsync.when(
           loading: () => const Center(child: KohaneLoading.page()),
@@ -51,7 +52,7 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
               child: Text(
                 '歌单加载失败：$error',
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: Color(0xFF636E72)),
+                style: TextStyle(color: context.appColors.secondaryText),
               ),
             ),
           ),
@@ -68,14 +69,14 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
                           if (widget.showBackButton)
                             IconButton(
                               icon: const Icon(Icons.arrow_back_rounded),
-                              color: const Color(0xFF2D3436),
+                              color: context.appColors.primaryText,
                               onPressed: () => context.pop(),
                             ),
                           Expanded(
                             child: Text(
                               widget.showBackButton ? '我的歌单' : '歌单广场',
-                              style: const TextStyle(
-                                color: Color(0xFF2D3436),
+                              style: TextStyle(
+                                color: context.appColors.primaryText,
                                 fontSize: 24,
                                 fontWeight: FontWeight.bold,
                               ),
@@ -123,10 +124,10 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
                       children: [
                         Text(
                           '我的歌单 (${playlists.length})',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.bold,
-                            color: Color(0xFF2D3436),
+                            color: context.appColors.primaryText,
                           ),
                         ),
                         TextButton.icon(
@@ -641,9 +642,9 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
       margin: const EdgeInsets.only(bottom: 100),
       height: 70,
       padding: const EdgeInsets.symmetric(horizontal: 24),
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      decoration: BoxDecoration(
+        color: context.appColors.cardBg,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,

@@ -51,7 +51,11 @@ class SongTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final resolvedColors = colors ?? SongTileColors.fromTheme(theme, song);
+    // colorful 相对当前列表/脚手架背景校正对比度（亮暗主题都可读）。
+    final against = Theme.of(context).scaffoldBackgroundColor;
+    final resolvedColors =
+        colors ??
+        SongTileColors.fromTheme(theme, song, againstBackground: against);
     final hasPlaybackState = isPlaying || isPaused;
 
     // 批量编辑模式下虽然没有「三个点」，

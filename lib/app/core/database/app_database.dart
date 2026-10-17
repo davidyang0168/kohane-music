@@ -440,6 +440,15 @@ class AppDatabase {
           '应用亮暗主题：system 跟随系统，light 浅色，dark 深色。',
     });
 
+    // 歌曲列表配色：简洁 / 封面色。
+    await db.insert('app_settings', {
+      'key': 'song_list_style',
+      'value': 'colorful',
+      'short_description': '歌曲列表配色',
+      'full_description':
+          '歌曲列表文字配色：simple 简洁统一字色；colorful 封面色并相对背景校正对比度。',
+    });
+
     //保存歌单的排序规则。
     await db.insert('app_settings', {
       'key': 'playlist_sort_rule',

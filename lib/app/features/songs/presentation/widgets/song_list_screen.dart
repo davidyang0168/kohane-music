@@ -15,7 +15,9 @@ import '../../../player/presentation/providers/player_provider.dart';
 import '../../data/models/song_model.dart';
 import '../widgets/song_action_sheet.dart';
 import '../widgets/song_tile.dart';
+import '../providers/song_list_style_provider.dart';
 import '../widgets/song_tile_style.dart';
+import '../../../../core/theme/app_colors.dart';
 
 ///歌曲列表页
 class SongListScreen extends ConsumerStatefulWidget {
@@ -144,7 +146,7 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
     _prepareFallbackGradients();
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF7F9FC),
+      backgroundColor: context.appColors.scaffoldBg,
       body: KohaneTrackScrollbar(
         controller: _scrollController,
         themeColor: currentSong?.palette.primary,
@@ -347,7 +349,7 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
       expandedHeight: 150.w,
       pinned: false,
       elevation: 0,
-      backgroundColor: const Color(0xFFF7F9FC),
+      backgroundColor: context.appColors.scaffoldBg,
       automaticallyImplyLeading: false,
       flexibleSpace: FlexibleSpaceBar(
         background: SafeArea(
@@ -623,7 +625,7 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
               style: TextStyle(
                 fontSize: 15.sp,
                 fontWeight: FontWeight.bold,
-                color: const Color(0xFF2D3436),
+                color: context.appColors.primaryText,
               ),
             ),
           ] else ...[
@@ -634,7 +636,7 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
               style: TextStyle(
                 fontSize: 15.sp,
                 fontWeight: FontWeight.bold,
-                color: const Color(0xFF2D3436),
+                color: context.appColors.primaryText,
               ),
             ),
           ],
@@ -935,7 +937,10 @@ class _SongTileAdapter extends ConsumerWidget {
         song: song,
         isPlaying: isPlaying,
         isPaused: isPaused,
-        theme: SongTileTheme.colorful,
+        theme: songTileThemeForListStyle(
+          ref.watch(songListStyleProvider).value ?? SongListStyle.colorful,
+          Theme.of(context).brightness,
+        ),
         onTap: onTap,
         // 批量编辑模式下隐藏右侧「三个点」。
         isShowMoreIcon: !showCheckbox,

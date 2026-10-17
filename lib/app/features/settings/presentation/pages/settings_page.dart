@@ -25,6 +25,7 @@ import 'package:kohane/app/features/settings/sync/presentation/providers/sync_pr
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/theme_mode_provider.dart';
+import '../../../songs/presentation/providers/song_list_style_provider.dart';
 import '../../../../core/widgets/kohane_dialog.dart';
 import '../../../../core/widgets/kohane_edge_sidebar.dart';
 import '../../../user/data/models/user_profile.dart';
@@ -73,6 +74,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
     final colors = context.appColors;
     final themeMode =
         ref.watch(themeModeProvider).value ?? ThemeMode.system;
+    final listStyle =
+        ref.watch(songListStyleProvider).value ?? SongListStyle.colorful;
 
     return KohaneEdgeSidebar(
       child: Scaffold(
@@ -150,7 +153,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                       icon: Icons.palette_outlined,
                       iconBgColor: const Color(0xFFFD79A8),
                       title: '外观',
-                      subtitle: ThemeModeNotifier.labelOf(themeMode),
+                      subtitle:
+                          '${ThemeModeNotifier.labelOf(themeMode)} · ${SongListStyleNotifier.labelOf(listStyle)}',
                       trailingText: ThemeModeNotifier.labelOf(themeMode),
                       onTap: () => _showThemeModePicker(context),
                     ),
@@ -763,13 +767,15 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
     );
   }
 
-  /// 外观模式选择（跟随系统 / 浅色 / 深色）。
+  /// 外观：主题模式 + 歌曲列表配色。
   Future<void> _showThemeModePicker(BuildContext context) async {
-    final current = ref.read(themeModeProvider).value ?? ThemeMode.system;
+    final currentMode = ref.read(themeModeProvider).value ?? ThemeMode.system;
+    final currentStyle =
+        ref.read(songListStyleProvider).value ?? SongListStyle.colorful;
     await KohaneActionSheet.show<void>(
       context: context,
       title: '外观',
-      subtitle: '切换后立即生效，可用来预览亮暗效果',
+      subtitle: '主题与列表配色切换后立即生效',
       items: [
         for (final mode in const [
           ThemeMode.system,
@@ -777,23 +783,37 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
           ThemeMode.dark,
         ])
           KohaneActionSheetItem(
-            id: mode.name,
+            id: 'theme_${mode.name}',
             icon: mode == ThemeMode.system
                 ? Icons.brightness_auto_rounded
                 : mode == ThemeMode.light
                     ? Icons.light_mode_rounded
                     : Icons.dark_mode_rounded,
             title: ThemeModeNotifier.labelOf(mode),
-            subtitle: mode == current ? '当前' : null,
+            subtitle: mode == currentMode ? '主题 · 当前' : '主题',
             onTap: () async {
               await ref.read(themeModeProvider.notifier).setMode(mode);
             },
           ),
+        for (final style in SongListStyle.values)
+          KohaneActionSheetItem(
+            id: 'list_${style.name}',
+            icon: style == SongListStyle.simple
+                ? Icons.format_color_text_rounded
+                : Icons.palette_rounded,
+            title: SongListStyleNotifier.labelOf(style),
+            subtitle: style == currentStyle
+                ? '歌曲列表 · 当前'
+                : (style == SongListStyle.simple
+                    ? '歌曲列表 · 统一字色'
+                    : '歌曲列表 · 封面色'),
+            onTap: () async {
+              await ref.read(songListStyleProvider.notifier).setStyle(style);
+            },
+          ),
       ],
     );
-    // 避免 unused 提示（若 sheet 不自动 pop，调用方仍刷新 subtitle）
-    if (current != (ref.read(themeModeProvider).value ?? ThemeMode.system) &&
-        mounted) {
+    if (mounted) {
       setState(() {});
     }
   }

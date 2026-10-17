@@ -17,6 +17,7 @@ import '../../../player/presentation/providers/player_provider.dart';
 import '../../../songs/data/models/song_model.dart';
 import '../widgets/carousel_banner_card.dart';
 import '../../data/repositories/home_repository.dart';
+import '../../../../core/theme/app_colors.dart';
 
 /// 今日雷达 Provider。
 ///
@@ -283,7 +284,7 @@ class _HomePageState extends ConsumerState<HomePage> {
     // 子页面（系统歌单详情等）没有此手势。
     return KohaneEdgeSidebar(
       child: Scaffold(
-        backgroundColor: const Color(0xFFF8F9FA),
+        backgroundColor: context.appColors.scaffoldBg,
         // 标题随内容滚动，不固定置顶。
         body: body,
       ),
@@ -307,12 +308,12 @@ class _HomePageState extends ConsumerState<HomePage> {
         children: [
           SafeArea(
             bottom: false,
-            child: const Padding(
-              padding: EdgeInsets.only(bottom: 8),
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 8),
               child: Text(
                 '系统歌单',
                 style: TextStyle(
-                  color: Colors.black87,
+                  color: context.appColors.primaryText,
                   fontSize: 24,
                   fontWeight: FontWeight.bold,
                 ),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../theme/app_colors.dart';
 import 'kohane_bottom_inset.dart';
 
 /// 菜单项配置模型。
@@ -85,20 +86,26 @@ class KohaneActionSheet extends StatelessWidget {
       backgroundColor: Colors.transparent,
       // 底部安全区由我们按圆盘/导航占用计算，避免与系统 safe area 叠高。
       useSafeArea: false,
-      builder: (context) => KohaneActionSheet(
-        headerLeading: headerLeading,
-        title: title,
-        subtitle: subtitle,
-        items: items,
-        content: content,
-        showCloseButton: showCloseButton,
-      ),
+      builder: (context) {
+        final colors = context.appColors;
+        return KohaneActionSheet(
+          headerLeading: headerLeading,
+          title: title,
+          subtitle: subtitle,
+          items: items,
+          content: content,
+          showCloseButton: showCloseButton,
+          backgroundColor: colors.scaffoldBg,
+          cardBackgroundColor: colors.cardBg,
+        );
+      },
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final destructiveColor = Theme.of(context).colorScheme.error;
+    final colors = context.appColors;
 
     // 底部留白：系统底边与导航/圆盘占用取较大值。
     // 纯圆盘：随位置变化（居中近底 / 左右贴边 / 抬起）。
@@ -140,6 +147,7 @@ class KohaneActionSheet extends StatelessWidget {
   }
 
   Widget _buildItemsCard(BuildContext context, Color destructiveColor) {
+    final colors = context.appColors;
     return Container(
       decoration: BoxDecoration(
         color: cardBackgroundColor,
@@ -154,18 +162,18 @@ class KohaneActionSheet extends StatelessWidget {
           height: 1,
           indent: 56,
           endIndent: 16,
-          color: Colors.grey.withOpacity(0.12),
+          color: colors.divider,
         ),
         itemBuilder: (context, index) {
           final item = items[index];
 
           final effectiveIconColor =
               item.iconColor ??
-              (item.isDestructive ? destructiveColor : Colors.black87);
+              (item.isDestructive ? destructiveColor : colors.primaryText);
 
           final effectiveTextColor =
               item.textColor ??
-              (item.isDestructive ? destructiveColor : Colors.black87);
+              (item.isDestructive ? destructiveColor : colors.primaryText);
 
           return InkWell(
             onTap: item.onTap == null
@@ -205,8 +213,8 @@ class KohaneActionSheet extends StatelessWidget {
                           const SizedBox(height: 2),
                           Text(
                             item.subtitle!,
-                            style: const TextStyle(
-                              color: Colors.grey,
+                            style: TextStyle(
+                              color: colors.secondaryText,
                               fontSize: 12,
                             ),
                           ),
@@ -225,6 +233,7 @@ class KohaneActionSheet extends StatelessWidget {
   }
 
   Widget _buildHeaderCard(BuildContext context) {
+    final colors = context.appColors;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
@@ -249,10 +258,10 @@ class KohaneActionSheet extends StatelessWidget {
                   title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
-                    color: Colors.black87,
+                    color: colors.primaryText,
                   ),
                 ),
                 if (subtitle != null) ...[
@@ -261,7 +270,7 @@ class KohaneActionSheet extends StatelessWidget {
                     subtitle!,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12, color: Colors.grey),
+                    style: TextStyle(fontSize: 12, color: colors.secondaryText),
                   ),
                 ],
               ],
@@ -272,7 +281,7 @@ class KohaneActionSheet extends StatelessWidget {
               onTap: onCloseTap ?? () => Navigator.pop(context),
               child: Container(
                 padding: const EdgeInsets.all(4),
-                child: const Icon(Icons.close, size: 20, color: Colors.grey),
+                child: Icon(Icons.close, size: 20, color: colors.secondaryText),
               ),
             ),
         ],
