@@ -9,13 +9,10 @@ import 'package:image_picker/image_picker.dart';
 import 'package:kohane/app/core/widgets/kohane_action_sheet.dart';
 import 'package:kohane/app/core/widgets/kohane_bottom_inset.dart';
 import 'package:kohane/app/features/settings/backup/data/services/local_backup_flow.dart';
-import 'package:kohane/app/features/settings/library/presentation/pages/scan_directories_page.dart';
 import 'package:kohane/app/core/widgets/kohane_toast.dart';
 import 'package:kohane/app/features/settings/data/settings_database.dart';
 import 'package:kohane/app/features/songs/data/repositories/music_repository.dart';
-import 'package:kohane/app/features/songs/data/services/cover_rebuild_service.dart';
 import 'package:kohane/app/features/songs/presentation/providers/song_list_provider.dart';
-import 'package:kohane/app/features/settings/library/presentation/pages/repair_index_page.dart';
 import 'package:kohane/app/features/home/data/repositories/home_repository.dart';
 import 'package:kohane/app/features/songs/data/models/song_source.dart';
 import 'package:kohane/app/features/settings/statistics/presentation/pages/statistics_page.dart';
@@ -239,15 +236,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                   _buildSectionHeader('音乐库管理'),
                   const SizedBox(height: 8),
                   _buildCardGroup([
-                    // 完美保留原有 MusicScanFlow.handle(context, ref) 逻辑
                     _buildListTile(
-                      icon: Icons.find_in_page_rounded,
+                      icon: Icons.phone_android_rounded,
                       iconBgColor: const Color(0xFF6C5CE7),
-                      title: '扫描音乐',
-                      subtitle: '扫描本地音频文件',
+                      title: '本地音乐',
+                      subtitle: '扫描、外置歌词封面、修复索引与封面缓存',
                       onTap: () {
-                        // 打开扫描范围页面，在该页面内开始扫描
-                        context.push('/settings/scan_directories');
+                        context.push('/settings/local_music');
                       },
                     ),
                     _buildDivider(),
@@ -259,34 +254,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                       onTap: () {
                         context.push('/settings/media_sources');
                       },
-                    ),
-                    _buildDivider(),
-                    _buildListTile(
-                      icon: Icons.folder_special_rounded,
-                      iconBgColor: const Color(0xFF00B894),
-                      title: '外置歌词与封面',
-                      subtitle: '配置外部 .lrc 与封面图所在文件夹',
-                      onTap: () {
-                        context.push('/settings/external_media');
-                      },
-                    ),
-                    _buildDivider(),
-                    _buildListTile(
-                      icon: Icons.build_circle_outlined,
-                      iconBgColor: const Color(0xFF0984E3),
-                      title: '修复索引',
-                      subtitle: '文件移动或重命名后，手动重新配对',
-                      onTap: () {
-                        context.push('/settings/repair_index');
-                      },
-                    ),
-                    _buildDivider(),
-                    _buildListTile(
-                      icon: Icons.image_outlined,
-                      iconBgColor: const Color(0xFFFDCB6E),
-                      title: '重建封面缓存',
-                      subtitle: '封面丢失或损坏后，从音频文件重新提取',
-                      onTap: () => CoverRebuildService.run(context, ref),
                     ),
                     _buildDivider(),
                     _buildListTile(

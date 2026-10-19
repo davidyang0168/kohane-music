@@ -13,9 +13,12 @@ import '../../../player/data/models/play_request.dart';
 import '../../data/models/song_source.dart';
 import '../../../player/presentation/providers/player_provider.dart';
 import '../../data/models/song_model.dart';
+import '../../data/repositories/music_repository.dart';
 import '../widgets/song_action_sheet.dart';
 import '../widgets/song_tile.dart';
 import '../providers/song_list_style_provider.dart';
+import '../providers/song_list_provider.dart';
+import '../../../settings/library/presentation/providers/media_source_provider.dart';
 import '../widgets/song_tile_style.dart';
 import '../../../../core/theme/app_colors.dart';
 
@@ -103,6 +106,9 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
   /// 点击播放时用于读取封面起点矩形。
   final Map<String, GlobalKey> _songCoverKeys = {};
 
+  /// 列表数据的本地副本；单曲元数据更新时只替换对应项，避免整页重载。
+  late List<SongModel> _displaySongs;
+
   GlobalKey _coverKeyFor(String songId) {
     return _songCoverKeys.putIfAbsent(
       songId,
@@ -129,6 +135,15 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
   void initState() {
     super.initState();
     _scrollController = ScrollController();
+    _displaySongs = List<SongModel>.from(widget.songList);
+  }
+
+  @override
+  void didUpdateWidget(covariant SongListScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.songList, widget.songList)) {
+      _displaySongs = List<SongModel>.from(widget.songList);
+    }
   }
 
   @override
@@ -139,16 +154,30 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // 当前曲元数据入库后：只替换列表中这一行
+    ref.listen<int>(songMetadataRevisionProvider, (prev, next) {
+      final id = ref.read(songMetadataLastSongIdProvider);
+      if (id == null) return;
+      final index = _displaySongs.indexWhere((s) => s.id == id);
+      if (index < 0) return;
+      MusicRepository().getSongById(id).then((updated) {
+        if (!mounted || updated == null) return;
+        setState(() {
+          _displaySongs[index] = updated;
+        });
+      });
+    });
+
     final currentSongId = ref.watch(
       playerControllerProvider.select((s) => s?.currentSongId),
     );
 
-    final currentPlayIndex = widget.songList.indexWhere(
+    final currentPlayIndex = _displaySongs.indexWhere(
       (s) => s.id == currentSongId,
     );
 
     final currentSong = currentPlayIndex != -1
-        ? widget.songList[currentPlayIndex]
+        ? _displaySongs[currentPlayIndex]
         : null;
 
     _prepareFallbackGradients();
@@ -159,7 +188,7 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
         controller: _scrollController,
         themeColor: currentSong?.palette.primary,
         secondaryColor: currentSong?.palette.secondary,
-        totalCount: widget.songList.length,
+        totalCount: _displaySongs.length,
         playingIndex: currentPlayIndex,
         child: CustomScrollView(
           controller: _scrollController,
@@ -183,7 +212,7 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
             // =========================================================
             // 3. 歌曲列表
             // =========================================================
-            if (widget.songList.isEmpty)
+            if (_displaySongs.isEmpty)
               SliverToBoxAdapter(
                 child: Container(
                   padding: EdgeInsets.symmetric(vertical: 60.w),
@@ -203,10 +232,10 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
                 sliver: SliverMainAxisGroup(
                   slivers: [
                     SliverList.builder(
-                      itemCount: widget.songList.length,
+                      itemCount: _displaySongs.length,
                       itemBuilder: (context, index) {
                         final isFirst = index == 0;
-                        final isLast = index == widget.songList.length - 1;
+                        final isLast = index == _displaySongs.length - 1;
 
                         return Container(
                           decoration: BoxDecoration(
@@ -225,10 +254,10 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
                             children: [
                               _SongTileAdapter(
                                 index: index,
-                                song: widget.songList[index],
+                                song: _displaySongs[index],
                                 source: widget.source,
                                 coverKey: _coverKeyFor(
-                                  widget.songList[index].id,
+                                  _displaySongs[index].id,
                                 ),
                                 onTap: () {
                                   _songTileOnTap(index: index);
@@ -236,12 +265,12 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
                                 onRemoveSong: widget.onRemoveSong,
                                 showCheckbox: _isBatchMode,
                                 isSelected: _selectedSongIds.contains(
-                                  widget.songList[index].id,
+                                  _displaySongs[index].id,
                                 ),
                                 onCheckboxChanged: _isBatchMode
                                     ? (_) {
                                         _toggleSongSelected(
-                                          widget.songList[index].id,
+                                          _displaySongs[index].id,
                                         );
                                       }
                                     : null,
@@ -274,7 +303,7 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
   }
 
   SongModel? get _firstSongWithCover {
-    for (final song in widget.songList) {
+    for (final song in _displaySongs) {
       final path = song.coverThumbnailPath;
       if (path != null && path.isNotEmpty) {
         return song;
@@ -502,7 +531,7 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
                                           SizedBox(width: 3.w),
                                           Flexible(
                                             child: Text(
-                                              '${widget.songList.length} 首歌曲',
+                                              '${_displaySongs.length} 首歌曲',
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
                                               style: TextStyle(
@@ -841,7 +870,7 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
     }
 
     // 保持列表顺序，而不是选中顺序。
-    final selectedSongs = widget.songList
+    final selectedSongs = _displaySongs
         .where((song) => _selectedSongIds.contains(song.id))
         .toList();
 
@@ -873,7 +902,7 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
   }
 
   void _songTileOnTap({required int index}) async {
-    final clickedSong = widget.songList[index];
+    final clickedSong = _displaySongs[index];
 
     // ============================================================
     // 批量编辑模式：
@@ -881,6 +910,11 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
     // ============================================================
     if (_isBatchMode) {
       _toggleSongSelected(clickedSong.id);
+      return;
+    }
+
+    if (clickedSong.isMissingFromLibrary) {
+      KohaneToast.info(context, '歌曲已不在库中，可从歌单中移除');
       return;
     }
 
@@ -902,7 +936,7 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
     await controller.play(
       PlayRequest(
         source: widget.source,
-        songIds: widget.songList.map((e) => e.id).toList(),
+        songIds: _displaySongs.map((e) => e.id).toList(),
         index: index,
       ),
     );
@@ -997,11 +1031,24 @@ class _SongTileAdapter extends ConsumerWidget {
     final isPlaying = isCurrentSong && isPlayingState;
     final isPaused = isCurrentSong && !isPlayingState;
 
+    final mediaSources =
+        ref.watch(mediaSourcesProvider).value ?? const [];
+    String? sourceBadge;
+    if (song.isMissingFromLibrary) {
+      sourceBadge = '已失效';
+    } else if (song.isLocalSource) {
+      sourceBadge = '本地';
+    } else if (song.isOpenListSource) {
+      final match = mediaSources.where((s) => s.id == song.sourceId);
+      sourceBadge = match.isEmpty ? 'OpenList' : match.first.name;
+    }
+
     return GestureDetector(
       onLongPress: onRemoveSong == null ? null : () => onRemoveSong!(song),
       child: SongTile(
         index: index,
         song: song,
+        sourceBadge: sourceBadge,
         isPlaying: isPlaying,
         isPaused: isPaused,
         theme: songTileThemeForListStyle(
@@ -1012,6 +1059,10 @@ class _SongTileAdapter extends ConsumerWidget {
         // 批量编辑模式下隐藏右侧「三个点」。
         isShowMoreIcon: !showCheckbox,
         onMoreTap: () {
+          if (song.isMissingFromLibrary) {
+            KohaneToast.info(context, '歌曲已不在库中，可从歌单中移除');
+            return;
+          }
           SongActionSheet.show(context: context, song: song, source: source);
         },
         showCheckbox: showCheckbox,

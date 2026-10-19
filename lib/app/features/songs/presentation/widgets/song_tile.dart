@@ -9,6 +9,9 @@ import 'song_tile_style.dart';
 ///每项歌曲列表
 class SongTile extends StatelessWidget {
   final SongModel song;
+
+  /// 来源小字（本地 / 服务器名 / 已失效）。
+  final String? sourceBadge;
   final int? index;
   final bool isPlaying;
   final bool isPaused;
@@ -34,6 +37,7 @@ class SongTile extends StatelessWidget {
   const SongTile({
     super.key,
     required this.song,
+    this.sourceBadge,
     this.index,
     this.isPlaying = false,
     this.isPaused = false,
@@ -171,10 +175,10 @@ class SongTile extends StatelessWidget {
 
                     SizedBox(height: 3.h),
 
-                    // 副标题 (格式 + 歌手 + 专辑)
+                    // 副标题 (来源标识 + 歌手 + 专辑；原 extension 标签位)
                     Row(
                       children: [
-                        if (song.extension.isNotEmpty) ...[
+                        if (_resolvedSourceLabel.isNotEmpty) ...[
                           Container(
                             padding: EdgeInsets.symmetric(
                               horizontal: 4.w,
@@ -185,13 +189,15 @@ class SongTile extends StatelessWidget {
                               borderRadius: BorderRadius.circular(4.r),
                             ),
                             child: Text(
-                              song.extension.toUpperCase(),
+                              _resolvedSourceLabel,
                               style: TextStyle(
                                 fontSize: 8.5.sp,
                                 fontWeight: FontWeight.bold,
                                 color: resolvedColors.tag,
                                 letterSpacing: 0.3,
                               ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
                           SizedBox(width: 6.w),
@@ -227,6 +233,16 @@ class SongTile extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  /// 标签位显示来源；未传 [sourceBadge] 时按 song 推断。
+  String get _resolvedSourceLabel {
+    final b = sourceBadge?.trim();
+    if (b != null && b.isNotEmpty) return b;
+    if (song.isMissingFromLibrary) return '已失效';
+    if (song.isLocalSource) return '本地';
+    if (song.isOpenListSource) return 'OpenList';
+    return '';
   }
 
   Widget _buildCover(SongTileColors colors) {

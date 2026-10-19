@@ -5,7 +5,6 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../../core/widgets/kohane_action_sheet.dart';
 import '../../../../core/widgets/kohane_edge_sidebar.dart';
 import '../../../../core/widgets/kohane_loading.dart';
-import '../../../../core/widgets/kohane_toast.dart';
 import '../../../settings/library/data/models/media_source_model.dart';
 import '../../../settings/library/presentation/providers/media_source_provider.dart';
 import '../../data/models/song_model.dart';
@@ -64,8 +63,7 @@ class SongListPage extends ConsumerWidget {
             ref.watch(librarySortRuleProvider).value,
           );
 
-          // MVP：曲目尚未按 source 入库，远程源下列表为空；
-          // 本地 / 全部 显示现有本地曲库。
+          // 按乐库来源筛选：本地 / 指定 OpenList 源 / 全部。
           final visibleList = _filterSongsForSource(list, filter);
           final sourceLabel = _sourceLabel(filter, sources);
 
@@ -186,73 +184,16 @@ class SongListPage extends ConsumerWidget {
                 ? const Icon(Icons.check_rounded, color: Color(0xFF6C5CE7))
                 : null,
             onTap: () async {
+              // 仅切换筛选，查本地 songs 表，不触发远程同步
               await ref.read(librarySourceFilterProvider.notifier).setFilter(
                     LibrarySourceFilter.source(source.id),
                   );
-              // 切换后自动同步该源曲目
-              await _syncRemoteSource(context, ref, source.id);
-            },
-          ),
-        if (enabledSources.isNotEmpty)
-          KohaneActionSheetItem(
-            id: 'sync_current',
-            icon: Icons.sync_rounded,
-            title: '重新同步当前远程源',
-            subtitle: current.sourceId == null
-                ? '请先选择一个服务器'
-                : '从 OpenList 重新拉取音频列表',
-            onTap: () async {
-              final id = current.sourceId;
-              if (id == null) {
-                if (context.mounted) {
-                  KohaneToast.error(context, '请先选择一个远程服务器');
-                }
-                return;
-              }
-              await _syncRemoteSource(context, ref, id);
             },
           ),
       ],
     );
   }
 
-  Future<void> _syncRemoteSource(
-    BuildContext context,
-    WidgetRef ref,
-    String sourceId,
-  ) async {
-    try {
-      if (context.mounted) {
-        KohaneToast.success(context, '正在同步远程曲目…');
-      }
-      final count =
-          await ref.read(openListSyncServiceProvider).syncSource(sourceId);
-      ref.invalidate(songsProvider);
-      if (context.mounted) {
-        KohaneToast.success(context, '同步完成，共 $count 首');
-      }
-    } catch (e) {
-      if (context.mounted) {
-        KohaneToast.error(
-          context,
-          e.toString().replaceFirst('Exception: ', ''),
-        );
-      }
-    }
-  }
-
-  // ============================================================
-  // 排序
-  //
-  // 与歌单页的菜单保持一致。
-  //
-  // 排序结果写入数据库（sort_order 字段），
-  // 排序规则写入 app_settings，
-  // 退出页面、重新扫描后仍然保持。
-  //
-  // "最近添加"指加入音乐库的时间（addedAt），
-  // 从未播放过的歌曲始终排在最后。
-  // ============================================================
 
   Future<void> _showSortMenu(
     BuildContext context,

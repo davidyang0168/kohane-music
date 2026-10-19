@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:audio_service/audio_service.dart' hide PlaybackState;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -13,6 +14,8 @@ import 'package:kohane/app/features/songs/data/models/song_source.dart';
 import '../../../../core/audio/audio_handler.dart';
 import '../../../songs/data/models/song_model.dart';
 import '../../../songs/data/repositories/music_repository.dart';
+import '../../../songs/presentation/providers/song_list_provider.dart';
+import '../../../songs/data/services/song_cover_resolver.dart';
 import '../../data/datasources/player_database.dart';
 import '../../data/models/play_mode.dart';
 import '../../data/models/play_request.dart';
@@ -47,6 +50,8 @@ final currentSongIdProvider = Provider<String?>((ref) {
 /// 当前播放歌曲。
 final currentSongProvider = FutureProvider.autoDispose<SongModel?>((ref) async {
   final songId = ref.watch(currentSongIdProvider);
+  // 封面/色板/歌词/时长入库后重新读库
+  ref.watch(songMetadataRevisionProvider);
 
   if (songId == null) {
     return null;
@@ -721,14 +726,38 @@ class PlayerController extends Notifier<PlaybackState?> {
   // 播放失败提示
   // =================================================================
 
-  /// 播放/解析失败时提示用户（不抛未处理异常）。
+  /// 播放/解析失败时弹窗提示用户（不抛未处理异常）。
   void _notifyPlayFailure(Object error) {
     final message = mediaSourceErrorMessage(error);
-    debugPrint('[KohanePlay] play failure toast: $message');
-    final ctx = AppRouter.rootNavigatorKey.currentContext;
-    if (ctx != null && ctx.mounted) {
-      KohaneToast.error(ctx, message);
+    debugPrint('[KohanePlay] play failure dialog: $message');
+
+    void showUi() {
+      final nav = AppRouter.rootNavigatorKey.currentState;
+      final ctx = nav?.context ?? AppRouter.rootNavigatorKey.currentContext;
+      if (ctx == null || !ctx.mounted) {
+        debugPrint('[KohanePlay] dialog skipped: no navigator context');
+        return;
+      }
+
+      showDialog<void>(
+        context: ctx,
+        builder: (dialogContext) {
+          return AlertDialog(
+            title: const Text('无法播放'),
+            content: Text(message),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('知道了'),
+              ),
+            ],
+          );
+        },
+      );
     }
+
+    // 等当前帧结束，避免在同步路径里 Navigator 未就绪
+    WidgetsBinding.instance.addPostFrameCallback((_) => showUi());
   }
 
 
@@ -945,6 +974,7 @@ class PlayerController extends Notifier<PlaybackState?> {
       }
 
       unawaited(_persistDurationIfNeeded(focusId));
+      unawaited(_enrichMetadataAfterPlay(focusId));
 
       // >>> 同步系统播放栏队列。
       unawaited(_syncSystemQueue(request.songIds));
@@ -1237,6 +1267,7 @@ class PlayerController extends Notifier<PlaybackState?> {
             initialPosition: Duration.zero,
           );
           unawaited(_persistDurationIfNeeded(songId));
+          unawaited(_enrichMetadataAfterPlay(songId));
           switched = true;
         } catch (e, st) {
           debugPrint('[KohanePlay] _playIndexSafely resolve FAILED: $e');
@@ -1326,6 +1357,29 @@ class PlayerController extends Notifier<PlaybackState?> {
   /// isPlaying 默认取 just_audio 的实际播放状态，
   /// 这样随机顺序耗尽后切歌（playing 仍是 true）能正确记录为播放中。
 
+
+  /// 播放后补封面/色板（及可能的歌词侧写在播放页），入库后通知 UI 局部刷新。
+  Future<void> _enrichMetadataAfterPlay(String songId) async {
+    try {
+      final repo = MusicRepository();
+      final song = await repo.getSongById(songId);
+      if (song == null) return;
+      final coverPath = await SongCoverResolver().resolveAndPersist(
+        song,
+        preferCached: true,
+      );
+      if (coverPath != null && coverPath.isNotEmpty && ref.mounted) {
+        // 同路径文件内容变了，清掉 Image 缓存避免底栏/列表仍显示旧图
+        try {
+          await FileImage(File(coverPath)).evict();
+        } catch (_) {}
+        notifySongMetadataUpdated(ref, songId);
+      }
+    } catch (e) {
+      debugPrint('[KohanePlay] enrich metadata failed: $e');
+    }
+  }
+
   /// 播放器已解析到真实时长时，补写到 songs.duration（仅当库中为 0/空）。
   Future<void> _persistDurationIfNeeded(String songId) async {
     try {
@@ -1350,6 +1404,9 @@ class PlayerController extends Notifier<PlaybackState?> {
       final ms = dur.inMilliseconds.toString();
       await repo.updateSongDuration(id: songId, durationMs: ms);
       debugPrint('[KohanePlay] duration persisted id=$songId ms=$ms');
+      if (ref.mounted) {
+        notifySongMetadataUpdated(ref, songId);
+      }
     } catch (e) {
       debugPrint('[KohanePlay] duration persist failed: $e');
     }

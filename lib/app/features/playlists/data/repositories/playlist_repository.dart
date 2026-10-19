@@ -3,6 +3,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:sqflite/sqflite.dart';
 import '../../../../core/database/app_database.dart';
 import '../../../songs/data/models/song_model.dart';
+import '../../../songs/data/repositories/music_repository.dart';
 import '../datasources/playlist_database.dart';
 import '../models/playlist_model.dart';
 
@@ -60,6 +61,46 @@ class PlaylistRepository {
 
   Future<List<SongModel>> getPlaylistSongs(String playlistId) {
     return _database.getPlaylistSongs(playlistId);
+  }
+
+  Future<int> removeOrphanPlaylistSongs({String? playlistId}) {
+    return _database.removeOrphanPlaylistSongs(playlistId: playlistId);
+  }
+
+  /// 含失效占位：失效项 title=「歌曲已不在库中」。
+  Future<List<SongModel>> getPlaylistSongsIncludingMissing(
+    String playlistId,
+  ) async {
+    final rows = await _database.getPlaylistEntryRows(playlistId);
+    final music = MusicRepository();
+    final result = <SongModel>[];
+    final now = DateTime.now().millisecondsSinceEpoch;
+    for (final row in rows) {
+      final songId = row['song_id'] as String;
+      if (row['live_id'] != null) {
+        final song = await music.getSongById(songId);
+        if (song != null) {
+          result.add(song);
+          continue;
+        }
+      }
+      result.add(
+        SongModel(
+          id: songId,
+          path: '',
+          fileName: '',
+          extension: '',
+          size: '0',
+          duration: '0',
+          title: '歌曲已不在库中',
+          artist: '可从歌单中移除',
+          addedAt: now,
+          sortOrder: (row['sort_order'] as int?) ?? 0,
+          sourceType: 'missing',
+        ),
+      );
+    }
+    return result;
   }
 
   Future<Set<String>> getPlaylistSongIds(String playlistId) {

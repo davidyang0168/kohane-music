@@ -1,6 +1,8 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:image/image.dart' as img;
+
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
@@ -70,6 +72,28 @@ class CoverStorage {
       thumbnailPath: thumbnailFile.path,
       thumbnailBytes: bytesToSave,
     );
+  }
+
+
+  /// 与本地扫盘一致：解码后缩略 JPEG（最大边 512，quality 60）。
+  /// 解码失败则返回原始字节。
+  static Uint8List prepareThumbnailJpeg(Uint8List raw) {
+    if (raw.isEmpty) return raw;
+    try {
+      final image = img.decodeImage(raw);
+      if (image == null) return raw;
+      final thumbnailImage = img.copyResize(
+        image,
+        width: image.width >= image.height ? 512 : null,
+        height: image.height > image.width ? 512 : null,
+        interpolation: img.Interpolation.average,
+      );
+      return Uint8List.fromList(
+        img.encodeJpg(thumbnailImage, quality: 60),
+      );
+    } catch (_) {
+      return raw;
+    }
   }
 
   /// 仅写入缩略图 JPEG。

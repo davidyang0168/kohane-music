@@ -12,6 +12,7 @@ import '../datasources/music_database.dart';
 import '../models/song_model.dart';
 import 'audio_metadata_reader.dart';
 import 'cover_storage.dart';
+import 'palette_service.dart';
 import 'sidecar_media_resolver.dart';
 
 /// 按优先级解析封面，写入 [songs.cover_thumbnail_path] 缓存。
@@ -26,17 +27,20 @@ class SongCoverResolver {
     OpenListClient? openListClient,
     CoverStorage? coverStorage,
     AudioMetadataReader? metadataReader,
+    PaletteService? paletteService,
   }) : _db = database ?? MusicDatabase.instance,
        _sources = mediaSources ?? MediaSourceRepository(),
        _client = openListClient ?? OpenListClient(),
        _covers = coverStorage ?? CoverStorage(),
-       _reader = metadataReader ?? const AudioMetadataReader();
+       _reader = metadataReader ?? const AudioMetadataReader(),
+       _palette = paletteService ?? const PaletteService();
 
   final MusicDatabase _db;
   final MediaSourceRepository _sources;
   final OpenListClient _client;
   final CoverStorage _covers;
   final AudioMetadataReader _reader;
+  final PaletteService _palette;
 
   static const _imageExts = ['jpg', 'jpeg', 'png', 'webp'];
   static const _fallbackStems = ['cover', 'folder', 'album'];
@@ -51,6 +55,22 @@ class SongCoverResolver {
         cached != null &&
         cached.isNotEmpty &&
         await File(cached).exists()) {
+      // 封面已有但色板仍是默认灰时，从本地文件补取色
+      final isFallbackGray =
+          song.palette.primary.toARGB32() == 0xFF9E9E9E;
+      if (isFallbackGray) {
+        try {
+          var imageBytes = await File(cached).readAsBytes();
+          imageBytes = CoverStorage.prepareThumbnailJpeg(imageBytes);
+          final palette = await _palette.generate(imageBytes);
+          await _db.updateSongRemoteMetadata(
+            id: song.id,
+            paletteFields: palette.toMap(),
+          );
+        } catch (e) {
+          debugPrint('[SongCover] refresh palette from cache failed: $e');
+        }
+      }
       return cached;
     }
 
@@ -64,15 +84,25 @@ class SongCoverResolver {
     if (bytes == null || bytes.isEmpty) return null;
 
     try {
+      final jpeg = CoverStorage.prepareThumbnailJpeg(bytes);
       final saved = await _covers.saveThumbnail(
         songId: song.id,
-        thumbnail: bytes,
+        thumbnail: jpeg,
       );
       final path = saved.thumbnailPath;
       if (path != null && path.isNotEmpty) {
+        Map<String, Object?>? paletteFields;
+        try {
+          final imageBytes = saved.thumbnailBytes ?? jpeg;
+          final palette = await _palette.generate(imageBytes);
+          paletteFields = palette.toMap();
+        } catch (e) {
+          debugPrint('[SongCover] palette failed: $e');
+        }
         await _db.updateSongRemoteMetadata(
           id: song.id,
           coverThumbnailPath: path,
+          paletteFields: paletteFields,
         );
         return path;
       }

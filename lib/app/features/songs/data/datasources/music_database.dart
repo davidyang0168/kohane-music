@@ -141,6 +141,7 @@ class MusicDatabase {
     String? album,
     String? coverThumbnailPath,
     String? lyrics,
+    Map<String, Object?>? paletteFields,
   }) async {
     final map = <String, Object?>{};
     if (durationMs != null && durationMs.isNotEmpty) {
@@ -160,6 +161,9 @@ class MusicDatabase {
     }
     if (lyrics != null && lyrics.isNotEmpty) {
       map['lyrics'] = lyrics;
+    }
+    if (paletteFields != null && paletteFields.isNotEmpty) {
+      map.addAll(paletteFields);
     }
     if (map.isEmpty) return;
     final db = await database;
@@ -190,11 +194,36 @@ class MusicDatabase {
         preserved[id] = row;
       }
 
+      final oldIds = preserved.keys.toSet();
+      final newIds = {for (final s in songs) s.id};
+      final removedIds = oldIds.difference(newIds).toList();
+
       await txn.delete(
         'songs',
         where: 'source_id = ? AND source_type = ?',
         whereArgs: [sourceId, sourceType],
       );
+
+      // 清理收藏/歌单中指向已删除远程曲的引用
+      if (removedIds.isNotEmpty) {
+        const chunkSize = 200;
+        for (var i = 0; i < removedIds.length; i += chunkSize) {
+          final end = i + chunkSize > removedIds.length
+              ? removedIds.length
+              : i + chunkSize;
+          final part = removedIds.sublist(i, end);
+          final ph = List.filled(part.length, '?').join(',');
+          await txn.rawDelete(
+            'DELETE FROM favorite_songs WHERE song_id IN (' + ph + ')',
+            part,
+          );
+          await txn.rawDelete(
+            'DELETE FROM playlist_songs WHERE song_id IN (' + ph + ')',
+            part,
+          );
+        }
+      }
+
       if (songs.isEmpty) return;
       final batch = txn.batch();
       for (final song in songs) {

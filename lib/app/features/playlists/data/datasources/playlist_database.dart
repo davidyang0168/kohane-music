@@ -480,6 +480,33 @@ class PlaylistDatabase {
     return rows.map(SongModel.fromMap).toList();
   }
 
+  /// 删除已不在 songs 表中的歌单关联，返回删除行数。
+  Future<int> removeOrphanPlaylistSongs({String? playlistId}) async {
+    final db = await database;
+    if (playlistId != null && playlistId.isNotEmpty) {
+      return db.rawDelete(
+        'DELETE FROM playlist_songs WHERE playlist_id = ? AND song_id NOT IN (SELECT id FROM songs)',
+        [playlistId],
+      );
+    }
+    return db.rawDelete(
+      'DELETE FROM playlist_songs WHERE song_id NOT IN (SELECT id FROM songs)',
+    );
+  }
+
+  /// 歌单条目行（含失效）。live_id 为空表示歌曲已不在库。
+  Future<List<Map<String, Object?>>> getPlaylistEntryRows(String playlistId) async {
+    final db = await database;
+    return db.rawQuery(
+      'SELECT ps.song_id AS song_id, ps.sort_order AS sort_order, s.id AS live_id '
+      'FROM playlist_songs ps '
+      'LEFT JOIN songs s ON s.id = ps.song_id '
+      'WHERE ps.playlist_id = ? '
+      'ORDER BY ps.sort_order ASC, ps.added_at ASC',
+      [playlistId],
+    );
+  }
+
   Future<Set<String>> getPlaylistSongIds(String playlistId) async {
     final db = await database;
 

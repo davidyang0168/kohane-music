@@ -17,6 +17,7 @@ import '../../data/models/play_mode.dart';
 import '../providers/player_provider.dart';
 import '../widgets/landscape_player_controls.dart';
 import '../../../songs/data/services/song_cover_resolver.dart';
+import '../../../songs/presentation/providers/song_list_provider.dart';
 import '../../../songs/data/services/song_lyrics_resolver.dart';
 import 'lyrics_page.dart';
 import 'music_player_page.dart';
@@ -121,6 +122,9 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
     SongLyricsResolver().resolveAndPersist(song, preferCached: true).then((lyrics) {
       if (!mounted || _liveLyricsToken != token) {
         return;
+      }
+      if (lyrics != null && lyrics.isNotEmpty) {
+        notifySongMetadataUpdated(ref, song.id);
       }
       setState(() {
         _liveLyrics = lyrics;
@@ -513,6 +517,9 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
                             preferCached: true,
                           ) ??
                           '';
+                  if (coverPath.isNotEmpty && mounted) {
+                    notifySongMetadataUpdated(ref, song.id);
+                  }
                 }
                 if (coverPath.isEmpty) {
                   return null;

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../../core/theme/app_colors.dart';
 import '../../../../../core/widgets/kohane_toast.dart';
 import '../../../../songs/presentation/providers/song_list_provider.dart';
+import '../../data/models/media_source_model.dart';
 import '../../presentation/providers/media_source_provider.dart';
 import 'openlist_sync_service.dart';
 
@@ -35,19 +36,30 @@ class OpenListScanFlow {
         },
       );
 
-      if (cancelled.value) {
-        if (context.mounted) {
-          Navigator.of(context, rootNavigator: true).pop();
-          KohaneToast.info(context, '已取消扫描');
-        }
-        return;
-      }
-
+      // 入库可能在取消前已完成：无论成功还是取消都要刷新列表
       PaintingBinding.instance.imageCache
         ..clear()
         ..clearLiveImages();
       ref.invalidate(songsProvider);
       ref.invalidate(mediaSourcesProvider);
+
+      if (cancelled.value) {
+        // 保留用户当前选中的来源；仅刷新 UI，不强制改筛选
+        if (context.mounted) {
+          Navigator.of(context, rootNavigator: true).pop();
+          final n = result.songCount;
+          KohaneToast.info(
+            context,
+            n > 0 ? '已取消扫描，已入库 $n 首已显示在列表' : '已取消扫描',
+          );
+        }
+        return;
+      }
+
+      // 完整同步成功：切到该远程源，避免仍停在「本地」时看不到歌
+      await ref.read(librarySourceFilterProvider.notifier).setFilter(
+            LibrarySourceFilter.source(sourceId),
+          );
 
       if (context.mounted) {
         Navigator.of(context, rootNavigator: true).pop();

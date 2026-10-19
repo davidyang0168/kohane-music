@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -9,6 +10,7 @@ import '../../../../songs/data/models/song_model.dart';
 import '../../../../songs/data/models/song_palette.dart';
 import '../../../../songs/data/services/audio_metadata_reader.dart';
 import '../../../../songs/data/services/cover_storage.dart';
+import '../../../../songs/data/services/palette_service.dart';
 import '../models/media_source_model.dart';
 import '../repositories/media_source_repository.dart';
 import 'openlist_client.dart';
@@ -44,17 +46,20 @@ class OpenListSyncService {
     OpenListClient? client,
     CoverStorage? coverStorage,
     AudioMetadataReader? metadataReader,
+    PaletteService? paletteService,
   }) : _sources = mediaSourceRepository ?? MediaSourceRepository(),
        _musicDb = musicDatabase ?? MusicDatabase.instance,
        _client = client ?? OpenListClient(),
        _coverStorage = coverStorage ?? CoverStorage(),
-       _metadataReader = metadataReader ?? const AudioMetadataReader();
+       _metadataReader = metadataReader ?? const AudioMetadataReader(),
+       _paletteService = paletteService ?? const PaletteService();
 
   final MediaSourceRepository _sources;
   final MusicDatabase _musicDb;
   final OpenListClient _client;
   final CoverStorage _coverStorage;
   final AudioMetadataReader _metadataReader;
+  final PaletteService _paletteService;
 
   /// 深扫单文件前缀上限（字节）。到上限仍无关键字段则放弃，不整文件下载。
   static const int deepScanMaxBytes = 2 * 1024 * 1024;
@@ -268,9 +273,10 @@ class OpenListSyncService {
   }) async {
     // 已有有效时长则跳过深扫（增量）
     final existingDur = int.tryParse(song.duration) ?? 0;
-    if (existingDur > 0 &&
-        song.coverThumbnailPath != null &&
-        song.coverThumbnailPath!.isNotEmpty) {
+    final existingCover = song.coverThumbnailPath?.trim() ?? '';
+    if (existingDur > 0 && existingCover.isNotEmpty) {
+      // 已有时长+封面：跳过网络深扫，但仍可从本地封面补取色
+      await _refreshPaletteFromCoverFile(song.id, existingCover);
       return true;
     }
 
@@ -394,6 +400,7 @@ class OpenListSyncService {
     if (!hasTag) return false;
 
     String? coverPath;
+    Map<String, Object?>? paletteFields;
     if (cover != null && cover.isNotEmpty) {
       try {
         final saved = await _coverStorage.saveThumbnail(
@@ -401,6 +408,13 @@ class OpenListSyncService {
           thumbnail: cover,
         );
         coverPath = saved.thumbnailPath;
+        final imageBytes = saved.thumbnailBytes ?? cover;
+        try {
+          final palette = await _paletteService.generate(imageBytes);
+          paletteFields = palette.toMap();
+        } catch (e) {
+          debugPrint('[OpenListSync] palette failed ${song.id}: $e');
+        }
       } catch (_) {}
     }
 
@@ -414,8 +428,31 @@ class OpenListSyncService {
       album: album != null && album.isNotEmpty ? album : null,
       coverThumbnailPath: coverPath,
       lyrics: lyrics != null && lyrics.isNotEmpty ? lyrics : null,
+      paletteFields: paletteFields,
     );
     return true;
+  }
+
+
+  /// 从已缓存的封面文件重新取色并写入（补历史 fallback 灰）。
+  Future<void> _refreshPaletteFromCoverFile(
+    String songId,
+    String coverPath,
+  ) async {
+    try {
+      final file = File(coverPath);
+      if (!await file.exists()) return;
+      var bytes = await file.readAsBytes();
+      if (bytes.isEmpty) return;
+      bytes = CoverStorage.prepareThumbnailJpeg(bytes);
+      final palette = await _paletteService.generate(bytes);
+      await _musicDb.updateSongRemoteMetadata(
+        id: songId,
+        paletteFields: palette.toMap(),
+      );
+    } catch (e) {
+      debugPrint('[OpenListSync] refresh palette failed $songId: $e');
+    }
   }
 
   String _remoteSongId(String sourceId, String remotePath) {

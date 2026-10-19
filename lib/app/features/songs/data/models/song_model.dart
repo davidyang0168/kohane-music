@@ -94,6 +94,10 @@ class SongModel {
   /// 是否为 OpenList 远程源。
   bool get isOpenListSource => sourceType == 'openlist';
 
+  /// 歌单/收藏中的失效占位（歌曲已从库中删除）。
+  bool get isMissingFromLibrary =>
+      sourceType == 'missing' || path.trim().isEmpty;
+
   /// 歌曲文件最后修改时间。(音乐元数据里提取)
   final int? modifiedTime;
 

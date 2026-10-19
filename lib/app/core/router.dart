@@ -20,6 +20,7 @@ import '../features/settings/library/presentation/pages/external_media_settings_
 import '../features/settings/library/presentation/pages/media_source_edit_page.dart';
 import '../features/settings/library/presentation/pages/media_sources_page.dart';
 import '../features/settings/library/presentation/pages/repair_index_page.dart';
+import '../features/settings/library/presentation/pages/local_music_settings_page.dart';
 import '../features/settings/library/presentation/pages/scan_directories_page.dart';
 import '../features/settings/library/data/models/media_source_model.dart';
 import '../features/settings/presentation/pages/settings_page.dart';
@@ -212,15 +213,24 @@ List<StatefulShellBranch> _branchesRoutes = [
             path: 'statistics',
             builder: (context, state) => const StatisticsPage(),
           ),
-          // 扫描音乐
+          // 本地音乐（扫描 / 外置歌词封面 / 修复索引 / 重建封面）
           GoRoute(
-            path: 'scan_directories',
-            builder: (context, state) => const ScanDirectoriesPage(),
-          ),
-          // 外置歌词与封面
-          GoRoute(
-            path: 'external_media',
-            builder: (context, state) => const ExternalMediaSettingsPage(),
+            path: 'local_music',
+            builder: (context, state) => const LocalMusicSettingsPage(),
+            routes: [
+              GoRoute(
+                path: 'scan_directories',
+                builder: (context, state) => const ScanDirectoriesPage(),
+              ),
+              GoRoute(
+                path: 'external_media',
+                builder: (context, state) => const ExternalMediaSettingsPage(),
+              ),
+              GoRoute(
+                path: 'repair_index',
+                builder: (context, state) => const RepairIndexPage(),
+              ),
+            ],
           ),
           // 媒体库服务器（OpenList 等）
           GoRoute(
@@ -237,11 +247,6 @@ List<StatefulShellBranch> _branchesRoutes = [
                 },
               ),
             ],
-          ),
-          // 修复索引
-          GoRoute(
-            path: 'repair_index',
-            builder: (context, state) => const RepairIndexPage(),
           ),
           //歌词设置
           GoRoute(

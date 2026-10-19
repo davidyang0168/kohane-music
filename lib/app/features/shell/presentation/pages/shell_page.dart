@@ -116,9 +116,9 @@ class _BottomNavigationBarViewState
     extends ConsumerState<_BottomNavigationBarView> {
   @override
   Widget build(BuildContext context) {
-    // 1. 监听播放器当前状态与歌曲列表
+    // 1. 监听播放器当前状态；当前曲用 currentSongProvider（元数据更新会刷新）
     final playerState = ref.watch(playerControllerProvider);
-    final songsAsync = ref.watch(songsProvider);
+    final currentSong = ref.watch(currentSongProvider).value;
 
     // 2. 底部导航配置：分支 id 列表（数量 1、2 或 4，顺序即显示顺序）。
     //
@@ -169,22 +169,6 @@ class _BottomNavigationBarViewState
 
     // 获取正在播放状态
     final isPlaying = playerState?.isPlaying ?? false;
-
-    // 获取当前播放的歌曲模型
-    final currentSongId = playerState?.currentSongId;
-    SongModel? currentSong;
-
-    songsAsync.whenData((songList) {
-      if (currentSongId != null) {
-        try {
-          currentSong = songList.firstWhere(
-            (element) => element.id == currentSongId,
-          );
-        } catch (_) {
-          currentSong = null;
-        }
-      }
-    });
 
     // 计算播放进度 (0.0 ~ 1.0)
     double progress = 0.0;
@@ -377,19 +361,7 @@ class _BottomNavigationBarViewState
       fromRect = stable ?? global;
     }
 
-    final playerState = ref.read(playerControllerProvider);
-    final currentSongId = playerState?.currentSongId;
-    SongModel? currentSong;
-    final songsAsync = ref.read(songsProvider);
-    songsAsync.whenData((songList) {
-      if (currentSongId != null) {
-        try {
-          currentSong = songList.firstWhere((e) => e.id == currentSongId);
-        } catch (_) {
-          currentSong = null;
-        }
-      }
-    });
+    final currentSong = ref.read(currentSongProvider).value;
 
     final coverPath =
         currentSong?.coverThumbnailPath;

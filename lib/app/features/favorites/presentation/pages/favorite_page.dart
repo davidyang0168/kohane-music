@@ -37,7 +37,7 @@ class FavoritePage extends ConsumerWidget {
       data: (songs) {
         return SongListScreen(
           title: '我的收藏',
-          description: '你收藏的本地音乐',
+          description: '收藏绑定具体歌曲条目（含本地 / 远程来源）',
           songList: songs,
           source: SongSource(type: SongSourceType.favorites),
           showBackButton: true,

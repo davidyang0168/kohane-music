@@ -31,8 +31,9 @@ final playlistSongsProvider = FutureProvider.family<List<SongModel>, String>((
   playlistId,
 ) async {
   final repository = ref.read(playlistRepositoryProvider);
-
-  return repository.getPlaylistSongs(playlistId);
+  // 不自动删失效项，交给 UI 展示「已不在库中」并允许移除；
+  // 同步删源时已在 MusicDatabase.replaceSongsForSource 清理。
+  return repository.getPlaylistSongsIncludingMissing(playlistId);
 });
 
 /// 单个歌单中已经存在的歌曲 ID。
