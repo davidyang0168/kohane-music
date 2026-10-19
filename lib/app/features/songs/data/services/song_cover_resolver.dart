@@ -49,6 +49,8 @@ class SongCoverResolver {
   Future<String?> resolveAndPersist(
     SongModel song, {
     bool preferCached = true,
+    /// 为 true 时跳过内嵌（Range），只试同目录/配置目录。
+    bool skipEmbedded = false,
   }) async {
     final cached = song.coverThumbnailPath?.trim();
     if (preferCached &&
@@ -76,9 +78,9 @@ class SongCoverResolver {
 
     final Uint8List? bytes;
     if (song.isOpenListSource) {
-      bytes = await _resolveOpenList(song);
+      bytes = await _resolveOpenList(song, skipEmbedded: skipEmbedded);
     } else {
-      bytes = await _resolveLocal(song);
+      bytes = await _resolveLocal(song, skipEmbedded: skipEmbedded);
     }
 
     if (bytes == null || bytes.isEmpty) return null;
@@ -112,21 +114,27 @@ class SongCoverResolver {
     return null;
   }
 
-  Future<Uint8List?> _resolveLocal(SongModel song) async {
-    // 内嵌
-    try {
-      final emb = await _reader.readEmbeddedCover(
-        path: song.path,
-        extension: song.extension,
-      );
-      if (emb != null && emb.isNotEmpty) return emb;
-    } catch (_) {}
-
+  Future<Uint8List?> _resolveLocal(
+    SongModel song, {
+    bool skipEmbedded = false,
+  }) async {
+    if (!skipEmbedded) {
+      try {
+        final emb = await _reader.readEmbeddedCover(
+          path: song.path,
+          extension: song.extension,
+        );
+        if (emb != null && emb.isNotEmpty) return emb;
+      } catch (_) {}
+    }
     // 同目录 + 配置目录（Sidecar 固定顺序）
     return SidecarMediaResolver.readCoverBytes(song.path);
   }
 
-  Future<Uint8List?> _resolveOpenList(SongModel song) async {
+  Future<Uint8List?> _resolveOpenList(
+    SongModel song, {
+    bool skipEmbedded = false,
+  }) async {
     final sourceId = song.sourceId;
     if (sourceId == null || sourceId.isEmpty) return null;
     final source = await _sources.getSourceById(sourceId);
@@ -140,6 +148,7 @@ class SongCoverResolver {
     for (final src in priority) {
       switch (src) {
         case LyricsSource.embedded:
+          if (skipEmbedded) continue;
           final b = await _openListEmbedded(song, source);
           if (b != null) return b;
         case LyricsSource.sameDir:

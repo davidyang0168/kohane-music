@@ -12,9 +12,11 @@ import '../../../../songs/data/services/audio_metadata_reader.dart';
 import '../../../../songs/data/services/cover_storage.dart';
 import '../../../../songs/data/services/palette_service.dart';
 import '../models/media_source_model.dart';
+import 'external_media_settings.dart';
 import '../repositories/media_source_repository.dart';
 import 'openlist_client.dart';
 import '../../../../songs/data/services/song_cover_resolver.dart';
+import '../../../../songs/data/services/song_lyrics_resolver.dart';
 
 /// OpenList 同步进度（快扫 / 深扫）。
 class OpenListSyncProgress {
@@ -70,7 +72,7 @@ class OpenListSyncService {
   /// [isCancelled] 返回 true 时中止。
   Future<({int songCount, int deepOk, int deepSkip})> syncSource(
     String sourceId, {
-    bool enableDeepScan = true,
+    bool enableDeepScan = false,
     void Function(OpenListSyncProgress progress)? onProgress,
     bool Function()? isCancelled,
   }) async {
@@ -193,34 +195,37 @@ class OpenListSyncService {
     var deepOk = 0;
     var deepSkip = 0;
 
-    if (!enableDeepScan || songs.isEmpty) {
+    if (songs.isEmpty) {
       onProgress?.call(
         OpenListSyncProgress(
           phase: 'done',
-          message: '完成，共 ${songs.length} 首',
-          discovered: songs.length,
-          total: songs.length,
-          current: songs.length,
+          message: '完成，共 0 首',
+          discovered: 0,
+          total: 0,
+          current: 0,
         ),
       );
-      return (songCount: songs.length, deepOk: deepOk, deepSkip: deepSkip);
+      return (songCount: 0, deepOk: 0, deepSkip: 0);
     }
 
     // host -> 是否支持 Range（null 未测）
     final rangeOkByHost = <String, bool>{};
 
-    // 内存列表 duration 为 0；以库中保留值为准做增量跳过
     final dbSongs = await _musicDb.getAllSongs();
     final byId = {for (final s in dbSongs) s.id: s};
+    final coverResolver = SongCoverResolver();
+    final lyricsResolver = SongLyricsResolver();
 
     for (var i = 0; i < songs.length; i++) {
       if (cancelled()) break;
 
-      final song = byId[songs[i].id] ?? songs[i];
+      var song = byId[songs[i].id] ?? songs[i];
       onProgress?.call(
         OpenListSyncProgress(
           phase: 'deep',
-          message: '解析元数据 ${i + 1}/${songs.length}',
+          message: enableDeepScan
+              ? '解析元数据 ${i + 1}/${songs.length}'
+              : '缓存外置封面/歌词 ${i + 1}/${songs.length}',
           current: i + 1,
           total: songs.length,
           discovered: songs.length,
@@ -228,20 +233,60 @@ class OpenListSyncService {
       );
 
       try {
-        final ok = await _deepScanOne(
-          source: source,
-          token: token,
-          song: song,
-          rangeOkByHost: rangeOkByHost,
-        );
-        // 封面按本服务器优先级补全（内嵌已在深扫中尝试；同目录/配置目录）
+        // 1) 先按优先级处理「高于内嵌」的同目录/配置目录
         try {
-          await SongCoverResolver().resolveAndPersist(
+          await coverResolver.resolveAndPersist(
             song,
             preferCached: true,
+            skipEmbedded: true,
           );
         } catch (_) {}
-        if (ok) {
+        try {
+          await lyricsResolver.resolveAndPersist(
+            song,
+            preferCached: true,
+            skipEmbedded: true,
+          );
+        } catch (_) {}
+
+        // 重新读库，判断是否已有外置数据
+        song = await _musicDb.getSongById(song.id) ?? song;
+        final hasSidecarCover =
+            (song.coverThumbnailPath?.trim().isNotEmpty ?? false);
+        final hasSidecarLyrics = (song.lyrics?.trim().isNotEmpty ?? false);
+
+        // 2) 深扫内嵌：仅当开关开启，且优先级中内嵌仍需要
+        final needEmbedded = enableDeepScan &&
+            _shouldDeepScanEmbedded(
+              source: source,
+              hasSidecarCover: hasSidecarCover,
+              hasSidecarLyrics: hasSidecarLyrics,
+            );
+
+        var ok = false;
+        if (needEmbedded) {
+          ok = await _deepScanOne(
+            source: source,
+            token: token,
+            song: song,
+            rangeOkByHost: rangeOkByHost,
+          );
+          // 深扫后补全（含内嵌）
+          try {
+            await coverResolver.resolveAndPersist(
+              song,
+              preferCached: true,
+            );
+          } catch (_) {}
+          try {
+            await lyricsResolver.resolveAndPersist(
+              song,
+              preferCached: true,
+            );
+          } catch (_) {}
+        }
+
+        if (ok || hasSidecarCover || hasSidecarLyrics) {
           deepOk++;
         } else {
           deepSkip++;
@@ -263,6 +308,21 @@ class OpenListSyncService {
     );
 
     return (songCount: songs.length, deepOk: deepOk, deepSkip: deepSkip);
+  }
+
+  /// 优先级里若「高于内嵌」的来源已有封面与歌词，可跳过内嵌 Range 深扫。
+  bool _shouldDeepScanEmbedded({
+    required MediaSourceModel source,
+    required bool hasSidecarCover,
+    required bool hasSidecarLyrics,
+  }) {
+    final priority =
+        ExternalMediaConfig.normalizePriority(source.lyricsPriority);
+    final embIdx = priority.indexOf(LyricsSource.embedded);
+    if (embIdx < 0) return false;
+    if (embIdx == 0) return true;
+    if (hasSidecarCover && hasSidecarLyrics) return false;
+    return true;
   }
 
   Future<bool> _deepScanOne({

@@ -34,7 +34,9 @@ class CoverRebuildService {
   Future<CoverRebuildResult> rebuildMissingCovers({
     void Function(int completed, int total)? onProgress,
   }) async {
-    final songs = await _database.getAllSongs();
+    final allSongs = await _database.getAllSongs();
+    // 仅处理本地歌曲（OpenList 等远程源不走本地文件重建）
+    final songs = allSongs.where((s) => s.isLocalSource).toList();
 
     var rebuilt = 0;
     var skipped = 0;

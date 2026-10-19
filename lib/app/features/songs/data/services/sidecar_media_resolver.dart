@@ -61,6 +61,7 @@ class SidecarMediaResolver {
     required String audioPath,
     String? embeddedLyrics,
     String? extension,
+    bool skipEmbedded = false,
   }) async {
     final config = await _loadConfig();
     final priority = ExternalMediaConfig.normalizePriority(
@@ -95,6 +96,9 @@ class SidecarMediaResolver {
     for (final source in priority) {
       switch (source) {
         case LyricsSource.embedded:
+          if (skipEmbedded) {
+            break;
+          }
           final text = await loadEmbedded();
           if (text != null) {
             return text;

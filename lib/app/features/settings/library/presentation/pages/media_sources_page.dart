@@ -128,7 +128,7 @@ class MediaSourcesPage extends ConsumerWidget {
       context,
       ref,
       sourceId: source.id,
-      enableDeepScan: true,
+      enableDeepScan: source.enableDeepScan,
     );
   }
 

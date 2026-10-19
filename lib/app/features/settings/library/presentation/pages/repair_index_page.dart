@@ -86,7 +86,8 @@ class _RepairIndexPageState extends ConsumerState<RepairIndexPage> {
       final scanner = MusicFileScanner(config: config);
       final diskPaths = await scanner.scanPaths();
 
-      final songs = await MusicRepository().getSongs();
+      final allSongs = await MusicRepository().getSongs();
+      final songs = allSongs.where((s) => s.isLocalSource).toList();
 
       final diskPathSet = diskPaths.toSet();
       final dbPathSet = songs.map((song) => song.path).toSet();

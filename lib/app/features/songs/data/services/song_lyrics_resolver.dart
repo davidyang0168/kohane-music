@@ -40,6 +40,7 @@ class SongLyricsResolver {
   Future<String?> resolveAndPersist(
     SongModel song, {
     bool preferCached = true,
+    bool skipEmbedded = false,
   }) async {
     final cached = song.lyrics?.trim();
     if (preferCached && cached != null && cached.isNotEmpty) {
@@ -48,11 +49,11 @@ class SongLyricsResolver {
 
     final String? text;
     if (song.isLocalSource) {
-      text = await _resolveLocal(song);
+      text = await _resolveLocal(song, skipEmbedded: skipEmbedded);
     } else if (song.isOpenListSource) {
-      text = await _resolveOpenList(song);
+      text = await _resolveOpenList(song, skipEmbedded: skipEmbedded);
     } else {
-      text = await _resolveLocal(song);
+      text = await _resolveLocal(song, skipEmbedded: skipEmbedded);
     }
 
     final trimmed = text?.trim();
@@ -67,15 +68,22 @@ class SongLyricsResolver {
     return null;
   }
 
-  Future<String?> _resolveLocal(SongModel song) async {
+  Future<String?> _resolveLocal(
+    SongModel song, {
+    bool skipEmbedded = false,
+  }) async {
     return SidecarMediaResolver.resolveLyrics(
       audioPath: song.path,
       extension: song.extension,
-      embeddedLyrics: song.lyrics,
+      embeddedLyrics: skipEmbedded ? null : song.lyrics,
+      skipEmbedded: skipEmbedded,
     );
   }
 
-  Future<String?> _resolveOpenList(SongModel song) async {
+  Future<String?> _resolveOpenList(
+    SongModel song, {
+    bool skipEmbedded = false,
+  }) async {
     final sourceId = song.sourceId;
     if (sourceId == null || sourceId.isEmpty) {
       return null;
@@ -93,6 +101,7 @@ class SongLyricsResolver {
     for (final src in priority) {
       switch (src) {
         case LyricsSource.embedded:
+          if (skipEmbedded) continue;
           final t = await _openListEmbedded(song, source);
           if (t != null) return t;
         case LyricsSource.sameDir:

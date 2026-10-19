@@ -138,6 +138,7 @@ class MediaSourceModel {
     this.externalMediaMode = ExternalMediaMode.shared,
     this.lyricsDir = '',
     this.coverDir = '',
+    this.enableDeepScan = false,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -183,6 +184,9 @@ class MediaSourceModel {
   /// 本服务器外置封面目录（separate 时用；空则回退全局）。
   final String coverDir;
 
+  /// 保存/同步时是否深扫内嵌元数据（Range 读头）。默认 false。
+  final bool enableDeepScan;
+
   final int createdAt;
   final int updatedAt;
 
@@ -210,6 +214,7 @@ class MediaSourceModel {
     ExternalMediaMode? externalMediaMode,
     String? lyricsDir,
     String? coverDir,
+    bool? enableDeepScan,
     int? createdAt,
     int? updatedAt,
   }) {
@@ -228,6 +233,7 @@ class MediaSourceModel {
       externalMediaMode: externalMediaMode ?? this.externalMediaMode,
       lyricsDir: lyricsDir ?? this.lyricsDir,
       coverDir: coverDir ?? this.coverDir,
+      enableDeepScan: enableDeepScan ?? this.enableDeepScan,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
@@ -252,6 +258,7 @@ class MediaSourceModel {
           externalMediaMode == ExternalMediaMode.separate ? 'separate' : 'shared',
       'lyrics_dir': lyricsDir,
       'cover_dir': coverDir,
+      'enable_deep_scan': enableDeepScan ? 1 : 0,
       'created_at': createdAt,
       'updated_at': updatedAt,
     };
@@ -279,6 +286,7 @@ class MediaSourceModel {
           : ExternalMediaMode.shared,
       lyricsDir: map['lyrics_dir'] as String? ?? '',
       coverDir: map['cover_dir'] as String? ?? '',
+      enableDeepScan: (map['enable_deep_scan'] as int?) == 1,
       createdAt: (map['created_at'] as int?) ?? 0,
       updatedAt: (map['updated_at'] as int?) ?? 0,
     );

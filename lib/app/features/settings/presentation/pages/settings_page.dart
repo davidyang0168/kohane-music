@@ -126,6 +126,40 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                     ),
                   ]),
                   const SizedBox(height: 20),
+                  // 4. 音乐库管理
+                  _buildSectionHeader('音乐库管理'),
+                  const SizedBox(height: 8),
+                  _buildCardGroup([
+                    _buildListTile(
+                      icon: Icons.phone_android_rounded,
+                      iconBgColor: const Color(0xFF6C5CE7),
+                      title: '本地音乐',
+                      subtitle: '扫描、外置歌词封面、修复索引与封面缓存',
+                      onTap: () {
+                        context.push('/settings/local_music');
+                      },
+                    ),
+                    _buildDivider(),
+                    _buildListTile(
+                      icon: Icons.cloud_rounded,
+                      iconBgColor: const Color(0xFF0984E3),
+                      title: '媒体库服务器',
+                      subtitle: '添加 OpenList 等远程乐库来源',
+                      onTap: () {
+                        context.push('/settings/media_sources');
+                      },
+                    ),
+                    _buildDivider(),
+                    _buildListTile(
+                      icon: Icons.cleaning_services_rounded,
+                      iconBgColor: const Color(0xFFE17055),
+                      title: '清理数据',
+                      subtitle: '重置本地数据与清理缓存',
+                      onTap: () => _showClearDatabaseDialog(context),
+                    ),
+                  ]),
+                  const SizedBox(height: 20),
+
 
                   // 4. 设置
                   _buildSectionHeader('应用设置'),
@@ -228,40 +262,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                       subtitle: '选择备份 zip，覆盖恢复当前数据',
                       onTap: () =>
                           LocalBackupFlow.restoreFromFile(context, ref),
-                    ),
-                  ]),
-                  const SizedBox(height: 20),
-
-                  // 7. 音乐库管理
-                  _buildSectionHeader('音乐库管理'),
-                  const SizedBox(height: 8),
-                  _buildCardGroup([
-                    _buildListTile(
-                      icon: Icons.phone_android_rounded,
-                      iconBgColor: const Color(0xFF6C5CE7),
-                      title: '本地音乐',
-                      subtitle: '扫描、外置歌词封面、修复索引与封面缓存',
-                      onTap: () {
-                        context.push('/settings/local_music');
-                      },
-                    ),
-                    _buildDivider(),
-                    _buildListTile(
-                      icon: Icons.cloud_rounded,
-                      iconBgColor: const Color(0xFF0984E3),
-                      title: '媒体库服务器',
-                      subtitle: '添加 OpenList 等远程乐库来源',
-                      onTap: () {
-                        context.push('/settings/media_sources');
-                      },
-                    ),
-                    _buildDivider(),
-                    _buildListTile(
-                      icon: Icons.cleaning_services_rounded,
-                      iconBgColor: const Color(0xFFE17055),
-                      title: '清理数据',
-                      subtitle: '重置本地数据与清理缓存',
-                      onTap: () => _showClearDatabaseDialog(context),
                     ),
                   ]),
                   const SizedBox(height: 20),

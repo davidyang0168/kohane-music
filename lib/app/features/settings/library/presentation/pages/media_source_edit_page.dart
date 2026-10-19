@@ -34,7 +34,7 @@ class _MediaSourceEditPageState extends ConsumerState<MediaSourceEditPage> {
   bool _saving = false;
   bool _testing = false;
   RemoteFilenameStyle _filenameStyle = RemoteFilenameStyle.none;
-  bool _deepScan = true;
+  bool _deepScan = false;
   List<LyricsSource> _mediaPriority =
       List<LyricsSource>.from(kDefaultLyricsPriority);
   ExternalMediaMode _externalMediaMode = ExternalMediaMode.shared;
@@ -59,6 +59,7 @@ class _MediaSourceEditPageState extends ConsumerState<MediaSourceEditPage> {
       _externalMediaMode = e.externalMediaMode;
       _lyricsDirController.text = e.lyricsDir;
       _coverDirController.text = e.coverDir;
+      _deepScan = e.enableDeepScan;
     }
   }
 
@@ -436,6 +437,7 @@ class _MediaSourceEditPageState extends ConsumerState<MediaSourceEditPage> {
       externalMediaMode: _externalMediaMode,
       lyricsDir: _lyricsDirController.text.trim(),
       coverDir: _coverDirController.text.trim(),
+      enableDeepScan: _deepScan,
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     );

@@ -16,7 +16,7 @@ class OpenListScanFlow {
     BuildContext context,
     WidgetRef ref, {
     required String sourceId,
-    bool enableDeepScan = true,
+    bool enableDeepScan = false,
   }) async {
     final cancelled = _CancelFlag();
     _OpenListScanProgressController.reset();

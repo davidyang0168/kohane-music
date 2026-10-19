@@ -29,7 +29,8 @@ class AppDatabase {
   /// v5：songs.lyrics；media_sources.lyrics_priority（每服务器独立，与本地设置分离）
   ///
   /// v6：media_sources 封面优先级 + 外置目录模式/路径（与本地外置媒体逻辑对齐，数据独立）
-  static const int _databaseVersion = 6;
+  /// v7：media_sources.enable_deep_scan（保存后深扫，默认关闭）
+  static const int _databaseVersion = 7;
 
   Database? _db;
 
@@ -618,6 +619,13 @@ class AppDatabase {
         } catch (_) {}
       }
     }
+    if (oldVersion < 7) {
+      try {
+        await db.execute(
+          'ALTER TABLE media_sources ADD COLUMN enable_deep_scan INTEGER NOT NULL DEFAULT 0',
+        );
+      } catch (_) {}
+    }
   }
 
   /// songs 表增加来源字段（已有行视为本地）。
@@ -672,6 +680,9 @@ class AppDatabase {
         lyrics_dir TEXT NOT NULL DEFAULT '',
 
         cover_dir TEXT NOT NULL DEFAULT '',
+
+        -- 保存后是否深扫内嵌元数据（0/1）
+        enable_deep_scan INTEGER NOT NULL DEFAULT 0,
 
         created_at INTEGER NOT NULL,
 
