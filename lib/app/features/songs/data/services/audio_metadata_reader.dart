@@ -75,6 +75,40 @@ class AudioMetadataReader {
     }
   }
 
+  /// 从已有字节解析标签（远程 Range 读头后的前缀）。
+  Future<AudioMetadata> readFromBytes({
+    required Uint8List bytes,
+    required String extension,
+    int? modifiedTime,
+  }) async {
+    final format = switch (extension.toLowerCase()) {
+      'mp3' => Format.mp3,
+      'flac' => Format.flac,
+      _ => Format.unknow,
+    };
+
+    if (format == Format.unknow) {
+      throw UnsupportedError('不支持的音频格式: $extension');
+    }
+
+    final audioFile = AudioFile(bytes, format);
+    return AudioMetadata(
+      title: audioFile.getTitle(),
+      artist: audioFile.getArtist(),
+      album: audioFile.getAlbum(),
+      albumArtist: audioFile.getAlbumArtist(),
+      lyrics: audioFile.getLyric(),
+      comment: audioFile.getComment(),
+      genre: audioFile.getGenre(),
+      cover: audioFile.getCover(),
+      track: audioFile.getTrack(),
+      disc: audioFile.getCD(),
+      year: audioFile.getYear(),
+      encoder: audioFile.getEncoder(),
+      modifiedTime: modifiedTime,
+    );
+  }
+
   Future<AudioFile> _openAudioFile(String path, String extension) async {
     final bytes = await File(path).readAsBytes();
 

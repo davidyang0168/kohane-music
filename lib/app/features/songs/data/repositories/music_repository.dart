@@ -946,6 +946,14 @@ class MusicRepository {
   Future<SongModel?> getSongById(String id) {
     return _database.getSongById(id);
   }
+
+  /// 回写时长（毫秒字符串）。远程曲首次播放后补全列表展示。
+  Future<void> updateSongDuration({
+    required String id,
+    required String durationMs,
+  }) {
+    return _database.updateSongDuration(id: id, durationMs: durationMs);
+  }
 }
 
 /// 增量同步音乐库的结果统计。

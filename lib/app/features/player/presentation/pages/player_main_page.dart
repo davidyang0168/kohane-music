@@ -16,6 +16,8 @@ import '../../../songs/data/services/sidecar_media_resolver.dart';
 import '../../data/models/play_mode.dart';
 import '../providers/player_provider.dart';
 import '../widgets/landscape_player_controls.dart';
+import '../../../songs/data/services/song_cover_resolver.dart';
+import '../../../songs/data/services/song_lyrics_resolver.dart';
 import 'lyrics_page.dart';
 import 'music_player_page.dart';
 import 'player_queue_page.dart';
@@ -99,6 +101,10 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
 
     final token = [
       song.id,
+      song.sourceType,
+      song.sourceId ?? '',
+      // 表内已有歌词时 token 需带上，避免一直用旧空缓存
+      (song.lyrics ?? '').length.toString(),
       config?.mode.name ?? '',
       config?.lyricsDir ?? '',
       config?.coverDir ?? '',
@@ -110,10 +116,9 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
     }
     _liveLyricsToken = token;
 
-    SidecarMediaResolver.resolveLyrics(
-      audioPath: song.path,
-      extension: song.extension,
-    ).then((lyrics) {
+    // 统一解析：本地用全局优先级，OpenList 用该服务器独立优先级；结果写入 songs.lyrics
+    // 优先使用表内已缓存的 lyrics；仅在无缓存时按优先级解析并写回
+    SongLyricsResolver().resolveAndPersist(song, preferCached: true).then((lyrics) {
       if (!mounted || _liveLyricsToken != token) {
         return;
       }
@@ -499,14 +504,21 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
                   return null;
                 }
 
-                final String coverPath = song.coverThumbnailPath ?? '';
-
+                var coverPath = song.coverThumbnailPath ?? '';
+                if (coverPath.isEmpty || !await File(coverPath).exists()) {
+                  // 无缓存时再解析；有 cover_thumbnail_path 且文件存在则直接用
+                  coverPath =
+                      await SongCoverResolver().resolveAndPersist(
+                            song,
+                            preferCached: true,
+                          ) ??
+                          '';
+                }
                 if (coverPath.isEmpty) {
                   return null;
                 }
 
                 final file = File(coverPath);
-
                 if (!await file.exists()) {
                   return null;
                 }

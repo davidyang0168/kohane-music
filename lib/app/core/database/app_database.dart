@@ -18,8 +18,18 @@ class AppDatabase {
   /// - 全部 app_settings 默认记录在 [_onCreate] 一次性写入
   /// - 不再做增量 onUpgrade；开发机旧库走 [_onDowngrade] 空操作兼容
   ///
-  /// 之后若再改表结构，升到 v2 并在 onUpgrade 写迁移即可。
-  static const int _databaseVersion = 1;
+  /// v2：媒体库远程来源
+  /// - media_sources：OpenList 等服务器配置
+  /// - app_settings.library_media_source_filter：乐库换源过滤
+  ///
+  /// v3：songs 增加 source_type / source_id，支持远程曲目入库与播放
+  ///
+  /// v4：media_sources.filename_style 文件名解析策略（通用，默认不解析）
+  ///
+  /// v5：songs.lyrics；media_sources.lyrics_priority（每服务器独立，与本地设置分离）
+  ///
+  /// v6：media_sources 封面优先级 + 外置目录模式/路径（与本地外置媒体逻辑对齐，数据独立）
+  static const int _databaseVersion = 6;
 
   Database? _db;
 
@@ -87,6 +97,9 @@ class AppDatabase {
 
         cover_thumbnail_path TEXT,
 
+        -- 解析后的歌词正文（本地/远程统一落库；播放优先读此字段）
+        lyrics TEXT,
+
         file_created_at INTEGER,
 
         added_at INTEGER NOT NULL,
@@ -96,6 +109,12 @@ class AppDatabase {
         file_modified INTEGER,
 
         sort_order INTEGER NOT NULL DEFAULT 0,
+
+        -- local：本地文件；openlist：OpenList 远程
+        source_type TEXT NOT NULL DEFAULT 'local',
+
+        -- 远程来源时对应 media_sources.id；本地可为空
+        source_id TEXT,
 
         palette_version INTEGER NOT NULL DEFAULT 1,
 
@@ -411,6 +430,10 @@ class AppDatabase {
 
     await _insertExternalMediaDefaults(db);
 
+    // 媒体库远程来源（OpenList 等）
+    await _createMediaSourcesTable(db);
+    await _insertLibrarySourceFilterDefault(db);
+
     // ============================================================
     // 默认扫描目录
     // ============================================================
@@ -555,9 +578,127 @@ class AppDatabase {
     });
   }
 
-  /// 增量升级占位。当前为整合后的 v1，无迁移步骤。
+  /// 增量升级。
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
-    // no-op
+    if (oldVersion < 2) {
+      await _createMediaSourcesTable(db);
+      await _insertLibrarySourceFilterDefault(db);
+    }
+    if (oldVersion < 3) {
+      await _migrateSongsSourceColumns(db);
+    }
+    if (oldVersion < 4) {
+      try {
+        await db.execute(
+          "ALTER TABLE media_sources ADD COLUMN filename_style TEXT NOT NULL DEFAULT 'none'",
+        );
+      } catch (_) {
+        // 列已存在时忽略
+      }
+    }
+    if (oldVersion < 5) {
+      try {
+        await db.execute('ALTER TABLE songs ADD COLUMN lyrics TEXT');
+      } catch (_) {}
+      try {
+        await db.execute(
+          """ALTER TABLE media_sources ADD COLUMN lyrics_priority TEXT NOT NULL DEFAULT '["embedded","same_dir","config_dir"]'""",
+        );
+      } catch (_) {}
+    }
+    if (oldVersion < 6) {
+      for (final sql in [
+        """ALTER TABLE media_sources ADD COLUMN cover_priority TEXT NOT NULL DEFAULT '["embedded","same_dir","config_dir"]'""",
+        "ALTER TABLE media_sources ADD COLUMN external_media_mode TEXT NOT NULL DEFAULT 'shared'",
+        "ALTER TABLE media_sources ADD COLUMN lyrics_dir TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE media_sources ADD COLUMN cover_dir TEXT NOT NULL DEFAULT ''",
+      ]) {
+        try {
+          await db.execute(sql);
+        } catch (_) {}
+      }
+    }
+  }
+
+  /// songs 表增加来源字段（已有行视为本地）。
+  Future<void> _migrateSongsSourceColumns(Database db) async {
+    try {
+      await db.execute(
+        "ALTER TABLE songs ADD COLUMN source_type TEXT NOT NULL DEFAULT 'local'",
+      );
+    } catch (_) {
+      // 列已存在时忽略
+    }
+    try {
+      await db.execute('ALTER TABLE songs ADD COLUMN source_id TEXT');
+    } catch (_) {
+      // 列已存在时忽略
+    }
+  }
+
+  /// 媒体来源服务器配置表（OpenList 等）。
+  Future<void> _createMediaSourcesTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS media_sources (
+        id TEXT PRIMARY KEY,
+
+        name TEXT NOT NULL,
+
+        type TEXT NOT NULL,
+
+        base_url TEXT NOT NULL,
+
+        username TEXT NOT NULL DEFAULT '',
+
+        password TEXT NOT NULL DEFAULT '',
+
+        token TEXT NOT NULL DEFAULT '',
+
+        root_path TEXT NOT NULL DEFAULT '/',
+
+        enabled INTEGER NOT NULL DEFAULT 1,
+
+        filename_style TEXT NOT NULL DEFAULT 'none',
+
+        -- JSON 数组，如 ["embedded","same_dir","config_dir"]；与本地 app_settings 分离
+        lyrics_priority TEXT NOT NULL DEFAULT '["embedded","same_dir","config_dir"]',
+
+        cover_priority TEXT NOT NULL DEFAULT '["embedded","same_dir","config_dir"]',
+
+        -- shared | separate（本服务器外置目录模式）
+        external_media_mode TEXT NOT NULL DEFAULT 'shared',
+
+        -- 本服务器配置的外置歌词/封面目录（本机路径；空则回退全局设置）
+        lyrics_dir TEXT NOT NULL DEFAULT '',
+
+        cover_dir TEXT NOT NULL DEFAULT '',
+
+        created_at INTEGER NOT NULL,
+
+        updated_at INTEGER NOT NULL
+      )
+    ''');
+  }
+
+  /// 乐库「当前来源过滤」默认值。
+  Future<void> _insertLibrarySourceFilterDefault(Database db) async {
+    final rows = await db.query(
+      'app_settings',
+      where: 'key = ?',
+      whereArgs: ['library_media_source_filter'],
+      limit: 1,
+    );
+    if (rows.isNotEmpty) {
+      return;
+    }
+    await db.insert('app_settings', {
+      'key': 'library_media_source_filter',
+      'value': 'local',
+      'short_description': '乐库来源过滤',
+      'full_description':
+          '全部歌曲页当前选中的媒体来源：local 仅本地；all 全部；'
+          'source:{id} 指定 media_sources 中的服务器。',
+    });
   }
 
   /// 插入外置歌词/封面默认配置。

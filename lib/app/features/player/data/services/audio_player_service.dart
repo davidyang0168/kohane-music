@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:just_audio/just_audio.dart';
+import 'package:flutter/foundation.dart';
 
 /// just_audio 播放服务。
 ///
@@ -44,6 +45,12 @@ class AudioPlayerService {
 
   /// 当前歌曲索引。
   int? get currentIndex => _player.currentIndex;
+
+  /// 最近一次 setPlaylist 写入的源数量。
+  int _sequenceLength = 0;
+
+  /// 当前 just_audio 序列长度（可能小于逻辑队列：远程只解析当前曲）。
+  int get sequenceLength => _sequenceLength;
 
   /// 当前是否存在下一首。
   bool get hasNext => _player.hasNext;
@@ -100,6 +107,7 @@ class AudioPlayerService {
   /// 就从 C 开始。
   Future<void> setPlaylist({
     required List<String> filePaths,
+    List<Map<String, String>?>? httpHeaders,
     required int initialIndex,
     Duration initialPosition = Duration.zero,
   }) async {
@@ -111,19 +119,44 @@ class AudioPlayerService {
       throw RangeError.index(initialIndex, filePaths, 'initialIndex');
     }
 
-    final sources = filePaths
-        .map((path) {
-          return AudioSource.file(path);
-        })
-        .toList(growable: false);
+    final sources = <AudioSource>[];
+    for (var i = 0; i < filePaths.length; i++) {
+      final headers =
+          httpHeaders != null && i < httpHeaders.length ? httpHeaders[i] : null;
+      final path = filePaths[i];
+      final isHttp =
+          path.startsWith('http://') || path.startsWith('https://');
+      debugPrint(
+        '[KohanePlay] setPlaylist[$i] isHttp=$isHttp '
+        'hasAuth=${headers != null && headers.containsKey('Authorization')} '
+        'uri=$path',
+      );
+      sources.add(_audioSourceFromPath(path, headers: headers));
+    }
 
-    await _player.setAudioSources(
-      sources,
-      initialIndex: initialIndex,
-      initialPosition: initialPosition,
-      // useLazyPreparation: true,
-      shuffleOrder: DefaultShuffleOrder(),
+    debugPrint(
+      '[KohanePlay] setAudioSources count=${sources.length} '
+      'initialIndex=$initialIndex initialPosition=$initialPosition',
     );
+    try {
+      _sequenceLength = sources.length;
+      await _player.setAudioSources(
+        sources,
+        initialIndex: initialIndex,
+        initialPosition: initialPosition,
+        // useLazyPreparation: true,
+        shuffleOrder: DefaultShuffleOrder(),
+      );
+      final dur = _player.duration;
+      debugPrint(
+        '[KohanePlay] setAudioSources done duration=$dur '
+        'index=${_player.currentIndex}',
+      );
+    } catch (e, st) {
+      debugPrint('[KohanePlay] setAudioSources FAILED: $e');
+      debugPrint('[KohanePlay] stack: $st');
+      rethrow;
+    }
   }
 
   // =================================================================
@@ -131,13 +164,45 @@ class AudioPlayerService {
   // =================================================================
 
   /// 在指定索引插入一首歌。
-  Future<void> insertFile(int index, String filePath) {
-    return _player.insertAudioSource(index, AudioSource.file(filePath));
+  ///
+  /// [filePath] 可为本地路径或 http(s) 直链。
+  Future<void> insertFile(
+    int index,
+    String filePath, {
+    Map<String, String>? headers,
+  }) {
+    return _player.insertAudioSource(
+      index,
+      _audioSourceFromPath(filePath, headers: headers),
+    );
   }
 
   /// 在播放列表末尾追加一首歌。
-  Future<void> addFile(String filePath) {
-    return _player.addAudioSource(AudioSource.file(filePath));
+  ///
+  /// [filePath] 可为本地路径或 http(s) 直链。
+  Future<void> addFile(String filePath, {Map<String, String>? headers}) {
+    return _player.addAudioSource(
+      _audioSourceFromPath(filePath, headers: headers),
+    );
+  }
+
+  /// 本地路径 → file；http(s) → uri 流式播放（可带鉴权头）。
+  AudioSource _audioSourceFromPath(
+    String path, {
+    Map<String, String>? headers,
+  }) {
+    final p = path.trim();
+    if (p.startsWith('http://') || p.startsWith('https://')) {
+      // 网易云等 CDN 签名参数里的 '+' 不能被当成空格。
+      // Uri.parse 会把 query 中的 + 解成 space，导致 Source error。
+      final uri = Uri.parse(p.replaceAll('+', '%2B'));
+      debugPrint('[KohanePlay] AudioSource.uri $uri');
+      return AudioSource.uri(
+        uri,
+        headers: headers,
+      );
+    }
+    return AudioSource.file(p);
   }
 
   /// 从播放列表移除指定索引的歌曲。

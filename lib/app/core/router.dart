@@ -17,8 +17,11 @@ import '../features/playlists/presentation/pages/playlist_page.dart';
 import '../features/settings/presentation/pages/about_page.dart';
 import '../features/settings/lyrics/presentation/pages/lyric_settings_page.dart';
 import '../features/settings/library/presentation/pages/external_media_settings_page.dart';
+import '../features/settings/library/presentation/pages/media_source_edit_page.dart';
+import '../features/settings/library/presentation/pages/media_sources_page.dart';
 import '../features/settings/library/presentation/pages/repair_index_page.dart';
 import '../features/settings/library/presentation/pages/scan_directories_page.dart';
+import '../features/settings/library/data/models/media_source_model.dart';
 import '../features/settings/presentation/pages/settings_page.dart';
 import '../features/settings/statistics/presentation/pages/statistics_page.dart';
 import '../features/settings/sync/presentation/pages/sync_settings_page.dart';
@@ -219,6 +222,22 @@ List<StatefulShellBranch> _branchesRoutes = [
             path: 'external_media',
             builder: (context, state) => const ExternalMediaSettingsPage(),
           ),
+          // 媒体库服务器（OpenList 等）
+          GoRoute(
+            path: 'media_sources',
+            builder: (context, state) => const MediaSourcesPage(),
+            routes: [
+              GoRoute(
+                path: 'edit',
+                builder: (context, state) {
+                  final existing = state.extra is MediaSourceModel
+                      ? state.extra as MediaSourceModel
+                      : null;
+                  return MediaSourceEditPage(existing: existing);
+                },
+              ),
+            ],
+          ),
           // 修复索引
           GoRoute(
             path: 'repair_index',
@@ -278,7 +297,12 @@ class AppRouter {
   /// 首次 redirect 执行前该值为 null。
   static String? _lastRedirectLocation;
 
+  /// 根导航 Key：无 BuildContext 时（如播放器）可用于 Toast。
+  static final GlobalKey<NavigatorState> rootNavigatorKey =
+      GlobalKey<NavigatorState>();
+
   static final GoRouter router = GoRouter(
+    navigatorKey: rootNavigatorKey,
     // 初始加载页面
     initialLocation: '/home',
 

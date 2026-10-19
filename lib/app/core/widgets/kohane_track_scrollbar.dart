@@ -102,7 +102,9 @@ class _KohaneTrackScrollbarState extends State<KohaneTrackScrollbar> {
   /// 全局坐标 → 列表偏移（按滑块中心映射，拖动更跟手）。
   void _handleGlobalTouch(Offset globalPosition) {
     if (!widget.controller.hasClients) return;
-    final maxScroll = widget.controller.position.maxScrollExtent;
+    final ScrollPosition position = widget.controller.position;
+    if (!position.hasContentDimensions) return;
+    final maxScroll = position.maxScrollExtent;
     if (maxScroll <= 0) return;
 
     final RenderBox? renderBox =
@@ -190,11 +192,18 @@ class _KohaneTrackScrollbarState extends State<KohaneTrackScrollbar> {
       return const SizedBox.shrink();
     }
 
+    // 首帧 / 列表尚未 layout 时 pixels 与 maxScrollExtent 可能为 null，
+    // 直接读 maxScrollExtent 会触发 Null check operator（log 已复现）。
+    final ScrollPosition position = widget.controller.position;
+    if (!position.hasContentDimensions) {
+      return const SizedBox.shrink();
+    }
+
     final Color primaryColor = widget.themeColor ?? const Color(0xFF6C5CE7);
     final Color accentColor = widget.secondaryColor ?? const Color(0xFFA29BFE);
 
-    final double maxScroll = widget.controller.position.maxScrollExtent;
-    final double currentScroll = widget.controller.offset.clamp(
+    final double maxScroll = position.maxScrollExtent;
+    final double currentScroll = position.pixels.clamp(
       0.0,
       maxScroll > 0 ? maxScroll : 1.0,
     );

@@ -1,0 +1,198 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../../../core/theme/app_colors.dart';
+import '../../../../../core/widgets/kohane_toast.dart';
+import '../../../../songs/presentation/providers/song_list_provider.dart';
+import '../../presentation/providers/media_source_provider.dart';
+import 'openlist_sync_service.dart';
+
+/// OpenList 媒体源扫描流程（进度弹窗 + 快扫/深扫）。
+class OpenListScanFlow {
+  OpenListScanFlow._();
+
+  static Future<void> run(
+    BuildContext context,
+    WidgetRef ref, {
+    required String sourceId,
+    bool enableDeepScan = true,
+  }) async {
+    final cancelled = _CancelFlag();
+    _OpenListScanProgressController.reset();
+    _OpenListScanProgressController.attachCancel(cancelled);
+
+    if (!context.mounted) return;
+    _showProgressDialog(context);
+
+    try {
+      final service = ref.read(openListSyncServiceProvider);
+      final result = await service.syncSource(
+        sourceId,
+        enableDeepScan: enableDeepScan,
+        isCancelled: () => cancelled.value,
+        onProgress: (p) {
+          _OpenListScanProgressController.apply(p);
+        },
+      );
+
+      if (cancelled.value) {
+        if (context.mounted) {
+          Navigator.of(context, rootNavigator: true).pop();
+          KohaneToast.info(context, '已取消扫描');
+        }
+        return;
+      }
+
+      PaintingBinding.instance.imageCache
+        ..clear()
+        ..clearLiveImages();
+      ref.invalidate(songsProvider);
+      ref.invalidate(mediaSourcesProvider);
+
+      if (context.mounted) {
+        Navigator.of(context, rootNavigator: true).pop();
+        KohaneToast.success(
+          context,
+          '同步完成：${result.songCount} 首'
+          '${enableDeepScan ? '（元数据 ${result.deepOk}，跳过 ${result.deepSkip}）' : ''}',
+          duration: const Duration(seconds: 5),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        Navigator.of(context, rootNavigator: true).pop();
+        KohaneToast.error(
+          context,
+          e.toString().replaceFirst('Exception: ', ''),
+        );
+      }
+    } finally {
+      _OpenListScanProgressController.detachCancel();
+    }
+  }
+
+  static void _showProgressDialog(BuildContext context) {
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => const _OpenListScanProgressDialog(),
+    );
+  }
+}
+
+class _CancelFlag {
+  bool value = false;
+}
+
+class _OpenListScanProgressController {
+  static final phase = ValueNotifier<String>('listing');
+  static final message = ValueNotifier<String>('准备扫描...');
+  static final current = ValueNotifier<int>(0);
+  static final total = ValueNotifier<int>(0);
+  static _CancelFlag? _cancel;
+
+  static void reset() {
+    phase.value = 'listing';
+    message.value = '准备扫描...';
+    current.value = 0;
+    total.value = 0;
+  }
+
+  static void attachCancel(_CancelFlag flag) {
+    _cancel = flag;
+  }
+
+  static void detachCancel() {
+    _cancel = null;
+  }
+
+  static void cancel() {
+    _cancel?.value = true;
+  }
+
+  static void apply(OpenListSyncProgress p) {
+    phase.value = p.phase;
+    message.value = p.message;
+    current.value = p.current;
+    total.value = p.total;
+  }
+}
+
+class _OpenListScanProgressDialog extends StatelessWidget {
+  const _OpenListScanProgressDialog();
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      title: const Text(
+        '扫描媒体服务器',
+        style: TextStyle(fontWeight: FontWeight.bold),
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ValueListenableBuilder<String>(
+            valueListenable: _OpenListScanProgressController.phase,
+            builder: (context, phase, _) {
+              final determinate = phase == 'deep' || phase == 'done';
+              return ValueListenableBuilder<int>(
+                valueListenable: _OpenListScanProgressController.current,
+                builder: (context, done, _) {
+                  return ValueListenableBuilder<int>(
+                    valueListenable: _OpenListScanProgressController.total,
+                    builder: (context, total, _) {
+                      return LinearProgressIndicator(
+                        value: determinate && total > 0 ? done / total : null,
+                        color: const Color(0xFF6C5CE7),
+                        backgroundColor: context.appColors.divider,
+                      );
+                    },
+                  );
+                },
+              );
+            },
+          ),
+          const SizedBox(height: 16),
+          ValueListenableBuilder<String>(
+            valueListenable: _OpenListScanProgressController.message,
+            builder: (context, msg, _) {
+              return Text(
+                msg,
+                style: const TextStyle(fontSize: 13, color: Color(0xFF636E72)),
+              );
+            },
+          ),
+          const SizedBox(height: 8),
+          ValueListenableBuilder<int>(
+            valueListenable: _OpenListScanProgressController.current,
+            builder: (context, done, _) {
+              return ValueListenableBuilder<int>(
+                valueListenable: _OpenListScanProgressController.total,
+                builder: (context, total, _) {
+                  if (total <= 0) return const SizedBox.shrink();
+                  return Text(
+                    '$done / $total',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: Color(0xFF636E72),
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () {
+            _OpenListScanProgressController.cancel();
+          },
+          child: const Text('取消'),
+        ),
+      ],
+    );
+  }
+}

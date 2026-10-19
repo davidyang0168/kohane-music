@@ -252,6 +252,16 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                     ),
                     _buildDivider(),
                     _buildListTile(
+                      icon: Icons.cloud_rounded,
+                      iconBgColor: const Color(0xFF0984E3),
+                      title: '媒体库服务器',
+                      subtitle: '添加 OpenList 等远程乐库来源',
+                      onTap: () {
+                        context.push('/settings/media_sources');
+                      },
+                    ),
+                    _buildDivider(),
+                    _buildListTile(
                       icon: Icons.folder_special_rounded,
                       iconBgColor: const Color(0xFF00B894),
                       title: '外置歌词与封面',

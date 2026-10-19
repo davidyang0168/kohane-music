@@ -1,6 +1,10 @@
 import 'dart:async';
 import 'package:audio_service/audio_service.dart' hide PlaybackState;
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:kohane/app/core/router.dart';
+import 'package:kohane/app/core/widgets/kohane_toast.dart';
+import '../../../songs/data/services/media_playback_resolver.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:just_audio/just_audio.dart';
@@ -518,6 +522,12 @@ class PlayerController extends Notifier<PlaybackState?> {
       if (playerState.processingState == ProcessingState.completed) {
         final mode = ref.read(playModeProvider);
 
+        // 逻辑队列：播放器只有一首，必须由 App 推进下一首。
+        if (_isLogicalQueueMode(current)) {
+          unawaited(_onLogicalTrackCompleted(current, mode));
+          return;
+        }
+
         if (mode == PlayMode.singleLoop) {
           _startNewPlayStatisticsSession();
         } else if (mode == PlayMode.sequence || mode == PlayMode.shuffle) {
@@ -572,6 +582,12 @@ class PlayerController extends Notifier<PlaybackState?> {
         return;
       }
 
+      // 逻辑队列模式：播放器序列只有当前一首，just_audio 索引恒为 0，
+      // 不能用来改 state.currentIndex（否则选中态永远停在队首）。
+      if (_isLogicalQueueMode(current)) {
+        return;
+      }
+
       if (index < 0 || index >= current.queue.length) {
         return;
       }
@@ -590,7 +606,7 @@ class PlayerController extends Notifier<PlaybackState?> {
 
     _errorSubscription = _audioPlayer.errorStream.listen((error) {
       debugPrint(
-        'just_audio 播放错误: '
+        '[KohanePlay] just_audio errorStream '
         'code=${error.code}, '
         'message=${error.message}, '
         'index=${error.index}',
@@ -642,14 +658,24 @@ class PlayerController extends Notifier<PlaybackState?> {
     _startNewPlayStatisticsSession();
 
     try {
-      final paths = await _getSongPaths(restoredState.queue);
+      // 与 play() 一致：只解析当前曲，避免启动时对远程队列逐首 fs/get。
+      final idx = restoredState.currentIndex.clamp(
+        0,
+        restoredState.queue.length - 1,
+      );
+      final focusId = restoredState.queue[idx];
+      debugPrint(
+        '[KohanePlay] _restore resolve ONLY current index=$idx id=$focusId',
+      );
+      final playables = await _getSongPlayables([focusId]);
+      final paths = playables.paths;
 
       if (!ref.mounted || operationId != _operationId) {
         return;
       }
 
-      if (paths.length != restoredState.queue.length) {
-        debugPrint('恢复播放列表失败：部分歌曲不存在');
+      if (paths.isEmpty) {
+        debugPrint('恢复播放列表失败：当前歌曲不存在');
 
         state = restoredState.copyWith(isPlaying: false);
 
@@ -658,7 +684,8 @@ class PlayerController extends Notifier<PlaybackState?> {
 
       await _audioPlayer.setPlaylist(
         filePaths: paths,
-        initialIndex: restoredState.currentIndex,
+        httpHeaders: playables.headers,
+        initialIndex: 0,
         initialPosition: Duration(milliseconds: restoredState.positionMs),
       );
 
@@ -686,29 +713,78 @@ class PlayerController extends Notifier<PlaybackState?> {
       }
 
       state = restoredState.copyWith(isPlaying: false);
+      _notifyPlayFailure(e);
     }
   }
+
+  // =================================================================
+  // 播放失败提示
+  // =================================================================
+
+  /// 播放/解析失败时提示用户（不抛未处理异常）。
+  void _notifyPlayFailure(Object error) {
+    final message = mediaSourceErrorMessage(error);
+    debugPrint('[KohanePlay] play failure toast: $message');
+    final ctx = AppRouter.rootNavigatorKey.currentContext;
+    if (ctx != null && ctx.mounted) {
+      KohaneToast.error(ctx, message);
+    }
+  }
+
 
   // =================================================================
   // 获取歌曲文件路径
   // =================================================================
 
-  Future<List<String>> _getSongPaths(List<String> songIds) async {
+  Future<({List<String> paths, List<Map<String, String>?> headers})>
+  _getSongPlayables(List<String> songIds) async {
     final repository = MusicRepository();
+    final resolver = MediaPlaybackResolver();
 
     final paths = <String>[];
+    final headers = <Map<String, String>?>[];
+
+    debugPrint(
+      '[KohanePlay] _getSongPlayables count=${songIds.length} ids=$songIds',
+    );
 
     for (final songId in songIds) {
       final song = await repository.getSongById(songId);
 
       if (song == null || song.path.trim().isEmpty) {
+        debugPrint('[KohanePlay] song missing or empty path id=$songId');
         throw StateError('找不到歌曲文件: $songId');
       }
 
-      paths.add(song.path);
+      debugPrint(
+        '[KohanePlay] resolve song id=$songId '
+        'sourceType=${song.sourceType} sourceId=${song.sourceId} '
+        'path=${song.path}',
+      );
+
+      // 本地：文件路径；OpenList：http(s) 直链 + Authorization。
+      try {
+        final media = await resolver.resolve(song);
+        debugPrint(
+          '[KohanePlay] resolved uri=${media.uri} '
+          'hasHeaders=${media.headers != null} '
+          'isNetwork=${media.isNetwork}',
+        );
+        paths.add(media.uri);
+        headers.add(media.headers);
+      } catch (e, st) {
+        debugPrint('[KohanePlay] resolve FAILED id=$songId error=$e');
+        debugPrint('[KohanePlay] stack: $st');
+        rethrow;
+      }
     }
 
-    return paths;
+    return (paths: paths, headers: headers);
+  }
+
+  Future<List<String>> _getSongPaths(List<String> songIds) async {
+    final r = await _getSongPlayables(songIds);
+    return r.paths;
   }
 
   // =================================================================
@@ -821,7 +897,33 @@ class PlayerController extends Notifier<PlaybackState?> {
       source: request.source,
     );
 
-    final paths = await _getSongPaths(request.songIds);
+    // 日志证据：对整队 272 首逐个 fs/get 会卡死点播。
+    // 只解析当前要播的一首；队列 ID 仍完整保存在 state。
+    final focusId = request.songIds[request.index];
+    debugPrint(
+      '[KohanePlay] play() resolve ONLY current '
+      'index=${request.index} id=$focusId queueLen=${request.songIds.length}',
+    );
+
+    late final ({List<String> paths, List<Map<String, String>?> headers})
+        playables;
+    try {
+      playables = await _getSongPlayables([focusId]);
+    } catch (e, st) {
+      debugPrint('[KohanePlay] play() resolve FAILED: $e');
+      debugPrint('[KohanePlay] stack: $st');
+      if (ref.mounted && operationId == _operationId) {
+        state = newState.copyWith(isPlaying: false);
+        _notifyPlayFailure(e);
+      }
+      return;
+    }
+
+    final paths = playables.paths;
+    debugPrint(
+      '[KohanePlay] play() resolve done paths=${paths.length} '
+      'uri=${paths.isNotEmpty ? paths.first : "empty"}',
+    );
 
     if (!ref.mounted || operationId != _operationId) {
       return;
@@ -832,13 +934,17 @@ class PlayerController extends Notifier<PlaybackState?> {
     try {
       await _audioPlayer.setPlaylist(
         filePaths: paths,
-        initialIndex: request.index,
+        httpHeaders: playables.headers,
+        initialIndex: 0,
         initialPosition: Duration.zero,
       );
+      debugPrint('[KohanePlay] play() setPlaylist ok (single current track)');
 
       if (!ref.mounted || operationId != _operationId) {
         return;
       }
+
+      unawaited(_persistDurationIfNeeded(focusId));
 
       // >>> 同步系统播放栏队列。
       unawaited(_syncSystemQueue(request.songIds));
@@ -850,6 +956,14 @@ class PlayerController extends Notifier<PlaybackState?> {
       }
 
       state = newState.copyWith(isPlaying: true, positionMs: 0);
+    } catch (e, st) {
+      debugPrint('[KohanePlay] play() setPlaylist/apply FAILED: $e');
+      debugPrint('[KohanePlay] stack: $st');
+      if (ref.mounted && operationId == _operationId) {
+        state = newState.copyWith(isPlaying: false);
+        _notifyPlayFailure(e);
+      }
+      return;
     } finally {
       _releaseGuard(guard);
     }
@@ -900,7 +1014,12 @@ class PlayerController extends Notifier<PlaybackState?> {
         return;
       }
 
-      await _audioPlayer.insertFile(insertIndex, song.path);
+      final playable = await MediaPlaybackResolver().resolve(song);
+      await _audioPlayer.insertFile(
+        insertIndex,
+        playable.uri,
+        headers: playable.headers,
+      );
 
       // >>> 同步系统播放栏队列。
       AudioServiceInitializer.handler.insertItem(
@@ -959,7 +1078,8 @@ class PlayerController extends Notifier<PlaybackState?> {
         return;
       }
 
-      await _audioPlayer.addFile(song.path);
+      final playable = await MediaPlaybackResolver().resolve(song);
+      await _audioPlayer.addFile(playable.uri, headers: playable.headers);
 
       // >>> 同步系统播放栏队列。
       AudioServiceInitializer.handler.addItem(_buildMediaItem(song));
@@ -996,11 +1116,10 @@ class PlayerController extends Notifier<PlaybackState?> {
     return song;
   }
 
-  /// 获取单首歌曲的文件路径。
+  /// 获取单首歌曲的可播放路径（本地文件或 http 直链）。
   Future<String> _getSingleSongPath(String songId) async {
     final song = await _getSingleSong(songId);
-
-    return song.path;
+    return MediaPlaybackResolver().resolvePlayablePath(song);
   }
 
   // =================================================================
@@ -1067,6 +1186,10 @@ class PlayerController extends Notifier<PlaybackState?> {
       return;
     }
 
+    if (index < 0 || index >= current.queue.length) {
+      return;
+    }
+
     // completed 状态下 just_audio 的 playing 仍是 true，
     // seek 到新索引后会自动续播；
     // 此时用户主动切歌应视为播放意图，不能保持暂停。
@@ -1090,31 +1213,74 @@ class PlayerController extends Notifier<PlaybackState?> {
     var switched = false;
 
     try {
-      for (var attempt = 0; attempt < 5 && !switched; attempt++) {
-        if (_audioPlayer.playerState.processingState ==
-            ProcessingState.loading) {
-          // 等 loading 结束再 seek，否则这次 seek 会被静默忽略。
-          await _audioPlayer.playerStateStream
-              .firstWhere((s) => s.processingState != ProcessingState.loading)
-              .timeout(
-                const Duration(seconds: 3),
-                onTimeout: () => _audioPlayer.playerState,
-              );
+      // 播放器可能只有「当前一首」源（远程队列避免预解析整队）。
+      // 逻辑索引与 just_audio 索引不一致时，按 songId 重新 setPlaylist。
+      final sequenceLen = _audioPlayer.sequenceLength;
+      final needResolveSource =
+          sequenceLen <= 1 || index >= sequenceLen;
+
+      if (needResolveSource) {
+        final songId = current.queue[index];
+        debugPrint(
+          '[KohanePlay] _playIndexSafely resolve on demand '
+          'logicalIndex=$index id=$songId sequenceLen=$sequenceLen',
+        );
+        try {
+          final playables = await _getSongPlayables([songId]);
+          if (!ref.mounted || operationId != _operationId) {
+            return;
+          }
+          await _audioPlayer.setPlaylist(
+            filePaths: playables.paths,
+            httpHeaders: playables.headers,
+            initialIndex: 0,
+            initialPosition: Duration.zero,
+          );
+          unawaited(_persistDurationIfNeeded(songId));
+          switched = true;
+        } catch (e, st) {
+          debugPrint('[KohanePlay] _playIndexSafely resolve FAILED: $e');
+          debugPrint('[KohanePlay] stack: $st');
+          if (ref.mounted && operationId == _operationId) {
+            state = current.copyWith(isPlaying: false);
+            _notifyPlayFailure(e);
+          }
+          return;
         }
-
-        if (play) {
-          await _audioPlayer.playAt(index);
-        } else {
-          await _audioPlayer.seekTo(index);
+        if (play || wasCompleted || current.isPlaying) {
+          unawaited(
+            _audioPlayer.play().catchError((Object e) {
+              debugPrint('[KohanePlay] play after index switch failed: $e');
+            }),
+          );
         }
+      } else {
+        for (var attempt = 0; attempt < 5 && !switched; attempt++) {
+          if (_audioPlayer.playerState.processingState ==
+              ProcessingState.loading) {
+            // 等 loading 结束再 seek，否则这次 seek 会被静默忽略。
+            await _audioPlayer.playerStateStream
+                .firstWhere((s) => s.processingState != ProcessingState.loading)
+                .timeout(
+                  const Duration(seconds: 3),
+                  onTimeout: () => _audioPlayer.playerState,
+                );
+          }
 
-        // seek 返回不代表索引已切换（loading 期间可能被静默忽略），
-        // 以 currentIndex 实际变化为准。
-        switched = _audioPlayer.currentIndex == index;
+          if (play) {
+            await _audioPlayer.playAt(index);
+          } else {
+            await _audioPlayer.seekTo(index);
+          }
 
-        if (!switched) {
-          // 切换没有生效（例如正好撞上 loading），稍后重试。
-          await Future<void>.delayed(const Duration(milliseconds: 200));
+          // seek 返回不代表索引已切换（loading 期间可能被静默忽略），
+          // 以 currentIndex 实际变化为准。
+          switched = _audioPlayer.currentIndex == index;
+
+          if (!switched) {
+            // 切换没有生效（例如正好撞上 loading），稍后重试。
+            await Future<void>.delayed(const Duration(milliseconds: 200));
+          }
         }
       }
 
@@ -1159,6 +1325,36 @@ class PlayerController extends Notifier<PlaybackState?> {
   ///
   /// isPlaying 默认取 just_audio 的实际播放状态，
   /// 这样随机顺序耗尽后切歌（playing 仍是 true）能正确记录为播放中。
+
+  /// 播放器已解析到真实时长时，补写到 songs.duration（仅当库中为 0/空）。
+  Future<void> _persistDurationIfNeeded(String songId) async {
+    try {
+      // 部分源 duration 在 setAudioSources 后稍晚才就绪
+      var dur = _audioPlayer.duration;
+      if (dur == null || dur.inMilliseconds <= 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+        dur = _audioPlayer.duration;
+      }
+      if (dur == null || dur.inMilliseconds <= 0) {
+        return;
+      }
+      final repo = MusicRepository();
+      final song = await repo.getSongById(songId);
+      if (song == null) {
+        return;
+      }
+      final existing = int.tryParse(song.duration) ?? 0;
+      if (existing > 0) {
+        return;
+      }
+      final ms = dur.inMilliseconds.toString();
+      await repo.updateSongDuration(id: songId, durationMs: ms);
+      debugPrint('[KohanePlay] duration persisted id=$songId ms=$ms');
+    } catch (e) {
+      debugPrint('[KohanePlay] duration persist failed: $e');
+    }
+  }
+
   Future<void> _applyIndexSwitch(int index, {bool? isPlaying}) async {
     final current = state;
 
@@ -1303,7 +1499,9 @@ class PlayerController extends Notifier<PlaybackState?> {
   // 重新加载当前歌曲
   // =================================================================
   Future<void> _reloadCurrentSongAndPlay(PlaybackState current) async {
-    final paths = await _getSongPaths(current.queue);
+    final idx = current.currentIndex.clamp(0, current.queue.length - 1);
+    final playables = await _getSongPlayables([current.queue[idx]]);
+    final paths = playables.paths;
 
     if (!ref.mounted) {
       return;
@@ -1319,7 +1517,8 @@ class PlayerController extends Notifier<PlaybackState?> {
     try {
       await _audioPlayer.setPlaylist(
         filePaths: paths,
-        initialIndex: current.currentIndex,
+        httpHeaders: playables.headers,
+        initialIndex: 0,
         initialPosition: Duration(milliseconds: current.positionMs),
       );
 
@@ -1462,6 +1661,12 @@ class PlayerController extends Notifier<PlaybackState?> {
   /// 随机顺序播完后 just_audio 不会再生成新的随机顺序，
   /// hasNext 会一直为 false。这里重新洗牌后继续播放。
   Future<void> _nextShuffle() async {
+    final current = state;
+    if (current != null && _isLogicalQueueMode(current)) {
+      await _nextShuffleLogical(play: false);
+      return;
+    }
+
     if (!_audioPlayer.hasNext) {
       // 随机顺序耗尽：重新洗牌。
       // 当前歌曲会排在新顺序的队首，洗完后一定有下一首。
@@ -1528,6 +1733,11 @@ class PlayerController extends Notifier<PlaybackState?> {
   /// 点击下一首可能正好撞上自动切歌，
   /// 用旧索引计算下一首会切回正在自动切换的那首歌。
   int _latestIndex(PlaybackState current) {
+    // 逻辑队列下 just_audio 索引恒为 0，必须用 state 的逻辑索引。
+    if (_isLogicalQueueMode(current)) {
+      return current.currentIndex;
+    }
+
     final index = _audioPlayer.currentIndex;
 
     if (index != null && index >= 0 && index < current.queue.length) {
@@ -1535,6 +1745,64 @@ class PlayerController extends Notifier<PlaybackState?> {
     }
 
     return current.currentIndex;
+  }
+
+  /// 播放器序列长度 < 逻辑队列：只挂了当前曲（远程避免整队预解析）。
+  bool _isLogicalQueueMode(PlaybackState current) {
+    final seq = _audioPlayer.sequenceLength;
+    return seq > 0 && seq < current.queue.length;
+  }
+
+  /// 逻辑队列下当前曲播完：按播放模式推进。
+  Future<void> _onLogicalTrackCompleted(
+    PlaybackState current,
+    PlayMode mode,
+  ) async {
+    switch (mode) {
+      case PlayMode.singleLoop:
+        _startNewPlayStatisticsSession();
+        await _playIndexSafely(current.currentIndex, play: true);
+        return;
+      case PlayMode.loop:
+        await _playIndexSafely(
+          (current.currentIndex + 1) % current.queue.length,
+          play: true,
+        );
+        return;
+      case PlayMode.sequence:
+        final nextIndex = current.currentIndex + 1;
+        if (nextIndex >= current.queue.length) {
+          await _handleCompleted();
+          return;
+        }
+        await _playIndexSafely(nextIndex, play: true);
+        return;
+      case PlayMode.shuffle:
+        await _nextShuffleLogical(play: true);
+        return;
+    }
+  }
+
+  /// 逻辑队列下的随机下一首（不依赖 just_audio 多源随机顺序）。
+  Future<void> _nextShuffleLogical({bool play = true}) async {
+    final current = state;
+    if (current == null || current.queue.isEmpty) {
+      return;
+    }
+    if (current.queue.length == 1) {
+      await _playIndexSafely(0, play: play);
+      return;
+    }
+    // 简单随机：尽量不连播同一首
+    final cur = current.currentIndex;
+    var next = cur;
+    for (var i = 0; i < 8 && next == cur; i++) {
+      next = DateTime.now().microsecondsSinceEpoch % current.queue.length;
+    }
+    if (next == cur) {
+      next = (cur + 1) % current.queue.length;
+    }
+    await _playIndexSafely(next, play: play);
   }
 
   // =================================================================
@@ -1545,6 +1813,20 @@ class PlayerController extends Notifier<PlaybackState?> {
     final current = state;
 
     if (current == null || current.queue.isEmpty) {
+      return;
+    }
+
+    // 逻辑队列：按 state 索引切上一首（或从头）。
+    if (_isLogicalQueueMode(current)) {
+      final idx = _latestIndex(current);
+      final position = _audioPlayer.position;
+      // 超过 3 秒回本曲开头，否则上一首（与常见播放器一致）
+      if (position.inMilliseconds > 3000) {
+        await _audioPlayer.seek(Duration.zero);
+        return;
+      }
+      final prev = idx <= 0 ? current.queue.length - 1 : idx - 1;
+      await _playIndexSafely(prev, play: false);
       return;
     }
 

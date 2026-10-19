@@ -5,6 +5,9 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../../core/widgets/kohane_action_sheet.dart';
 import '../../../../core/widgets/kohane_edge_sidebar.dart';
 import '../../../../core/widgets/kohane_loading.dart';
+import '../../../../core/widgets/kohane_toast.dart';
+import '../../../settings/library/data/models/media_source_model.dart';
+import '../../../settings/library/presentation/providers/media_source_provider.dart';
 import '../../data/models/song_model.dart';
 import '../../data/models/song_sort_rule.dart';
 import '../../data/models/song_source.dart';
@@ -25,6 +28,10 @@ class SongListPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final songs = ref.watch(songsProvider);
+    final filter =
+        ref.watch(librarySourceFilterProvider).value ?? LibrarySourceFilter.local;
+    final sources =
+        ref.watch(mediaSourcesProvider).value ?? const <MediaSourceModel>[];
 
     // 用边缘手势侧边栏包裹：
     // 左右边缘滑动可拖出侧边栏，
@@ -41,7 +48,10 @@ class SongListPage extends ConsumerWidget {
           body: Center(
             child: Text(
               '加载失败：$error',
-              style: TextStyle(fontSize: 14.sp, color: context.appColors.secondaryText),
+              style: TextStyle(
+                fontSize: 14.sp,
+                color: context.appColors.secondaryText,
+              ),
             ),
           ),
         ),
@@ -54,17 +64,31 @@ class SongListPage extends ConsumerWidget {
             ref.watch(librarySortRuleProvider).value,
           );
 
+          // MVP：曲目尚未按 source 入库，远程源下列表为空；
+          // 本地 / 全部 显示现有本地曲库。
+          final visibleList = _filterSongsForSource(list, filter);
+          final sourceLabel = _sourceLabel(filter, sources);
+
           return SongListScreen(
             title: '全部歌曲',
-            description: '本地音乐库与高品质音频收藏',
+            description: filter.isLocal
+                ? '本地音乐库与高品质音频收藏'
+                : filter.isAll
+                    ? '全部来源曲目'
+                    : '远程 OpenList 曲目（可点播放 stream）',
             source: SongSource(type: SongSourceType.library), // 本地音乐库类型
-            songList: list,
+            songList: visibleList,
             showBackButton: false,
             headerIcon: Icons.library_music_rounded,
 
             // 顶栏直接显示当前排序规则（文案 + 图标）。
             sortLabel: sortRule.label,
             sortIcon: sortRule.icon,
+
+            sourceLabel: sourceLabel,
+            onSourcePressed: () {
+              _showSourceMenu(context, ref, filter, sources);
+            },
 
             // 全部歌曲页提供排序（菜单与歌单页一致）。
             onSortPressed: () {
@@ -74,6 +98,147 @@ class SongListPage extends ConsumerWidget {
         },
       ),
     );
+  }
+
+  List<SongModel> _filterSongsForSource(
+    List<SongModel> list,
+    LibrarySourceFilter filter,
+  ) {
+    if (filter.isAll) {
+      return list;
+    }
+    if (filter.isLocal) {
+      return list.where((s) => s.isLocalSource).toList();
+    }
+    final id = filter.sourceId;
+    if (id == null || id.isEmpty) {
+      return list;
+    }
+    return list.where((s) => s.sourceId == id).toList();
+  }
+
+  String _sourceLabel(
+    LibrarySourceFilter filter,
+    List<MediaSourceModel> sources,
+  ) {
+    if (filter.isAll) return '全部来源';
+    if (filter.isLocal) return '本地音乐';
+    final id = filter.sourceId;
+    if (id == null) return '换源';
+    for (final s in sources) {
+      if (s.id == id) {
+        return s.name.isEmpty ? s.type.displayName : s.name;
+      }
+    }
+    return '换源';
+  }
+
+  Future<void> _showSourceMenu(
+    BuildContext context,
+    WidgetRef ref,
+    LibrarySourceFilter current,
+    List<MediaSourceModel> sources,
+  ) async {
+    final enabledSources = sources.where((s) => s.enabled).toList();
+
+    await KohaneActionSheet.show<void>(
+      context: context,
+      title: '切换乐库来源',
+      subtitle: '选择要浏览的音乐来源（每源独立，不合并）',
+      items: [
+        KohaneActionSheetItem(
+          id: 'local',
+          icon: Icons.phone_android_rounded,
+          title: '本地音乐',
+          subtitle: '设备上已扫描的音频',
+          trailing: current.isLocal
+              ? const Icon(Icons.check_rounded, color: Color(0xFF6C5CE7))
+              : null,
+          onTap: () async {
+            await ref
+                .read(librarySourceFilterProvider.notifier)
+                .setFilter(LibrarySourceFilter.local);
+          },
+        ),
+        KohaneActionSheetItem(
+          id: 'all',
+          icon: Icons.library_music_rounded,
+          title: '全部来源',
+          subtitle: '本地与已配置服务器（远程曲目同步后可见）',
+          trailing: current.isAll
+              ? const Icon(Icons.check_rounded, color: Color(0xFF6C5CE7))
+              : null,
+          onTap: () async {
+            await ref
+                .read(librarySourceFilterProvider.notifier)
+                .setFilter(LibrarySourceFilter.all);
+          },
+        ),
+        for (final source in enabledSources)
+          KohaneActionSheetItem(
+            id: 'source_${source.id}',
+            icon: Icons.cloud_rounded,
+            title: source.name.isEmpty
+                ? source.type.displayName
+                : source.name,
+            subtitle: source.normalizedBaseUrl,
+            trailing: current.sourceId == source.id
+                ? const Icon(Icons.check_rounded, color: Color(0xFF6C5CE7))
+                : null,
+            onTap: () async {
+              await ref.read(librarySourceFilterProvider.notifier).setFilter(
+                    LibrarySourceFilter.source(source.id),
+                  );
+              // 切换后自动同步该源曲目
+              await _syncRemoteSource(context, ref, source.id);
+            },
+          ),
+        if (enabledSources.isNotEmpty)
+          KohaneActionSheetItem(
+            id: 'sync_current',
+            icon: Icons.sync_rounded,
+            title: '重新同步当前远程源',
+            subtitle: current.sourceId == null
+                ? '请先选择一个服务器'
+                : '从 OpenList 重新拉取音频列表',
+            onTap: () async {
+              final id = current.sourceId;
+              if (id == null) {
+                if (context.mounted) {
+                  KohaneToast.error(context, '请先选择一个远程服务器');
+                }
+                return;
+              }
+              await _syncRemoteSource(context, ref, id);
+            },
+          ),
+      ],
+    );
+  }
+
+  Future<void> _syncRemoteSource(
+    BuildContext context,
+    WidgetRef ref,
+    String sourceId,
+  ) async {
+    try {
+      if (context.mounted) {
+        KohaneToast.success(context, '正在同步远程曲目…');
+      }
+      final count =
+          await ref.read(openListSyncServiceProvider).syncSource(sourceId);
+      ref.invalidate(songsProvider);
+      if (context.mounted) {
+        KohaneToast.success(context, '同步完成，共 $count 首');
+      }
+    } catch (e) {
+      if (context.mounted) {
+        KohaneToast.error(
+          context,
+          e.toString().replaceFirst('Exception: ', ''),
+        );
+      }
+    }
   }
 
   // ============================================================
@@ -164,9 +329,39 @@ class SongListPage extends ConsumerWidget {
         ),
 
         // --------------------------------------------------------
+        // 按播放次数
+        // --------------------------------------------------------
+        KohaneActionSheetItem(
+          id: 'sort_play_count_asc',
+          icon: Icons.trending_up_rounded,
+          title: '按最多播放升序',
+          onTap: () async {
+            await _sortByPlayStatsAndSave(
+              ref,
+              songList,
+              byLastPlayed: false,
+              ascending: true,
+              rule: SongSortRule.mostPlayedAsc,
+            );
+          },
+        ),
+        KohaneActionSheetItem(
+          id: 'sort_play_count_desc',
+          icon: Icons.trending_up_rounded,
+          title: '按最多播放降序',
+          onTap: () async {
+            await _sortByPlayStatsAndSave(
+              ref,
+              songList,
+              byLastPlayed: false,
+              ascending: false,
+              rule: SongSortRule.mostPlayedDesc,
+            );
+          },
+        ),
+
+        // --------------------------------------------------------
         // 按最近添加
-        //
-        // "添加"指加入音乐库的时间（addedAt）。
         // --------------------------------------------------------
         KohaneActionSheetItem(
           id: 'sort_added_asc',
@@ -194,85 +389,30 @@ class SongListPage extends ConsumerWidget {
             );
           },
         ),
-
-        // --------------------------------------------------------
-        // 按播放次数
-        //
-        // 从未播放过的歌曲始终排在最后。
-        // --------------------------------------------------------
-        KohaneActionSheetItem(
-          id: 'sort_most_played_asc',
-          icon: Icons.trending_up_rounded,
-          title: '按最多播放升序',
-          onTap: () async {
-            await _sortByPlayStatsAndSave(
-              ref,
-              songList,
-              byLastPlayed: false,
-              ascending: true,
-              rule: SongSortRule.mostPlayedAsc,
-            );
-          },
-        ),
-        KohaneActionSheetItem(
-          id: 'sort_most_played_desc',
-          icon: Icons.trending_up_rounded,
-          title: '按最多播放降序',
-          onTap: () async {
-            await _sortByPlayStatsAndSave(
-              ref,
-              songList,
-              byLastPlayed: false,
-              ascending: false,
-              rule: SongSortRule.mostPlayedDesc,
-            );
-          },
-        ),
-
-        // --------------------------------------------------------
-        // 恢复加入顺序
-        //
-        // 规则记录为「默认顺序」。
-        // --------------------------------------------------------
-        KohaneActionSheetItem(
-          id: 'restore_order',
-          icon: Icons.restore_rounded,
-          title: '恢复加入顺序',
-          onTap: () async {
-            await _applySortAndSave(
-              ref,
-              songList,
-              rule: SongSortRule.defaultOrder,
-              compare: (a, b) => a.addedAt.compareTo(b.addedAt),
-            );
-          },
-        ),
       ],
     );
   }
 
-  /// 通用排序并保存到数据库。
-  ///
-  /// [compare]：排序比较函数。
-  /// [rule]：本次使用的排序规则（持久化记录，用于页面展示）。
+  String _songName(SongModel song) {
+    final title = song.title?.trim();
+    if (title != null && title.isNotEmpty) return title;
+    return song.fileName;
+  }
+
   Future<void> _applySortAndSave(
     WidgetRef ref,
     List<SongModel> songList, {
-    required int Function(SongModel a, SongModel b) compare,
     required SongSortRule rule,
+    required int Function(SongModel a, SongModel b) compare,
   }) async {
-    final sorted = _stableSort(songList, compare);
-
-    await _persistSort(ref, sorted, rule: rule);
+    final sorted = [...songList]..sort(compare);
+    final repo = MusicRepository();
+    await repo.reorderLibrarySongs(sorted.map((s) => s.id).toList());
+    await repo.saveLibrarySortRule(rule.id);
+    ref.invalidate(songsProvider);
+    ref.invalidate(librarySortRuleProvider);
   }
 
-  /// 按播放统计排序并保存到数据库。
-  ///
-  /// [byLastPlayed]：
-  /// - true：按最近一次播放时间排序
-  /// - false：按累计播放次数排序
-  ///
-  /// 从未播放过的歌曲始终排在最后。
   Future<void> _sortByPlayStatsAndSave(
     WidgetRef ref,
     List<SongModel> songList, {
@@ -280,91 +420,27 @@ class SongListPage extends ConsumerWidget {
     required bool ascending,
     required SongSortRule rule,
   }) async {
-    final stats = await MusicRepository().getPlayStats();
-
-    final sorted = _stableSort(songList, (a, b) {
-      final int? keyA = byLastPlayed
-          ? stats[a.id]?.lastPlayedAt
-          : stats[a.id]?.playCount;
-      final int? keyB = byLastPlayed
-          ? stats[b.id]?.lastPlayedAt
-          : stats[b.id]?.playCount;
-
-      return _compareNullableInt(keyA, keyB, ascending);
-    });
-
-    await _persistSort(ref, sorted, rule: rule);
-  }
-
-  /// 把排序结果和排序规则一起持久化。
-  Future<void> _persistSort(
-    WidgetRef ref,
-    List<SongModel> sorted, {
-    required SongSortRule rule,
-  }) async {
-    final repository = MusicRepository();
-
-    await repository.reorderLibrarySongs(sorted.map((e) => e.id).toList());
-
-    // 记录本次使用的排序规则，用于页面顶栏直接展示。
-    await repository.saveLibrarySortRule(rule.id);
-
-    ref.invalidate(songsProvider);
-
-    ref.invalidate(librarySortRuleProvider);
-  }
-
-  /// 稳定排序。
-  ///
-  /// Dart 的 List.sort 不保证稳定，
-  /// 因此额外用原始下标打破平局，
-  /// 保证排序键相同的歌曲保持原有相对顺序。
-  List<SongModel> _stableSort(
-    List<SongModel> list,
-    int Function(SongModel a, SongModel b) compare,
-  ) {
-    final indexed = <(int, SongModel)>[
-      for (var i = 0; i < list.length; i++) (i, list[i]),
-    ];
-
-    indexed.sort((a, b) {
-      final cmp = compare(a.$2, b.$2);
-
-      if (cmp != 0) {
-        return cmp;
+    final repo = MusicRepository();
+    final stats = await repo.getPlayStats();
+    final sorted = [...songList];
+    sorted.sort((a, b) {
+      final sa = stats[a.id];
+      final sb = stats[b.id];
+      if (byLastPlayed) {
+        final va = sa?.lastPlayedAt ?? 0;
+        final vb = sb?.lastPlayedAt ?? 0;
+        if (va == 0 && vb == 0) return 0;
+        if (va == 0) return 1;
+        if (vb == 0) return -1;
+        return ascending ? va.compareTo(vb) : vb.compareTo(va);
       }
-
-      return a.$1.compareTo(b.$1);
+      final va = sa?.playCount ?? 0;
+      final vb = sb?.playCount ?? 0;
+      return ascending ? va.compareTo(vb) : vb.compareTo(va);
     });
-
-    return [for (final entry in indexed) entry.$2];
-  }
-
-  /// 可空数值比较。
-  ///
-  /// null（从未播放 / 无记录）始终排在最后，
-  /// 其余按 [ascending] 指定的方向比较。
-  int _compareNullableInt(int? a, int? b, bool ascending) {
-    if (a == null && b == null) {
-      return 0;
-    }
-
-    if (a == null) {
-      return 1;
-    }
-
-    if (b == null) {
-      return -1;
-    }
-
-    return ascending ? a.compareTo(b) : b.compareTo(a);
-  }
-
-  String _songName(SongModel song) {
-    if (song.title?.isNotEmpty == true) {
-      return song.title!;
-    }
-
-    return song.fileName;
+    await repo.reorderLibrarySongs(sorted.map((s) => s.id).toList());
+    await repo.saveLibrarySortRule(rule.id);
+    ref.invalidate(songsProvider);
+    ref.invalidate(librarySortRuleProvider);
   }
 }

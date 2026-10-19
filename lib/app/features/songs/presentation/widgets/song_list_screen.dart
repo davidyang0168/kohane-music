@@ -59,6 +59,12 @@ class SongListScreen extends ConsumerStatefulWidget {
   /// 为 null 时保持原有图标显示。
   final IconData? sortIcon;
 
+  /// 顶部卡片「换源」点击（仅全部歌曲页使用）。
+  final VoidCallback? onSourcePressed;
+
+  /// 当前媒体来源显示文案（如「本地音乐」）。
+  final String? sourceLabel;
+
   const SongListScreen({
     super.key,
     required this.title,
@@ -72,6 +78,8 @@ class SongListScreen extends ConsumerStatefulWidget {
     this.onAddSongPressed,
     this.sortLabel,
     this.sortIcon,
+    this.onSourcePressed,
+    this.sourceLabel,
   });
 
   @override
@@ -466,40 +474,99 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
 
                               SizedBox(height: 8.w),
 
-                              // 歌曲数量 Glassmorphism 胶囊 Badge
-                              Container(
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: 8.w,
-                                  vertical: 3.w,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: Colors.white.withOpacity(0.20),
-                                  borderRadius: BorderRadius.circular(20.r),
-                                  border: Border.all(
-                                    color: Colors.white.withOpacity(0.35),
-                                    width: 0.8,
-                                  ),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.music_note_rounded,
-                                      size: 11.sp,
-                                      color: context.appColors.cardBg,
+                              // 歌曲数量 + 可选「换源」胶囊
+                              Row(
+                                children: [
+                                  Flexible(
+                                    child: Container(
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal: 8.w,
+                                        vertical: 3.w,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white.withOpacity(0.20),
+                                        borderRadius: BorderRadius.circular(20.r),
+                                        border: Border.all(
+                                          color: Colors.white.withOpacity(0.35),
+                                          width: 0.8,
+                                        ),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            Icons.music_note_rounded,
+                                            size: 11.sp,
+                                            color: context.appColors.cardBg,
+                                          ),
+                                          SizedBox(width: 3.w),
+                                          Flexible(
+                                            child: Text(
+                                              '${widget.songList.length} 首歌曲',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                color: context.appColors.cardBg,
+                                                fontSize: 10.sp,
+                                                fontWeight: FontWeight.w600,
+                                                letterSpacing: 0.2,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                                     ),
-                                    SizedBox(width: 3.w),
-                                    Text(
-                                      '${widget.songList.length} 首歌曲',
-                                      style: TextStyle(
-                                        color: context.appColors.cardBg,
-                                        fontSize: 10.sp,
-                                        fontWeight: FontWeight.w600,
-                                        letterSpacing: 0.2,
+                                  ),
+                                  if (widget.onSourcePressed != null) ...[
+                                    SizedBox(width: 6.w),
+                                    GestureDetector(
+                                      onTap: widget.onSourcePressed,
+                                      child: Container(
+                                        padding: EdgeInsets.symmetric(
+                                          horizontal: 8.w,
+                                          vertical: 3.w,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: Colors.white.withOpacity(0.28),
+                                          borderRadius:
+                                              BorderRadius.circular(20.r),
+                                          border: Border.all(
+                                            color: Colors.white.withOpacity(0.4),
+                                            width: 0.8,
+                                          ),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              Icons.swap_horiz_rounded,
+                                              size: 11.sp,
+                                              color: context.appColors.cardBg,
+                                            ),
+                                            SizedBox(width: 3.w),
+                                            ConstrainedBox(
+                                              constraints: BoxConstraints(
+                                                maxWidth: 88.w,
+                                              ),
+                                              child: Text(
+                                                widget.sourceLabel ?? '换源',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  color:
+                                                      context.appColors.cardBg,
+                                                  fontSize: 10.sp,
+                                                  fontWeight: FontWeight.w600,
+                                                  letterSpacing: 0.2,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
                                       ),
                                     ),
                                   ],
-                                ),
+                                ],
                               ),
                             ],
                           ),

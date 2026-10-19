@@ -17,6 +17,8 @@ class SongModel {
     required this.duration,
     required this.addedAt,
     required this.sortOrder,
+    this.sourceType = 'local',
+    this.sourceId,
     this.title,
     this.artist,
     this.album,
@@ -28,6 +30,7 @@ class SongModel {
     this.year,
     this.encoder,
     this.coverThumbnailPath,
+    this.lyrics,
     this.fileCreatedAt,
     this.modifiedTime,
     this.fileModified,
@@ -67,6 +70,9 @@ class SongModel {
   /// 低质量封面文件路径（App 私有目录缩略图）。
   final String? coverThumbnailPath;
 
+  /// 解析后的歌词正文（表字段；播放优先使用）。
+  final String? lyrics;
+
   /// 文件创建时间。
   final int? fileCreatedAt;
 
@@ -75,6 +81,18 @@ class SongModel {
 
   /// 歌曲在音乐库中的排序位置。
   final int sortOrder;
+
+  /// 来源类型：local / openlist 等。
+  final String sourceType;
+
+  /// 远程来源时对应 media_sources.id。
+  final String? sourceId;
+
+  /// 是否为本地文件源。
+  bool get isLocalSource => sourceType == 'local' || sourceType.isEmpty;
+
+  /// 是否为 OpenList 远程源。
+  bool get isOpenListSource => sourceType == 'openlist';
 
   /// 歌曲文件最后修改时间。(音乐元数据里提取)
   final int? modifiedTime;
@@ -116,6 +134,8 @@ class SongModel {
       fileCreatedAt: fileCreatedAt,
       addedAt: addedAt,
       sortOrder: sortOrder,
+      sourceType: 'local',
+      sourceId: null,
       modifiedTime: metadata.modifiedTime,
       fileModified: file.modified,
       palette: palette ?? SongPalette.fallback(),
@@ -141,11 +161,14 @@ class SongModel {
       'year': year,
       'encoder': encoder,
       'cover_thumbnail_path': coverThumbnailPath,
+      'lyrics': lyrics,
       'file_created_at': fileCreatedAt,
       'added_at': addedAt,
       'modified_time': modifiedTime,
       'file_modified': fileModified,
       'sort_order': sortOrder,
+      'source_type': sourceType,
+      'source_id': sourceId,
       ...palette.toMap(),
     };
   }
@@ -169,11 +192,14 @@ class SongModel {
       year: map['year'] as String?,
       encoder: map['encoder'] as String?,
       coverThumbnailPath: map['cover_thumbnail_path'] as String?,
+      lyrics: map['lyrics'] as String?,
       fileCreatedAt: map['file_created_at'] as int?,
       addedAt: (map['added_at'] as int?) ?? 0,
       modifiedTime: map['modified_time'] as int?,
       fileModified: map['file_modified'] as int?,
       sortOrder: (map['sort_order'] as int?) ?? 0,
+      sourceType: (map['source_type'] as String?) ?? 'local',
+      sourceId: map['source_id'] as String?,
       palette: SongPalette.fromMap(map),
     );
   }

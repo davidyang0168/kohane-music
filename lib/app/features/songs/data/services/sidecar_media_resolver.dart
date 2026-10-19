@@ -124,6 +124,9 @@ class SidecarMediaResolver {
     return resolveLyrics(audioPath: audioPath, embeddedLyrics: null);
   }
 
+  /// 供 [SongLyricsResolver] 等读取外置目录配置（本地设置）。
+  static Future<ExternalMediaConfig> loadConfigForResolver() => _loadConfig();
+
   static Future<String?> _readLrcInDir(String dir, String stem) async {
     final candidates = ['${stem.toLowerCase()}.lrc'];
     final file = await _findFileByLowerNames(dir, candidates);
