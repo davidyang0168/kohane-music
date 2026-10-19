@@ -30,7 +30,9 @@ class AppDatabase {
   ///
   /// v6：media_sources 封面优先级 + 外置目录模式/路径（与本地外置媒体逻辑对齐，数据独立）
   /// v7：media_sources.enable_deep_scan（保存后深扫，默认关闭）
-  static const int _databaseVersion = 7;
+  /// v8：远程音频边播边缓存 app_settings 默认项
+  /// v9：缓存启动延迟与限速默认项
+  static const int _databaseVersion = 9;
 
   Database? _db;
 
@@ -431,6 +433,9 @@ class AppDatabase {
 
     await _insertExternalMediaDefaults(db);
 
+    await _insertRemoteCacheDefaults(db);
+
+
     // 媒体库远程来源（OpenList 等）
     await _createMediaSourcesTable(db);
     await _insertLibrarySourceFilterDefault(db);
@@ -626,6 +631,12 @@ class AppDatabase {
         );
       } catch (_) {}
     }
+    if (oldVersion < 8) {
+      await _insertRemoteCacheDefaults(db);
+    }
+    if (oldVersion < 9) {
+      await _insertRemoteCacheDefaults(db);
+    }
   }
 
   /// songs 表增加来源字段（已有行视为本地）。
@@ -713,6 +724,76 @@ class AppDatabase {
   }
 
   /// 插入外置歌词/封面默认配置。
+
+  Future<void> _insertRemoteCacheDefaults(Database db) async {
+    const entries = <Map<String, String>>[
+      {
+        'key': 'remote_cache_enabled',
+        'value': '1',
+        'short_description': '启用远程音频缓存',
+        'full_description': 'OpenList 等远程曲是否允许边播边缓存到应用私有目录。',
+      },
+      {
+        'key': 'remote_cache_wifi_only',
+        'value': '1',
+        'short_description': '仅 Wi-Fi 缓存',
+        'full_description': '建议仅在非蜂窝网络下写入远程音频缓存。',
+      },
+      {
+        'key': 'remote_cache_while_playing',
+        'value': '1',
+        'short_description': '播放时缓存',
+        'full_description': '流式播放远程曲时后台分块下载完整文件。',
+      },
+      {
+        'key': 'remote_cache_prefetch_next',
+        'value': '0',
+        'short_description': '预缓存下一首',
+        'full_description': '是否后台预缓存播放队列中的下一首远程曲。',
+      },
+      {
+        'key': 'remote_cache_max_size_mb',
+        'value': '2048',
+        'short_description': '缓存容量上限 MB',
+        'full_description': '远程音频缓存总容量上限，单位 MB；0 表示不限制。',
+      },
+      {
+        'key': 'remote_cache_max_files',
+        'value': '200',
+        'short_description': '缓存文件数上限',
+        'full_description': '完整缓存文件数量上限；0 表示不限制。',
+      },
+      {
+        'key': 'remote_cache_keep_partial',
+        'value': '1',
+        'short_description': '保留未完成缓存',
+        'full_description': '切歌后是否保留未下完的临时文件以便断点续传。',
+      },
+      {
+        'key': 'remote_cache_start_delay_sec',
+        'value': '15',
+        'short_description': '缓存启动延迟秒',
+        'full_description': '开始播放后延迟若干秒再启动后台缓存，优先保证播放缓冲。',
+      },
+      {
+        'key': 'remote_cache_max_speed_kbps',
+        'value': '0',
+        'short_description': '缓存限速 KB/s',
+        'full_description': '后台缓存下载限速，降低与播放/封面请求的带宽竞争；0 表示不额外限速。',
+      },
+    ];
+    for (final e in entries) {
+      final rows = await db.query(
+        'app_settings',
+        where: 'key = ?',
+        whereArgs: [e['key']],
+        limit: 1,
+      );
+      if (rows.isNotEmpty) continue;
+      await db.insert('app_settings', e);
+    }
+  }
+
   Future<void> _insertExternalMediaDefaults(Database db) async {
     const keys = [
       'external_media_mode',

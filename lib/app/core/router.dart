@@ -21,6 +21,7 @@ import '../features/settings/library/presentation/pages/media_source_edit_page.d
 import '../features/settings/library/presentation/pages/media_sources_page.dart';
 import '../features/settings/library/presentation/pages/repair_index_page.dart';
 import '../features/settings/library/presentation/pages/local_music_settings_page.dart';
+import '../features/settings/library/presentation/pages/remote_cache_settings_page.dart';
 import '../features/settings/library/presentation/pages/scan_directories_page.dart';
 import '../features/settings/library/data/models/media_source_model.dart';
 import '../features/settings/presentation/pages/settings_page.dart';
@@ -231,6 +232,10 @@ List<StatefulShellBranch> _branchesRoutes = [
                 builder: (context, state) => const RepairIndexPage(),
               ),
             ],
+          ),
+          GoRoute(
+            path: 'remote_cache',
+            builder: (context, state) => const RemoteCacheSettingsPage(),
           ),
           // 媒体库服务器（OpenList 等）
           GoRoute(

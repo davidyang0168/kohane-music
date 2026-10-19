@@ -151,6 +151,16 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                     ),
                     _buildDivider(),
                     _buildListTile(
+                      icon: Icons.cloud_download_rounded,
+                      iconBgColor: const Color(0xFF00CEC9),
+                      title: '远程音频缓存',
+                      subtitle: '边播边缓存、容量与清理（不入库为本地曲）',
+                      onTap: () {
+                        context.push('/settings/remote_cache');
+                      },
+                    ),
+                    _buildDivider(),
+                    _buildListTile(
                       icon: Icons.cleaning_services_rounded,
                       iconBgColor: const Color(0xFFE17055),
                       title: '清理数据',

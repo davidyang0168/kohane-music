@@ -17,6 +17,8 @@ class MusicScanFlow {
     'Pictures',
     'Movies',
     '.thumbnails',
+    // 远程边播缓存目录名（Application Support 下；全盘扫描时也跳过）
+    'kohane_remote_audio_cache',
   };
 
   /// 按用户配置的目录执行增量扫描。

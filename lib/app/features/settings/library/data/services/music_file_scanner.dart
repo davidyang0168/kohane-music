@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'remote_audio_cache_service.dart';
+
 /// 音乐文件扫描配置。
 class MusicScannerConfig {
   const MusicScannerConfig({
@@ -451,6 +453,9 @@ class MusicFileScanner {
         // 递归扫描子目录，如果子目录没权限会被内部 try-catch 和 handleError 捕捉并跳过
         yield* _listFiles(entity);
       } else if (entity is File) {
+        if (RemoteAudioCacheService.isUnderRemoteCachePath(entity.path)) {
+          continue;
+        }
         yield entity;
       }
     }
@@ -459,6 +464,9 @@ class MusicFileScanner {
   /// 判断目录是否需要排除。
   bool _isExcludedDirectory(String path) {
     final normalizedPath = _normalizePath(path);
+    if (RemoteAudioCacheService.isUnderRemoteCachePath(normalizedPath)) {
+      return true;
+    }
 
     for (final excluded in config.excludedDirectories) {
       final normalizedExcluded = _normalizePath(excluded);

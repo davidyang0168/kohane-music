@@ -16,6 +16,8 @@ import '../../../songs/data/models/song_model.dart';
 import '../../../songs/data/repositories/music_repository.dart';
 import '../../../songs/presentation/providers/song_list_provider.dart';
 import '../../../songs/data/services/song_cover_resolver.dart';
+import '../../../settings/library/data/services/remote_audio_cache_service.dart';
+import '../../../settings/library/data/services/remote_cache_settings.dart';
 import '../../data/datasources/player_database.dart';
 import '../../data/models/play_mode.dart';
 import '../../data/models/play_request.dart';
@@ -975,6 +977,11 @@ class PlayerController extends Notifier<PlaybackState?> {
 
       unawaited(_persistDurationIfNeeded(focusId));
       unawaited(_enrichMetadataAfterPlay(focusId));
+      unawaited(_cacheRemoteIfNeeded(
+        focusId,
+        paths.isNotEmpty ? paths.first : null,
+        playables.headers.isNotEmpty ? playables.headers.first : null,
+      ));
 
       // >>> 同步系统播放栏队列。
       unawaited(_syncSystemQueue(request.songIds));
@@ -1268,6 +1275,11 @@ class PlayerController extends Notifier<PlaybackState?> {
           );
           unawaited(_persistDurationIfNeeded(songId));
           unawaited(_enrichMetadataAfterPlay(songId));
+          unawaited(_cacheRemoteIfNeeded(
+            songId,
+            playables.paths.isNotEmpty ? playables.paths.first : null,
+            playables.headers.isNotEmpty ? playables.headers.first : null,
+          ));
           switched = true;
         } catch (e, st) {
           debugPrint('[KohanePlay] _playIndexSafely resolve FAILED: $e');
@@ -1357,6 +1369,77 @@ class PlayerController extends Notifier<PlaybackState?> {
   /// isPlaying 默认取 just_audio 的实际播放状态，
   /// 这样随机顺序耗尽后切歌（playing 仍是 true）能正确记录为播放中。
 
+
+
+  /// 远程曲直链播放时后台边下边缓存（完整后下次走本地文件，仍为远程源）。
+  Future<void> _cacheRemoteIfNeeded(
+    String songId,
+    String? playUri,
+    Map<String, String>? headers,
+  ) async {
+    try {
+      if (playUri == null || playUri.isEmpty) return;
+      if (!playUri.startsWith('http://') && !playUri.startsWith('https://')) {
+        return; // 已是本地缓存或本地文件
+      }
+      final config = await RemoteCacheConfig.load();
+      if (!config.enabled || !config.cacheWhilePlaying) return;
+
+      final song = await MusicRepository().getSongById(songId);
+      if (song == null || !song.isOpenListSource) return;
+
+      final size = int.tryParse(song.size);
+      // 只保当前曲缓存任务，取消其它后台下载，避免多路抢带宽
+      RemoteAudioCacheService.instance.cancelAllExcept(songId);
+      unawaited(
+        RemoteAudioCacheService.instance.enqueueCacheWhilePlaying(
+          song: song,
+          url: playUri,
+          headers: headers,
+          config: config,
+          expectedSize: size != null && size > 0 ? size : null,
+        ),
+      );
+
+      if (config.prefetchNext) {
+        final st = state;
+        if (st != null && st.queue.length > 1) {
+          final nextIdx = (st.currentIndex + 1) % st.queue.length;
+          final nextId = st.queue[nextIdx];
+          if (nextId != songId) {
+            unawaited(_prefetchRemoteSong(nextId, config));
+          }
+        }
+      }
+    } catch (e) {
+      debugPrint('[KohanePlay] cache enqueue failed: $e');
+    }
+  }
+
+  Future<void> _prefetchRemoteSong(
+    String songId,
+    RemoteCacheConfig config,
+  ) async {
+    try {
+      final song = await MusicRepository().getSongById(songId);
+      if (song == null || !song.isOpenListSource) return;
+      final cached =
+          await RemoteAudioCacheService.instance.localPathIfComplete(song);
+      if (cached != null) return;
+      final playable = await MediaPlaybackResolver().resolve(song);
+      if (!playable.isNetwork) return;
+      final size = int.tryParse(song.size);
+      await RemoteAudioCacheService.instance.enqueueCacheWhilePlaying(
+        song: song,
+        url: playable.uri,
+        headers: playable.headers,
+        config: config,
+        expectedSize: size != null && size > 0 ? size : null,
+      );
+    } catch (e) {
+      debugPrint('[KohanePlay] prefetch failed: $e');
+    }
+  }
 
   /// 播放后补封面/色板（及可能的歌词侧写在播放页），入库后通知 UI 局部刷新。
   Future<void> _enrichMetadataAfterPlay(String songId) async {

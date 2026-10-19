@@ -3,6 +3,8 @@ import 'package:flutter/foundation.dart';
 import '../../../settings/library/data/models/media_source_model.dart';
 import '../../../settings/library/data/repositories/media_source_repository.dart';
 import '../../../settings/library/data/services/openlist_client.dart';
+import '../../../settings/library/data/services/remote_audio_cache_service.dart';
+import '../../../settings/library/data/services/remote_cache_settings.dart';
 import '../models/song_model.dart';
 
 /// 可交给 just_audio 的播放源描述。
@@ -118,6 +120,19 @@ class MediaPlaybackResolver {
     final sourceId = song.sourceId;
     if (sourceId == null || sourceId.isEmpty) {
       throw StateError('远程歌曲缺少 source_id');
+    }
+    // 完整本地缓存优先（仍是远程源记录，只是文件在私有缓存目录）
+    try {
+      final cfg = await RemoteCacheConfig.load();
+      if (cfg.enabled) {
+        final local = await RemoteAudioCacheService.instance.localPathIfComplete(song);
+        if (local != null) {
+          debugPrint('[KohanePlay] resolve openlist from CACHE $local');
+          return PlayableMedia(uri: local);
+        }
+      }
+    } catch (e) {
+      debugPrint('[KohanePlay] cache lookup skip: $e');
     }
     final source = await _sources.getSourceById(sourceId);
     if (source == null) {
