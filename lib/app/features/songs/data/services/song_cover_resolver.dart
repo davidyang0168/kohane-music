@@ -8,7 +8,9 @@ import '../../../settings/library/data/models/media_source_model.dart';
 import '../../../settings/library/data/repositories/media_source_repository.dart';
 import '../../../settings/library/data/services/external_media_settings.dart';
 import '../../../settings/library/data/services/openlist_client.dart';
+import '../../../settings/library/data/services/remote_audio_cache_service.dart';
 import '../datasources/music_database.dart';
+import '../models/audio_metadata.dart';
 import '../models/song_model.dart';
 import 'audio_metadata_reader.dart';
 import 'cover_storage.dart';
@@ -190,6 +192,43 @@ class SongCoverResolver {
         bytes: ranged.bytes,
         extension: song.extension,
       );
+      // 顺带补标签（仅填空字段）
+      try {
+        await _db.updateSongRemoteMetadata(
+          id: song.id,
+          title: (song.title == null || song.title!.trim().isEmpty)
+              ? meta.title?.trim()
+              : null,
+          artist: (song.artist == null || song.artist!.trim().isEmpty)
+              ? meta.artist?.trim()
+              : null,
+          album: (song.album == null || song.album!.trim().isEmpty)
+              ? meta.album?.trim()
+              : null,
+          albumArtist:
+              (song.albumArtist == null || song.albumArtist!.trim().isEmpty)
+                  ? meta.albumArtist?.trim()
+                  : null,
+          comment: (song.comment == null || song.comment!.trim().isEmpty)
+              ? meta.comment?.trim()
+              : null,
+          genre: (song.genre == null || song.genre!.trim().isEmpty)
+              ? meta.genre?.trim()
+              : null,
+          track: (song.track == null || song.track!.trim().isEmpty)
+              ? meta.track?.trim()
+              : null,
+          disc: (song.disc == null || song.disc!.trim().isEmpty)
+              ? meta.disc?.trim()
+              : null,
+          year: (song.year == null || song.year!.trim().isEmpty)
+              ? meta.year?.trim()
+              : null,
+          encoder: (song.encoder == null || song.encoder!.trim().isEmpty)
+              ? meta.encoder?.trim()
+              : null,
+        );
+      } catch (_) {}
       final c = meta.cover;
       if (c != null && c.isNotEmpty) return c;
     } catch (e) {
@@ -293,6 +332,158 @@ class SongCoverResolver {
             ? global.coverDir.trim()
             : global.lyricsDir.trim();
     return d.isEmpty ? const [] : [d];
+  }
+
+
+  /// 播放时补全缺失的标签字段（title/artist/album/genre 等）。
+  ///
+  /// 封面/歌词由各自 Resolver 处理；本方法只负责文本类元数据入库。
+  Future<bool> enrichTagsAndPersist(SongModel song) async {
+    if (!_needsTagFill(song)) return false;
+
+    try {
+      final meta = await _loadTags(song);
+      if (meta == null) return false;
+
+      String? pick(String? current, String? neu) {
+        final c = current?.trim();
+        if (c != null && c.isNotEmpty) return null; // 已有则不覆盖
+        final n = neu?.trim();
+        if (n == null || n.isEmpty) return null;
+        return n;
+      }
+
+      final title = pick(song.title, meta.title);
+      final artist = pick(song.artist, meta.artist);
+      final album = pick(song.album, meta.album);
+      final albumArtist = pick(song.albumArtist, meta.albumArtist);
+      final comment = pick(song.comment, meta.comment);
+      final genre = pick(song.genre, meta.genre);
+      final track = pick(song.track, meta.track);
+      final disc = pick(song.disc, meta.disc);
+      final year = pick(song.year, meta.year);
+      final encoder = pick(song.encoder, meta.encoder);
+
+      final any = title != null ||
+          artist != null ||
+          album != null ||
+          albumArtist != null ||
+          comment != null ||
+          genre != null ||
+          track != null ||
+          disc != null ||
+          year != null ||
+          encoder != null;
+      if (!any) return false;
+
+      await _db.updateSongRemoteMetadata(
+        id: song.id,
+        title: title,
+        artist: artist,
+        album: album,
+        albumArtist: albumArtist,
+        comment: comment,
+        genre: genre,
+        track: track,
+        disc: disc,
+        year: year,
+        encoder: encoder,
+      );
+      return true;
+    } catch (e) {
+      debugPrint('[SongCover] enrichTags failed ${song.id}: $e');
+      return false;
+    }
+  }
+
+  bool _needsTagFill(SongModel song) {
+    bool empty(String? s) => s == null || s.trim().isEmpty;
+    // title 常由文件名填入，不能据此认为标签已齐
+    return empty(song.artist) ||
+        empty(song.album) ||
+        empty(song.albumArtist) ||
+        empty(song.genre) ||
+        empty(song.year) ||
+        empty(song.track);
+  }
+
+  Future<AudioMetadata?> _loadTags(SongModel song) async {
+    // 1) 远程完整缓存文件
+    if (song.isOpenListSource) {
+      try {
+        final cache = await RemoteAudioCacheService.instance.cacheFileFor(song);
+        if (await cache.exists()) {
+          final bytes = await cache.readAsBytes();
+          if (bytes.length > 64) {
+            return await _reader.readFromBytes(
+              bytes: bytes,
+              extension: song.extension,
+            );
+          }
+        }
+      } catch (_) {}
+
+      // 2) Range 读头
+      final sourceId = song.sourceId;
+      if (sourceId == null || sourceId.isEmpty) return null;
+      final source = await _sources.getSourceById(sourceId);
+      if (source == null) return null;
+      try {
+        final token = await _ensureToken(source);
+        final fs = await _client.getFile(
+          baseUrl: source.baseUrl,
+          token: token,
+          path: song.path,
+        );
+        final url = _client.buildPlaybackUrl(
+          file: fs,
+          baseUrl: source.baseUrl,
+          logicalPath: song.path,
+        );
+        if (url.isEmpty) return null;
+        final headers = _authHeaders(source, url, token);
+        // 逐步加大，与深扫一致
+        const steps = [256 * 1024, 512 * 1024, 1024 * 1024, 2 * 1024 * 1024];
+        for (final maxB in steps) {
+          final ranged = await _client.fetchRangeBytes(
+            url: url,
+            maxBytes: maxB,
+            headers: headers,
+          );
+          if (ranged == null || ranged.bytes.length < 64) continue;
+          try {
+            final meta = await _reader.readFromBytes(
+              bytes: ranged.bytes,
+              extension: song.extension,
+            );
+            final has = (meta.artist?.trim().isNotEmpty == true) ||
+                (meta.album?.trim().isNotEmpty == true) ||
+                (meta.title?.trim().isNotEmpty == true) ||
+                (meta.genre?.trim().isNotEmpty == true);
+            if (has) return meta;
+            if (!ranged.isPartial || ranged.bytes.length < maxB) break;
+          } catch (_) {}
+        }
+      } catch (e) {
+        debugPrint('[SongCover] loadTags openlist: $e');
+      }
+      return null;
+    }
+
+    // 本地文件
+    try {
+      final f = File(song.path);
+      if (!await f.exists()) return null;
+      final bytes = await f.readAsBytes();
+      if (bytes.length < 64) return null;
+      return await _reader.readFromBytes(
+        bytes: bytes,
+        extension: song.extension,
+      );
+    } catch (e) {
+      debugPrint('[SongCover] loadTags local: $e');
+      return null;
+    }
   }
 
   Future<String> _ensureToken(MediaSourceModel source) async {

@@ -663,6 +663,9 @@ class PlayerController extends Notifier<PlaybackState?> {
     }
 
     state = restoredState.copyWith(isPlaying: false);
+    AudioServiceInitializer.handler.setQueueIndex(
+      restoredState.currentIndex.clamp(0, restoredState.queue.length - 1),
+    );
 
     _startNewPlayStatisticsSession();
 
@@ -847,9 +850,25 @@ class PlayerController extends Notifier<PlaybackState?> {
         return;
       }
 
-      AudioServiceInitializer.handler.syncQueue(items);
+      final idx = state?.currentIndex ?? 0;
+      AudioServiceInitializer.handler.syncQueue(items, currentIndex: idx);
     } catch (e) {
       debugPrint('同步系统播放栏队列失败: $e');
+    }
+  }
+
+  /// 元数据补全后刷新通知栏当前项。
+  Future<void> _refreshSystemMediaItem(String songId) async {
+    try {
+      final st = state;
+      if (st == null) return;
+      final idx = st.queue.indexOf(songId);
+      if (idx < 0) return;
+      final song = await MusicRepository().getSongById(songId);
+      if (song == null) return;
+      AudioServiceInitializer.handler.updateItemAt(idx, _buildMediaItem(song));
+    } catch (e) {
+      debugPrint('刷新系统播放栏失败: $e');
     }
   }
 
@@ -911,6 +930,7 @@ class PlayerController extends Notifier<PlaybackState?> {
     );
 
     state = newState;
+    AudioServiceInitializer.handler.setQueueIndex(request.index);
 
     _startNewPlayStatisticsSession();
 
@@ -1234,6 +1254,7 @@ class PlayerController extends Notifier<PlaybackState?> {
     );
 
     state = newState;
+    AudioServiceInitializer.handler.setQueueIndex(index);
 
     _startNewPlayStatisticsSession();
 
@@ -1441,7 +1462,8 @@ class PlayerController extends Notifier<PlaybackState?> {
       final repo = MusicRepository();
       final song = await repo.getSongById(songId);
       if (song == null) return;
-      final coverPath = await SongCoverResolver().resolveAndPersist(
+      final coverResolver = SongCoverResolver();
+      final coverPath = await coverResolver.resolveAndPersist(
         song,
         preferCached: true,
       );
@@ -1451,14 +1473,21 @@ class PlayerController extends Notifier<PlaybackState?> {
           preferCached: true,
         );
       } catch (_) {}
+      // 封面/歌词之外：补全 artist/album/genre 等标签字段
+      try {
+        await coverResolver.enrichTagsAndPersist(song);
+      } catch (e) {
+        debugPrint('[KohanePlay] enrich tags failed: $e');
+      }
       if (ref.mounted) {
         if (coverPath != null && coverPath.isNotEmpty) {
           try {
             await FileImage(File(coverPath)).evict();
           } catch (_) {}
         }
-        // 无论封面是否新建，都通知：色板/歌词可能已写入，换源后需从 DB 刷新
+        // 无论封面是否新建，都通知：色板/歌词/标签可能已写入
         notifySongMetadataUpdated(ref, songId);
+        unawaited(_refreshSystemMediaItem(songId));
       }
     } catch (e) {
       debugPrint('[KohanePlay] enrich metadata failed: $e');
@@ -1515,6 +1544,7 @@ class PlayerController extends Notifier<PlaybackState?> {
       positionMs: 0,
       isPlaying: playing,
     );
+    AudioServiceInitializer.handler.setQueueIndex(index);
 
     _startNewPlayStatisticsSession();
 

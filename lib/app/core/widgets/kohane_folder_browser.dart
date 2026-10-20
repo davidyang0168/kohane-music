@@ -1,12 +1,14 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:path/path.dart' as p;
 
 import '../permission/permission_service.dart';
 import '../theme/app_colors.dart';
 import 'kohane_action_sheet.dart';
+import 'kohane_bottom_inset.dart';
 import 'kohane_loading.dart';
 
 /// 浏览内容模式：仅音频 / 仅图片 / 全部。
@@ -30,6 +32,7 @@ class KohaneFolderBrowserPage extends StatefulWidget {
     this.onMoveSongs,
     this.pickDirectoryMode = false,
     this.onConfirmDirectory,
+    this.applyNavBottomInset = true,
   });
 
   final String rootDirectory;
@@ -51,6 +54,10 @@ class KohaneFolderBrowserPage extends StatefulWidget {
 
   /// 选定目录的绝对路径回调（仅 [pickDirectoryMode]）。
   final void Function(String absolutePath)? onConfirmDirectory;
+
+  /// 是否按底部导航条/圆盘预留高度。
+  /// 管理缓存等全屏页无底栏时设为 false，仅保留系统安全区。
+  final bool applyNavBottomInset;
 
   static String formatBytes(int n) {
     if (n < 1024) return '$n B';
@@ -354,20 +361,18 @@ class _KohaneFolderBrowserPageState extends State<KohaneFolderBrowserPage> {
     final name = p.basename(folder.path);
     final rel = _relPath.trim().isEmpty ? name : p.join(_relPath, name);
     final normalized = rel.replaceAll(r'\', '/');
-    final collapsed = await KohaneFolderBrowserPage.collapseSingleChildPath(
-      rootDirectory: widget.rootDirectory,
-      relativePath: normalized,
-      contentMode: widget.pickDirectoryMode
-          ? FolderBrowserContentMode.foldersOnly
-          : widget.contentMode,
-    );
-    final next = collapsed.replaceAll(r'\', '/');
+    // 选目录模式：不自动下钻，避免跳过用户想选的中间层
     if (widget.pickDirectoryMode) {
-      setState(() => _relPath = next);
+      setState(() => _relPath = normalized);
       await _load();
       return;
     }
-    widget.onOpenSubfolder?.call(next);
+    final collapsed = await KohaneFolderBrowserPage.collapseSingleChildPath(
+      rootDirectory: widget.rootDirectory,
+      relativePath: normalized,
+      contentMode: widget.contentMode,
+    );
+    widget.onOpenSubfolder?.call(collapsed.replaceAll(r'\', '/'));
   }
 
   void _toggleSelect(String path) {
@@ -524,16 +529,74 @@ class _KohaneFolderBrowserPageState extends State<KohaneFolderBrowserPage> {
   }
 
 
+  /// 仅「选目录」模式用内部路径上一级；缓存浏览靠路由栈返回。
+  bool get _canGoUp =>
+      widget.pickDirectoryMode && _relPath.trim().isNotEmpty;
+
+  /// 返回：选目录时上一级；否则 / 已在根时关闭当前页。
+  void _goBack() {
+    if (_canGoUp) {
+      final rel = _relPath.trim().replaceAll(r'\', '/');
+      var parent = p.dirname(rel);
+      if (parent == '.' || parent == '/') {
+        parent = '';
+      }
+      setState(() => _relPath = parent);
+      _load();
+      return;
+    }
+    Navigator.of(context).maybePop();
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.appColors;
-    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final safeBottom = MediaQuery.viewPaddingOf(context).bottom;
+    double barBottomPad = safeBottom;
+    if (widget.applyNavBottomInset) {
+      // 与 kohane_action_sheet 一致：系统底边与导航/圆盘占用取较大值
+      double navInset = 0;
+      try {
+        navInset = ProviderScope.containerOf(context).read(
+          kohaneBottomInsetProvider(MediaQuery.sizeOf(context).width),
+        );
+      } catch (_) {
+        navInset = 0;
+      }
+      barBottomPad = safeBottom > navInset ? safeBottom : navInset;
+    }
 
-    return Scaffold(
-      backgroundColor: colors.scaffoldBg,
-      body: SafeArea(
-        bottom: false,
-        child: Column(
+    return PopScope(
+      canPop: !_canGoUp,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        _goBack();
+      },
+      child: Scaffold(
+        backgroundColor: colors.scaffoldBg,
+        appBar: AppBar(
+          backgroundColor: colors.scaffoldBg,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          centerTitle: false,
+          leading: IconButton(
+            icon: Icon(
+              Icons.arrow_back_ios_new_rounded,
+              size: 18.sp,
+              color: colors.primaryText,
+            ),
+            onPressed: _goBack,
+          ),
+          title: Text(
+            _folderTitle,
+            style: TextStyle(
+              fontSize: 18.sp,
+              fontWeight: FontWeight.w600,
+              color: colors.primaryText,
+            ),
+          ),
+        ),
+        body: Column(
           children: [
             Expanded(
               child: _loading
@@ -544,40 +607,32 @@ class _KohaneFolderBrowserPageState extends State<KohaneFolderBrowserPage> {
                       child: ListView(
                         padding: EdgeInsets.fromLTRB(
                           16.w,
-                          12.h,
+                          0,
                           16.w,
-                          _batchMode ? 120.h : 100.h,
+                          (widget.pickDirectoryMode || _batchMode)
+                              ? 24.h
+                              : 100.h,
                         ),
                         children: [
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                _folderTitle,
-                                style: TextStyle(
-                                  fontSize: 28.sp,
-                                  fontWeight: FontWeight.bold,
-                                  color: colors.primaryText,
-                                ),
-                              ),
-                              SizedBox(height: 4.h),
-                              Text(
-                                _pathSubtitle,
-                                style: TextStyle(
-                                  fontSize: 13.sp,
-                                  color: colors.secondaryText,
-                                ),
-                              ),
-                              SizedBox(height: 4.h),
-                              Text(
-                                _summaryLine(),
-                                style: TextStyle(
-                                  fontSize: 12.sp,
-                                  color: colors.tertiaryText,
-                                ),
-                              ),
-                            ],
+                          // 路径 + 摘要：与列表同左对齐，字号贴近设置页副文案
+                          Text(
+                            _pathSubtitle,
+                            style: TextStyle(
+                              fontSize: 13.sp,
+                              color: colors.secondaryText,
+                              height: 1.3,
+                            ),
                           ),
+                          SizedBox(height: 2.h),
+                          Text(
+                            _summaryLine(),
+                            style: TextStyle(
+                              fontSize: 12.sp,
+                              color: colors.tertiaryText,
+                              height: 1.3,
+                            ),
+                          ),
+                          SizedBox(height: 16.h),
                           if (_error != null) ...[
                             SizedBox(height: 16.h),
                             Text(
@@ -649,9 +704,9 @@ class _KohaneFolderBrowserPageState extends State<KohaneFolderBrowserPage> {
                     ),
             ),
             if (widget.pickDirectoryMode)
-              _buildUseFolderBar(colors, bottomInset)
+              _buildUseFolderBar(colors, barBottomPad)
             else if (_batchMode)
-              _buildBatchBar(colors, bottomInset),
+              _buildBatchBar(colors, barBottomPad),
           ],
         ),
       ),
@@ -707,10 +762,10 @@ class _KohaneFolderBrowserPageState extends State<KohaneFolderBrowserPage> {
 
   Widget _buildUseFolderBar(AppColors colors, double bottomInset) {
     return Material(
-      elevation: 8,
-      color: colors.cardBg,
+      color: colors.scaffoldBg,
+      elevation: 0,
       child: Padding(
-        padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 12.h + bottomInset),
+        padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, bottomInset),
         child: SizedBox(
           width: double.infinity,
           height: 48.h,
@@ -726,10 +781,10 @@ class _KohaneFolderBrowserPageState extends State<KohaneFolderBrowserPage> {
             onPressed: () {
               widget.onConfirmDirectory?.call(_absCurrent);
             },
-            child: const Text(
+            child: Text(
               '使用此文件夹',
               style: TextStyle(
-                fontSize: 16,
+                fontSize: 15.sp,
                 fontWeight: FontWeight.w600,
               ),
             ),

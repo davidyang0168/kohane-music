@@ -48,6 +48,12 @@ class KohaneAudioHandler extends BaseAudioHandler with SeekHandler {
   /// 当前队列（与 PlayerController 的 queue 保持同步）。
   List<MediaItem> _items = const [];
 
+  /// 逻辑队列当前下标（与 PlaybackState.currentIndex 一致）。
+  ///
+  /// 远程曲只向 just_audio 挂当前一首时，[AudioPlayer.currentIndex] 恒为 0，
+  /// 系统通知栏必须用本字段取标题/封面，否则会永远显示队首歌曲。
+  int _queueIndex = 0;
+
   /// 来电等音频焦点中断时记录，挂断后用于恢复播放。
   bool _interrupted = false;
 
@@ -158,13 +164,38 @@ class KohaneAudioHandler extends BaseAudioHandler with SeekHandler {
   }
 
   void _syncCurrentMediaItem() {
-    final index = _player.currentIndex;
-
-    if (index == null || index < 0 || index >= _items.length) {
-      return;
+    // 优先逻辑下标；播放器序列与逻辑队列等长时再回退到 just_audio 索引
+    var index = _queueIndex;
+    if (index < 0 || index >= _items.length) {
+      final playerIndex = _player.currentIndex;
+      if (playerIndex == null ||
+          playerIndex < 0 ||
+          playerIndex >= _items.length) {
+        return;
+      }
+      index = playerIndex;
     }
 
     mediaItem.add(_items[index]);
+  }
+
+  /// 由 PlayerController 在 currentIndex 变化时调用。
+  void setQueueIndex(int index) {
+    if (index < 0) return;
+    _queueIndex = index;
+    _syncCurrentMediaItem();
+  }
+
+  /// 更新队列中某一首的展示信息（元数据补全后刷新通知栏）。
+  void updateItemAt(int index, MediaItem item) {
+    if (index < 0 || index >= _items.length) return;
+    final list = List<MediaItem>.from(_items);
+    list[index] = item;
+    _items = List.unmodifiable(list);
+    queue.add(_items);
+    if (index == _queueIndex) {
+      mediaItem.add(item);
+    }
   }
 
   // =================================================================
@@ -172,8 +203,11 @@ class KohaneAudioHandler extends BaseAudioHandler with SeekHandler {
   // =================================================================
 
   /// 整体替换队列（setPlaylist / 恢复播放器）。
-  void syncQueue(List<MediaItem> items) {
+  void syncQueue(List<MediaItem> items, {int? currentIndex}) {
     _items = List.unmodifiable(items);
+    if (currentIndex != null && currentIndex >= 0) {
+      _queueIndex = currentIndex;
+    }
     queue.add(_items);
     _syncCurrentMediaItem();
   }

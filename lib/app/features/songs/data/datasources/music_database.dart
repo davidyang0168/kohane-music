@@ -139,23 +139,37 @@ class MusicDatabase {
     String? title,
     String? artist,
     String? album,
+    String? albumArtist,
+    String? comment,
+    String? genre,
+    String? track,
+    String? disc,
+    String? year,
+    String? encoder,
     String? coverThumbnailPath,
     String? lyrics,
     Map<String, Object?>? paletteFields,
   }) async {
     final map = <String, Object?>{};
+    void putText(String column, String? value) {
+      if (value != null && value.trim().isNotEmpty) {
+        map[column] = value.trim();
+      }
+    }
+
     if (durationMs != null && durationMs.isNotEmpty) {
       map['duration'] = durationMs;
     }
-    if (title != null && title.isNotEmpty) {
-      map['title'] = title;
-    }
-    if (artist != null && artist.isNotEmpty) {
-      map['artist'] = artist;
-    }
-    if (album != null && album.isNotEmpty) {
-      map['album'] = album;
-    }
+    putText('title', title);
+    putText('artist', artist);
+    putText('album', album);
+    putText('album_artist', albumArtist);
+    putText('comment', comment);
+    putText('genre', genre);
+    putText('track', track);
+    putText('disc', disc);
+    putText('year', year);
+    putText('encoder', encoder);
     if (coverThumbnailPath != null && coverThumbnailPath.isNotEmpty) {
       map['cover_thumbnail_path'] = coverThumbnailPath;
     }
@@ -183,7 +197,22 @@ class MusicDatabase {
     await db.transaction((txn) async {
       final existingRows = await txn.query(
         'songs',
-        columns: ['id', 'duration', 'artist', 'album', 'lyrics', 'cover_thumbnail_path'],
+        columns: [
+          'id',
+          'duration',
+          'title',
+          'artist',
+          'album',
+          'album_artist',
+          'comment',
+          'genre',
+          'track',
+          'disc',
+          'year',
+          'encoder',
+          'lyrics',
+          'cover_thumbnail_path',
+        ],
         where: 'source_id = ? AND source_type = ?',
         whereArgs: [sourceId, sourceType],
       );
@@ -237,29 +266,28 @@ class MusicDatabase {
           if (oldDurMs > 0 && newDurMs <= 0) {
             map = Map<String, Object?>.from(map)..['duration'] = oldDur;
           }
-          // 同步侧若无艺人/专辑，保留库中已有值
-          if ((map['artist'] == null || (map['artist'] as String?)?.isEmpty == true) &&
-              old['artist'] != null) {
-            map = Map<String, Object?>.from(map)..['artist'] = old['artist'];
+          // 同步侧若无标签，保留库中已有深扫结果
+          void keepText(String key) {
+            final neu = map[key];
+            final prev = old[key];
+            final neuEmpty = neu == null || (neu is String && neu.isEmpty);
+            if (neuEmpty && prev is String && prev.isNotEmpty) {
+              map = Map<String, Object?>.from(map)..[key] = prev;
+            }
           }
-          if ((map['album'] == null || (map['album'] as String?)?.isEmpty == true) &&
-              old['album'] != null) {
-            map = Map<String, Object?>.from(map)..['album'] = old['album'];
-          }
-          final oldLyrics = old['lyrics'] as String?;
-          if ((map['lyrics'] == null || (map['lyrics'] as String?)?.isEmpty == true) &&
-              oldLyrics != null &&
-              oldLyrics.isNotEmpty) {
-            map = Map<String, Object?>.from(map)..['lyrics'] = oldLyrics;
-          }
-          final oldCover = old['cover_thumbnail_path'] as String?;
-          if ((map['cover_thumbnail_path'] == null ||
-                  (map['cover_thumbnail_path'] as String?)?.isEmpty == true) &&
-              oldCover != null &&
-              oldCover.isNotEmpty) {
-            map = Map<String, Object?>.from(map)
-              ..['cover_thumbnail_path'] = oldCover;
-          }
+
+          keepText('title');
+          keepText('artist');
+          keepText('album');
+          keepText('album_artist');
+          keepText('comment');
+          keepText('genre');
+          keepText('track');
+          keepText('disc');
+          keepText('year');
+          keepText('encoder');
+          keepText('lyrics');
+          keepText('cover_thumbnail_path');
         }
         batch.insert(
           'songs',

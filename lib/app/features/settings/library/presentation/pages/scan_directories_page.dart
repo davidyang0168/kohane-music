@@ -1,10 +1,10 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../../core/permission/permission_service.dart';
 import '../../../../../core/widgets/kohane_bottom_inset.dart';
 import '../../../../../core/widgets/kohane_dialog.dart';
+import '../../../../../core/widgets/kohane_folder_browser.dart';
 import '../../../../../core/widgets/kohane_toast.dart';
 import '../../../../songs/data/repositories/music_repository.dart';
 import '../../../../songs/presentation/providers/song_list_provider.dart';
@@ -106,14 +106,34 @@ class _ScanDirectoriesPageState extends ConsumerState<ScanDirectoriesPage> {
   }
 
   Future<void> _addDirectory() async {
+    final granted =
+        await const PermissionService().ensureFullDiskScanPermission();
+    if (!granted) {
+      if (mounted) {
+        KohaneToast.error(context, '需要存储权限才能浏览目录');
+      }
+      return;
+    }
+    if (!mounted) return;
+
     final picked = await Navigator.of(context).push<String>(
       MaterialPageRoute(
-        builder: (_) =>
-            const _DirectoryBrowserPage(initialPath: '/storage/emulated/0'),
+        builder: (ctx) => KohaneFolderBrowserPage(
+          rootDirectory: '/storage/emulated/0',
+          rootTitle: '内部存储',
+          contentMode: FolderBrowserContentMode.foldersOnly,
+          pickDirectoryMode: true,
+          onConfirmDirectory: (abs) => Navigator.pop(ctx, abs),
+        ),
       ),
     );
 
-    if (picked == null || _directories.contains(picked)) {
+    if (picked == null || !mounted) {
+      return;
+    }
+    // 已在列表中则不重复添加（原逻辑）
+    if (_directories.contains(picked)) {
+      KohaneToast.info(context, '该目录已在扫描列表中');
       return;
     }
 
@@ -123,6 +143,7 @@ class _ScanDirectoriesPageState extends ConsumerState<ScanDirectoriesPage> {
 
     if (mounted) {
       setState(() => _directories = updated);
+      KohaneToast.success(context, '已添加扫描目录');
     }
   }
 
@@ -535,156 +556,6 @@ class _ScanDirectoriesPageState extends ConsumerState<ScanDirectoriesPage> {
                 ),
               ),
             ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// 内置目录浏览器。
-///
-/// 不依赖第三方文件选择器，直接用 dart:io 浏览目录。
-class _DirectoryBrowserPage extends StatefulWidget {
-  const _DirectoryBrowserPage({required this.initialPath});
-
-  final String initialPath;
-
-  @override
-  State<_DirectoryBrowserPage> createState() => _DirectoryBrowserPageState();
-}
-
-class _DirectoryBrowserPageState extends State<_DirectoryBrowserPage> {
-  late String _currentPath;
-
-  List<Directory> _subDirectories = const [];
-
-  bool _loading = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _currentPath = widget.initialPath;
-    _load();
-  }
-
-  Future<void> _load() async {
-    setState(() => _loading = true);
-
-    final directories = <Directory>[];
-
-    try {
-      await for (final entity in Directory(
-        _currentPath,
-      ).list(followLinks: false)) {
-        if (entity is! Directory) {
-          continue;
-        }
-
-        final name = entity.path.split('/').last;
-
-        // 跳过隐藏目录
-        if (name.startsWith('.')) {
-          continue;
-        }
-
-        directories.add(entity);
-      }
-
-      directories.sort((a, b) => a.path.compareTo(b.path));
-    } catch (_) {
-      // 无权限或目录不存在时保持空列表
-    }
-
-    if (mounted) {
-      setState(() {
-        _subDirectories = directories;
-        _loading = false;
-      });
-    }
-  }
-
-  void _enter(Directory directory) {
-    setState(() => _currentPath = directory.path);
-    _load();
-  }
-
-  void _goUp() {
-    final index = _currentPath.lastIndexOf('/');
-
-    if (index <= 0) {
-      return;
-    }
-
-    setState(() => _currentPath = _currentPath.substring(0, index));
-    _load();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final canGoUp = _currentPath.lastIndexOf('/') > 0;
-
-    return Scaffold(
-      backgroundColor: context.appColors.scaffoldBg,
-      appBar: AppBar(
-        backgroundColor: context.appColors.scaffoldBg,
-        elevation: 0,
-        title: Text(
-          _currentPath,
-          style: TextStyle(fontSize: 14, color: context.appColors.primaryText),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(_currentPath),
-            child: const Text(
-              '选择此文件夹',
-              style: TextStyle(
-                color: Color(0xFF6C5CE7),
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
-        ],
-      ),
-      body: Column(
-        children: [
-          if (canGoUp)
-            ListTile(
-              leading: const Icon(Icons.arrow_upward_rounded),
-              title: const Text('上一级目录'),
-              onTap: _goUp,
-            ),
-          Expanded(
-            child: _loading
-                ? const Center(
-                    child: CircularProgressIndicator(color: Color(0xFF6C5CE7)),
-                  )
-                : ListView.builder(
-                    itemCount: _subDirectories.length,
-                    itemBuilder: (context, index) {
-                      final directory = _subDirectories[index];
-                      final name = directory.path.split('/').last;
-
-                      return ListTile(
-                        leading: const Icon(
-                          Icons.folder_rounded,
-                          color: Color(0xFF00CEC9),
-                        ),
-                        title: Text(
-                          name,
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: context.appColors.primaryText,
-                          ),
-                        ),
-                        trailing: Icon(
-                          Icons.chevron_right_rounded,
-                          color: context.appColors.iconMuted,
-                        ),
-                        onTap: () => _enter(directory),
-                      );
-                    },
-                  ),
           ),
         ],
       ),

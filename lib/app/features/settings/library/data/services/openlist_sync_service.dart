@@ -434,6 +434,13 @@ class OpenListSyncService {
     String? title;
     String? artist;
     String? album;
+    String? albumArtist;
+    String? comment;
+    String? genre;
+    String? track;
+    String? disc;
+    String? year;
+    String? encoder;
     String? lyrics;
     Uint8List? cover;
 
@@ -445,16 +452,29 @@ class OpenListSyncService {
       title = meta.title?.trim();
       artist = meta.artist?.trim();
       album = meta.album?.trim();
+      albumArtist = meta.albumArtist?.trim();
+      comment = meta.comment?.trim();
+      genre = meta.genre?.trim();
+      track = meta.track?.trim();
+      disc = meta.disc?.trim();
+      year = meta.year?.trim();
+      encoder = meta.encoder?.trim();
       lyrics = meta.lyrics?.trim();
       cover = meta.cover;
     } catch (_) {
       // taglib 对残缺前缀可能失败，仍可用 FLAC 时长
     }
 
-    final hasTag = (title != null && title.isNotEmpty) ||
-        (artist != null && artist.isNotEmpty) ||
+    bool filled(String? s) => s != null && s.isNotEmpty;
+    final hasTag = filled(title) ||
+        filled(artist) ||
+        filled(album) ||
+        filled(albumArtist) ||
+        filled(genre) ||
+        filled(track) ||
+        filled(year) ||
         (durationMs != null && durationMs > 0) ||
-        (lyrics != null && lyrics.isNotEmpty) ||
+        filled(lyrics) ||
         (cover != null && cover.isNotEmpty);
 
     if (!hasTag) return false;
@@ -483,11 +503,18 @@ class OpenListSyncService {
       durationMs: durationMs != null && durationMs > 0
           ? durationMs.toString()
           : null,
-      title: title != null && title.isNotEmpty ? title : null,
-      artist: artist != null && artist.isNotEmpty ? artist : null,
-      album: album != null && album.isNotEmpty ? album : null,
+      title: filled(title) ? title : null,
+      artist: filled(artist) ? artist : null,
+      album: filled(album) ? album : null,
+      albumArtist: filled(albumArtist) ? albumArtist : null,
+      comment: filled(comment) ? comment : null,
+      genre: filled(genre) ? genre : null,
+      track: filled(track) ? track : null,
+      disc: filled(disc) ? disc : null,
+      year: filled(year) ? year : null,
+      encoder: filled(encoder) ? encoder : null,
       coverThumbnailPath: coverPath,
-      lyrics: lyrics != null && lyrics.isNotEmpty ? lyrics : null,
+      lyrics: filled(lyrics) ? lyrics : null,
       paletteFields: paletteFields,
     );
     return true;

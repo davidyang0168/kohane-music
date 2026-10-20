@@ -324,6 +324,7 @@ class _CacheManagerPageState extends ConsumerState<CacheManagerPage> {
       resolveSongVisual: isAudio ? _resolveSong : null,
       onDeleteFiles: _deleteFiles,
       onMoveSongs: isAudio ? _moveSongs : null,
+      applyNavBottomInset: false,
     );
   }
 
