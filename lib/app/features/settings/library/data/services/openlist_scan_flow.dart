@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../../core/theme/app_colors.dart';
 import '../../../../../core/widgets/kohane_toast.dart';
+import '../../../../../core/widgets/kohane_dialog.dart';
 import '../../../../songs/presentation/providers/song_list_provider.dart';
 import '../../data/models/media_source_model.dart';
 import '../../presentation/providers/media_source_provider.dart';
@@ -135,76 +136,80 @@ class _OpenListScanProgressDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      title: const Text(
-        '扫描媒体服务器',
-        style: TextStyle(fontWeight: FontWeight.bold),
-      ),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          ValueListenableBuilder<String>(
-            valueListenable: _OpenListScanProgressController.phase,
-            builder: (context, phase, _) {
-              final determinate = phase == 'deep' || phase == 'done';
-              return ValueListenableBuilder<int>(
-                valueListenable: _OpenListScanProgressController.current,
-                builder: (context, done, _) {
-                  return ValueListenableBuilder<int>(
-                    valueListenable: _OpenListScanProgressController.total,
-                    builder: (context, total, _) {
-                      return LinearProgressIndicator(
-                        value: determinate && total > 0 ? done / total : null,
-                        color: const Color(0xFF6C5CE7),
-                        backgroundColor: context.appColors.divider,
-                      );
-                    },
-                  );
+    final colors = context.appColors;
+    return PopScope(
+      canPop: false,
+      child: KohaneDialog(
+        topIcon: Icons.cloud_sync_rounded,
+        title: '扫描媒体服务器',
+        showConfirmButton: false,
+        showCancelButton: false,
+        body: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ValueListenableBuilder<String>(
+              valueListenable: _OpenListScanProgressController.phase,
+              builder: (context, phase, _) {
+                final determinate = phase == 'deep' || phase == 'done';
+                return ValueListenableBuilder<int>(
+                  valueListenable: _OpenListScanProgressController.current,
+                  builder: (context, done, _) {
+                    return ValueListenableBuilder<int>(
+                      valueListenable: _OpenListScanProgressController.total,
+                      builder: (context, total, _) {
+                        return LinearProgressIndicator(
+                          value: determinate && total > 0 ? done / total : null,
+                          color: const Color(0xFF6C5CE7),
+                          backgroundColor: colors.divider,
+                        );
+                      },
+                    );
+                  },
+                );
+              },
+            ),
+            const SizedBox(height: 16),
+            ValueListenableBuilder<String>(
+              valueListenable: _OpenListScanProgressController.message,
+              builder: (context, msg, _) {
+                return Text(
+                  msg,
+                  style: TextStyle(fontSize: 13, color: colors.secondaryText),
+                );
+              },
+            ),
+            const SizedBox(height: 8),
+            ValueListenableBuilder<int>(
+              valueListenable: _OpenListScanProgressController.current,
+              builder: (context, done, _) {
+                return ValueListenableBuilder<int>(
+                  valueListenable: _OpenListScanProgressController.total,
+                  builder: (context, total, _) {
+                    if (total <= 0) return const SizedBox.shrink();
+                    return Text(
+                      '$done / $total',
+                      style: TextStyle(fontSize: 12, color: colors.secondaryText),
+                    );
+                  },
+                );
+              },
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 16),
+              child: TextButton(
+                onPressed: () {
+                  _OpenListScanProgressController.cancel();
                 },
-              );
-            },
-          ),
-          const SizedBox(height: 16),
-          ValueListenableBuilder<String>(
-            valueListenable: _OpenListScanProgressController.message,
-            builder: (context, msg, _) {
-              return Text(
-                msg,
-                style: const TextStyle(fontSize: 13, color: Color(0xFF636E72)),
-              );
-            },
-          ),
-          const SizedBox(height: 8),
-          ValueListenableBuilder<int>(
-            valueListenable: _OpenListScanProgressController.current,
-            builder: (context, done, _) {
-              return ValueListenableBuilder<int>(
-                valueListenable: _OpenListScanProgressController.total,
-                builder: (context, total, _) {
-                  if (total <= 0) return const SizedBox.shrink();
-                  return Text(
-                    '$done / $total',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: Color(0xFF636E72),
-                    ),
-                  );
-                },
-              );
-            },
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () {
-            _OpenListScanProgressController.cancel();
-          },
-          child: const Text('取消'),
+                child: Text(
+                  '取消',
+                  style: TextStyle(color: colors.secondaryText),
+                ),
+              ),
+            ),
+          ],
         ),
-      ],
+      ),
     );
   }
 }

@@ -118,9 +118,18 @@ class MusicRepository {
 
     final db = await _database.database;
 
+    // 仅替换本地曲：远程源（OpenList 等）整表删除会误伤
+    final remoteSongs =
+        oldSongs.where((s) => !s.isLocalSource).toList(growable: false);
+
     await db.transaction((txn) async {
       await _database.deleteAllSongs(txn);
-      await _database.insertSongs(txn, songs);
+      if (remoteSongs.isNotEmpty) {
+        await _database.insertSongs(txn, remoteSongs);
+      }
+      if (songs.isNotEmpty) {
+        await _database.insertSongs(txn, songs);
+      }
     });
   }
 
@@ -352,11 +361,13 @@ class MusicRepository {
   /// - 走完整的元数据读取流程
   /// - 保留旧记录的 addedAt / sortOrder / fileCreatedAt
   ///
-  /// 消失的歌曲（不在本次扫描结果中）分两种情况：
+  /// 消失的歌曲（不在本次扫描结果中）分两种情况（**仅针对本地曲**）：
   /// - 文件物理已不存在（被删除 / 移动走）→ 删除歌曲记录，
   ///   并清理收藏、历史、队列等关联数据
   /// - 文件仍然存在（例如所属文件夹被移出了扫描范围）→ 保留记录，
   ///   歌曲依然可播放
+  ///
+  /// OpenList 等远程曲不参与本流程，不会因本地扫描被删除。
   ///
   /// [onProgress] 每处理一个文件回调一次（completed 从 1 开始），
   /// 用于界面显示"12/50"式进度。
@@ -434,6 +445,12 @@ class MusicRepository {
     final removedSongs = <SongModel>[];
 
     for (final song in oldSongs) {
+      // 远程源（OpenList 等）不参与本地扫描的「消失」判定。
+      // 其 path 为远端逻辑路径，File.exists 恒为 false，若误删会清空整源曲库与封面。
+      if (!song.isLocalSource) {
+        continue;
+      }
+
       if (currentIds.contains(song.id)) {
         continue;
       }
@@ -540,7 +557,10 @@ class MusicRepository {
     final songs = await _database.getAllSongs();
 
     final targets = songs
-        .where((song) => song.path.startsWith(prefix))
+        .where(
+          (song) =>
+              song.isLocalSource && song.path.startsWith(prefix),
+        )
         .toList();
 
     if (targets.isEmpty) {

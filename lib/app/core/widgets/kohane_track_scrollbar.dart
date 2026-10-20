@@ -17,10 +17,16 @@ class KohaneTrackScrollbar extends StatefulWidget {
   final Widget child;
   final int totalCount;
   final int playingIndex;
-  final int? segmentInterval; // 默认 null，null 时根据 totalCount 动态计算
-  final Color? themeColor; // 滑块与轨道的主颜色
-  final Color? secondaryColor; // 当前播放指示器、分割线与数字标签的颜色
-  final int hideDelayMillis; // 滚动条自动消失毫秒数
+  final int? segmentInterval;
+  final Color? themeColor;
+  final Color? secondaryColor;
+  final int hideDelayMillis;
+
+  /// 轨道距顶部的留白（避开 AppBar / 圆角头图）。
+  final double? trackTopInset;
+
+  /// 轨道距底部的留白（避开底栏）。
+  final double? trackBottomInset;
 
   const KohaneTrackScrollbar({
     super.key,
@@ -32,6 +38,8 @@ class KohaneTrackScrollbar extends StatefulWidget {
     this.themeColor,
     this.secondaryColor,
     this.hideDelayMillis = 800,
+    this.trackTopInset,
+    this.trackBottomInset,
   });
 
   @override
@@ -44,13 +52,18 @@ class _KohaneTrackScrollbarState extends State<KohaneTrackScrollbar> {
   bool _isDragging = false;
   final GlobalKey _trackKey = GlobalKey();
 
-  /// 热区宽度：贴右缘，尽量窄以免挡住列表点击。
   double get _hitWidth => 28.w;
+
+  double get _topInset => widget.trackTopInset ?? 80.h;
+  double get _bottomInset => widget.trackBottomInset ?? 100.h;
 
   @override
   void initState() {
     super.initState();
     widget.controller.addListener(_onScroll);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() {});
+    });
   }
 
   @override
@@ -59,6 +72,9 @@ class _KohaneTrackScrollbarState extends State<KohaneTrackScrollbar> {
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller.removeListener(_onScroll);
       widget.controller.addListener(_onScroll);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() {});
+      });
     }
   }
 
@@ -78,15 +94,42 @@ class _KohaneTrackScrollbarState extends State<KohaneTrackScrollbar> {
   }
 
   void _showScrollbarTemporarily() {
-    if (!_isVisible) {
-      setState(() => _isVisible = true);
-    }
+    if (!mounted) return;
+    setState(() => _isVisible = true);
     _hideTimer?.cancel();
     _hideTimer = Timer(Duration(milliseconds: widget.hideDelayMillis), () {
       if (mounted && !_isDragging) {
         setState(() => _isVisible = false);
       }
     });
+  }
+
+  /// 安全读取滚动度量；列表未挂载 / 未 layout 时返回 null。
+  ({double pixels, double maxScrollExtent})? _metrics() {
+    final controller = widget.controller;
+    if (!controller.hasClients) return null;
+    if (controller.positions.isEmpty) return null;
+
+    final ScrollPosition position;
+    try {
+      position = controller.position;
+    } catch (_) {
+      return null;
+    }
+
+    if (!position.hasContentDimensions) return null;
+    if (!position.hasPixels) return null;
+
+    final max = position.maxScrollExtent;
+    final pixels = position.pixels;
+    if (max.isNaN || pixels.isNaN || max.isInfinite || pixels.isInfinite) {
+      return null;
+    }
+
+    return (
+      pixels: pixels,
+      maxScrollExtent: max < 0 ? 0.0 : max,
+    );
   }
 
   int _calculateInterval(int total) {
@@ -99,12 +142,10 @@ class _KohaneTrackScrollbarState extends State<KohaneTrackScrollbar> {
     return 50;
   }
 
-  /// 全局坐标 → 列表偏移（按滑块中心映射，拖动更跟手）。
   void _handleGlobalTouch(Offset globalPosition) {
-    if (!widget.controller.hasClients) return;
-    final ScrollPosition position = widget.controller.position;
-    if (!position.hasContentDimensions) return;
-    final maxScroll = position.maxScrollExtent;
+    final m = _metrics();
+    if (m == null) return;
+    final maxScroll = m.maxScrollExtent;
     if (maxScroll <= 0) return;
 
     final RenderBox? renderBox =
@@ -115,14 +156,17 @@ class _KohaneTrackScrollbarState extends State<KohaneTrackScrollbar> {
     final trackHeight = renderBox.size.height;
     if (trackHeight <= 0) return;
 
-    // 滑块高度与绘制一致，触摸点按「滑块中心」映射进度。
     final double indicatorHeight = (trackHeight * 0.15).clamp(44.h, 80.h);
-    final double usable = (trackHeight - indicatorHeight).clamp(1.0, trackHeight);
+    final double usable =
+        (trackHeight - indicatorHeight).clamp(1.0, trackHeight);
     final double y = localOffset.dy.clamp(0.0, trackHeight);
     final double progress =
         ((y - indicatorHeight / 2) / usable).clamp(0.0, 1.0);
 
-    widget.controller.jumpTo(progress * maxScroll);
+    final target = (progress * maxScroll).clamp(0.0, maxScroll);
+    try {
+      widget.controller.jumpTo(target);
+    } catch (_) {}
   }
 
   void _setDragging(bool value) {
@@ -154,65 +198,74 @@ class _KohaneTrackScrollbarState extends State<KohaneTrackScrollbar> {
     _showScrollbarTemporarily();
   }
 
+  bool _onScrollNotification(ScrollNotification notification) {
+    if (notification is ScrollUpdateNotification ||
+        notification is ScrollStartNotification ||
+        notification is OverscrollNotification) {
+      if (!_isDragging) {
+        _showScrollbarTemporarily();
+      }
+    }
+    if (notification is ScrollMetricsNotification) {
+      if (mounted) setState(() {});
+    }
+    return false;
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Stack(
-      children: [
-        widget.child,
-
-        // 右侧热区：贴右缘，宽度仅覆盖轨道，避免挡住列表项点击。
-        Positioned(
-          top: 80.h,
-          bottom: 100.h,
-          right: 0,
-          width: _hitWidth,
-          child: Listener(
-            behavior: HitTestBehavior.opaque,
-            onPointerDown: _onPointerDown,
-            onPointerMove: _onPointerMove,
-            onPointerUp: _onPointerUp,
-            onPointerCancel: _onPointerCancel,
-            child: AnimatedOpacity(
-              opacity: _isVisible ? 1.0 : 0.0,
-              duration: const Duration(milliseconds: 220),
-              // 隐藏时仍参与命中，不再 IgnorePointer。
-              child: AnimatedBuilder(
-                animation: widget.controller,
-                builder: (context, _) => _buildTrackBody(),
+    return NotificationListener<ScrollNotification>(
+      onNotification: _onScrollNotification,
+      child: Stack(
+        children: [
+          widget.child,
+          Positioned(
+            top: _topInset,
+            bottom: _bottomInset,
+            right: 0,
+            width: _hitWidth,
+            child: Listener(
+              behavior: HitTestBehavior.opaque,
+              onPointerDown: _onPointerDown,
+              onPointerMove: _onPointerMove,
+              onPointerUp: _onPointerUp,
+              onPointerCancel: _onPointerCancel,
+              child: AnimatedOpacity(
+                opacity: _isVisible ? 1.0 : 0.0,
+                duration: const Duration(milliseconds: 220),
+                child: _buildTrackBody(),
               ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
   Widget _buildTrackBody() {
-    if (!widget.controller.hasClients || widget.totalCount <= 0) {
+    if (widget.totalCount <= 0) {
       return const SizedBox.shrink();
     }
 
-    // 首帧 / 列表尚未 layout 时 pixels 与 maxScrollExtent 可能为 null，
-    // 直接读 maxScrollExtent 会触发 Null check operator（log 已复现）。
-    final ScrollPosition position = widget.controller.position;
-    if (!position.hasContentDimensions) {
-      return const SizedBox.shrink();
+    final m = _metrics();
+    if (m == null) {
+      return const SizedBox.expand();
     }
 
     final Color primaryColor = widget.themeColor ?? const Color(0xFF6C5CE7);
     final Color accentColor = widget.secondaryColor ?? const Color(0xFFA29BFE);
 
-    final double maxScroll = position.maxScrollExtent;
-    final double currentScroll = position.pixels.clamp(
+    final double maxScroll = m.maxScrollExtent;
+    final double currentScroll = m.pixels.clamp(
       0.0,
-      maxScroll > 0 ? maxScroll : 1.0,
+      maxScroll > 0 ? maxScroll : 0.0,
     );
     final double scrollProgress =
-        maxScroll > 0 ? currentScroll / maxScroll : 0.0;
+        maxScroll > 0 ? (currentScroll / maxScroll).clamp(0.0, 1.0) : 0.0;
 
     final bool isPlayingValid =
         widget.playingIndex >= 0 && widget.playingIndex < widget.totalCount;
-    final double playingRatio = isPlayingValid
+    final double playingRatio = isPlayingValid && maxScroll > 0
         ? widget.playingIndex / widget.totalCount
         : -1;
 
@@ -222,16 +275,17 @@ class _KohaneTrackScrollbarState extends State<KohaneTrackScrollbar> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final double trackHeight = constraints.maxHeight;
-        if (trackHeight <= 0) {
+        if (trackHeight <= 0 || !trackHeight.isFinite) {
           return const SizedBox.shrink();
         }
 
         final double indicatorHeight =
             (trackHeight * 0.15).clamp(44.h, 80.h);
-        final double indicatorTop =
-            (trackHeight - indicatorHeight) * scrollProgress;
+        final double travel =
+            (trackHeight - indicatorHeight).clamp(0.0, trackHeight);
+        final double indicatorTop = travel * scrollProgress;
         final double playingTop =
-            isPlayingValid ? trackHeight * playingRatio : -1;
+            playingRatio >= 0 ? trackHeight * playingRatio : -1;
 
         return Container(
           key: _trackKey,
@@ -243,7 +297,6 @@ class _KohaneTrackScrollbarState extends State<KohaneTrackScrollbar> {
             clipBehavior: Clip.none,
             alignment: Alignment.topRight,
             children: [
-              // 轨道细线
               Positioned(
                 right: 2.w,
                 top: 0,
@@ -256,75 +309,49 @@ class _KohaneTrackScrollbarState extends State<KohaneTrackScrollbar> {
                   ),
                 ),
               ),
-
-              // 刻度（画在热区左侧外侧，不占命中宽度）
-              ...List.generate(segmentCount, (index) {
-                final itemIndex = (index + 1) * interval;
-                if (itemIndex >= widget.totalCount) {
-                  return const SizedBox.shrink();
-                }
-
-                final topPosition =
-                    trackHeight * (itemIndex / widget.totalCount);
-
-                return Positioned(
-                  top: topPosition - 6.h,
-                  right: 8.w,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        '$itemIndex',
-                        style: TextStyle(
-                          fontSize: 9.sp,
-                          fontWeight: FontWeight.w600,
-                          color: accentColor.withValues(alpha: 0.2),
-                          height: 1.0,
+              if (maxScroll > 0)
+                ...List.generate(segmentCount, (index) {
+                  final itemIndex = (index + 1) * interval;
+                  if (itemIndex >= widget.totalCount) {
+                    return const SizedBox.shrink();
+                  }
+                  final topPosition =
+                      trackHeight * (itemIndex / widget.totalCount);
+                  return Positioned(
+                    top: topPosition - 6.h,
+                    right: 8.w,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '$itemIndex',
+                          style: TextStyle(
+                            fontSize: 9.sp,
+                            fontWeight: FontWeight.w600,
+                            color: accentColor.withValues(alpha: 0.35),
+                            height: 1.0,
+                          ),
                         ),
-                      ),
-                      SizedBox(width: 2.w),
-                      Container(
-                        width: 5.w,
-                        height: 1.5.h,
-                        decoration: BoxDecoration(
-                          color: accentColor.withValues(alpha: 0.6),
-                          borderRadius: BorderRadius.circular(1.r),
+                        SizedBox(width: 2.w),
+                        Container(
+                          width: 5.w,
+                          height: 1.5.h,
+                          decoration: BoxDecoration(
+                            color: accentColor.withValues(alpha: 0.25),
+                            borderRadius: BorderRadius.circular(1.r),
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                );
-              }),
-
-              // 滑块
-              Positioned(
-                top: indicatorTop,
-                right: 0,
-                child: Container(
-                  width: 8.w,
-                  height: indicatorHeight,
-                  decoration: BoxDecoration(
-                    color: primaryColor,
-                    borderRadius: BorderRadius.circular(4.r),
-                    boxShadow: [
-                      BoxShadow(
-                        color: primaryColor.withValues(alpha: 0.35),
-                        blurRadius: 5,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-
-              // 当前播放指示
-              if (isPlayingValid)
+                      ],
+                    ),
+                  );
+                }),
+              if (playingTop >= 0)
                 Positioned(
-                  top: (playingTop - 6.h).clamp(0.0, trackHeight - 12.h),
-                  right: (-2).w,
+                  top: (playingTop - 4.r).clamp(0.0, trackHeight - 8.r),
+                  right: 0.5.w,
                   child: Container(
-                    width: 12.w,
-                    height: 12.w,
+                    width: 8.r,
+                    height: 8.r,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       color: accentColor,
@@ -334,6 +361,26 @@ class _KohaneTrackScrollbarState extends State<KohaneTrackScrollbar> {
                           color: accentColor.withValues(alpha: 0.8),
                           blurRadius: 5,
                           spreadRadius: 1,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              if (maxScroll > 0)
+                Positioned(
+                  top: indicatorTop,
+                  right: 0,
+                  child: Container(
+                    width: 8.w,
+                    height: indicatorHeight,
+                    decoration: BoxDecoration(
+                      color: primaryColor,
+                      borderRadius: BorderRadius.circular(4.r),
+                      boxShadow: [
+                        BoxShadow(
+                          color: primaryColor.withValues(alpha: 0.35),
+                          blurRadius: 6,
+                          offset: const Offset(0, 2),
                         ),
                       ],
                     ),

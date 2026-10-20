@@ -263,9 +263,11 @@ class SongTile extends StatelessWidget {
           child: (coverPath != null && coverPath.isNotEmpty)
               ? Image.file(
                   File(coverPath),
+                  key: ValueKey<String>(coverPath),
                   width: 48.w,
                   height: 48.w,
                   fit: BoxFit.cover,
+                  gaplessPlayback: true,
                   errorBuilder: (context, error, stackTrace) =>
                       _buildPlaceholderIcon(colors),
                 )

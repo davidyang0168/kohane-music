@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../widgets/kohane_dialog.dart';
+
 import '../widgets/kohane_toast.dart';
 import 'permission_service.dart';
 
@@ -26,22 +28,13 @@ class FullDiskScanPermission {
 
     if (!granted && context.mounted) {
       // 权限被永久拒绝或未授权时，提示跳转系统设置
-      final open = await showDialog<bool>(
+      final open = await KohaneAlertDialog.show(
         context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('需要文件访问权限'),
-          content: const Text('扫描本地音乐文件需要访问设备存储，请在设置中开启权限。'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('取消'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('去设置'),
-            ),
-          ],
-        ),
+        topIcon: Icons.folder_open_rounded,
+        title: '需要文件访问权限',
+        message: '扫描本地音乐文件需要访问设备存储，请在设置中开启权限。',
+        confirmText: '去设置',
+        cancelText: '取消',
       );
 
       if (open == true) {

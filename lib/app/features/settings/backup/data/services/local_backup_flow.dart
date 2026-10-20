@@ -193,28 +193,22 @@ class LocalBackupFlow {
     showDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => Dialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const SizedBox(
-                width: 28,
-                height: 28,
-                child: CircularProgressIndicator(
-                  strokeWidth: 3,
-                  color: Color(0xFF6C5CE7),
-                ),
+      builder: (ctx) => PopScope(
+        canPop: false,
+        child: KohaneDialog(
+          topIcon: Icons.hourglass_top_rounded,
+          title: text,
+          showConfirmButton: false,
+          showCancelButton: false,
+          body: const Center(
+            child: SizedBox(
+              width: 28,
+              height: 28,
+              child: CircularProgressIndicator(
+                strokeWidth: 3,
+                color: Color(0xFF6C5CE7),
               ),
-              const SizedBox(height: 16),
-              Text(
-                text,
-                style: TextStyle(fontSize: 14, color: context.appColors.primaryText),
-              ),
-            ],
+            ),
           ),
         ),
       ),

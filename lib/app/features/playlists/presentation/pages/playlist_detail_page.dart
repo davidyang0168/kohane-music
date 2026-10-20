@@ -2,6 +2,8 @@ import 'dart:async';
 import '../../../../core/widgets/kohane_loading.dart';
 
 import 'package:flutter/material.dart';
+
+import '../../../../core/widgets/kohane_dialog.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
@@ -161,32 +163,16 @@ class PlaylistDetailPage extends ConsumerWidget {
     PlaylistModel playlist,
     SongModel song,
   ) async {
-    final confirmed = await showDialog<bool>(
+    final songName =
+        song.title?.isNotEmpty == true ? song.title! : song.fileName;
+    final confirmed = await KohaneAlertDialog.show(
       context: context,
-      builder: (context) {
-        final songName = song.title?.isNotEmpty == true
-            ? song.title!
-            : song.fileName;
-
-        return AlertDialog(
-          title: const Text('移除歌曲'),
-          content: Text('确定要将“$songName”从歌单“${playlist.name}”中移除吗？'),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.pop(context, false);
-              },
-              child: const Text('取消'),
-            ),
-            TextButton(
-              onPressed: () {
-                Navigator.pop(context, true);
-              },
-              child: const Text('移除', style: TextStyle(color: Colors.red)),
-            ),
-          ],
-        );
-      },
+      topIcon: Icons.playlist_remove_rounded,
+      title: '移除歌曲',
+      message: '确定要将“$songName”从歌单“${playlist.name}”中移除吗？',
+      confirmText: '移除',
+      cancelText: '取消',
+      isDestructive: true,
     );
 
     if (confirmed != true) {

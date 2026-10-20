@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'package:audio_service/audio_service.dart' hide PlaybackState;
 import 'package:flutter/foundation.dart';
+import '../../../../core/widgets/kohane_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:kohane/app/core/router.dart';
 import 'package:kohane/app/core/widgets/kohane_toast.dart';
@@ -16,6 +17,7 @@ import '../../../songs/data/models/song_model.dart';
 import '../../../songs/data/repositories/music_repository.dart';
 import '../../../songs/presentation/providers/song_list_provider.dart';
 import '../../../songs/data/services/song_cover_resolver.dart';
+import '../../../songs/data/services/song_lyrics_resolver.dart';
 import '../../../settings/library/data/services/remote_audio_cache_service.dart';
 import '../../../settings/library/data/services/remote_cache_settings.dart';
 import '../../data/datasources/player_database.dart';
@@ -741,20 +743,12 @@ class PlayerController extends Notifier<PlaybackState?> {
         return;
       }
 
-      showDialog<void>(
+      KohaneAlertDialog.showInfo(
         context: ctx,
-        builder: (dialogContext) {
-          return AlertDialog(
-            title: const Text('无法播放'),
-            content: Text(message),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(),
-                child: const Text('知道了'),
-              ),
-            ],
-          );
-        },
+        topIcon: Icons.music_off_rounded,
+        title: '无法播放',
+        message: message,
+        confirmText: '知道了',
       );
     }
 
@@ -1451,11 +1445,19 @@ class PlayerController extends Notifier<PlaybackState?> {
         song,
         preferCached: true,
       );
-      if (coverPath != null && coverPath.isNotEmpty && ref.mounted) {
-        // 同路径文件内容变了，清掉 Image 缓存避免底栏/列表仍显示旧图
-        try {
-          await FileImage(File(coverPath)).evict();
-        } catch (_) {}
+      try {
+        await SongLyricsResolver().resolveAndPersist(
+          song,
+          preferCached: true,
+        );
+      } catch (_) {}
+      if (ref.mounted) {
+        if (coverPath != null && coverPath.isNotEmpty) {
+          try {
+            await FileImage(File(coverPath)).evict();
+          } catch (_) {}
+        }
+        // 无论封面是否新建，都通知：色板/歌词可能已写入，换源后需从 DB 刷新
         notifySongMetadataUpdated(ref, songId);
       }
     } catch (e) {

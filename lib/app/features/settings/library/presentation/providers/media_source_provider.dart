@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/models/media_source_model.dart';
 import '../../data/repositories/media_source_repository.dart';
 import '../../data/services/openlist_sync_service.dart';
+import '../../../../songs/presentation/providers/song_list_provider.dart';
 
 final mediaSourceRepositoryProvider = Provider<MediaSourceRepository>((ref) {
   return MediaSourceRepository();
@@ -33,6 +34,8 @@ class LibrarySourceFilterNotifier extends AsyncNotifier<LibrarySourceFilter> {
   Future<void> setFilter(LibrarySourceFilter filter) async {
     await ref.read(mediaSourceRepositoryProvider).setLibrarySourceFilter(filter);
     state = AsyncData(filter);
+    // 换源时强制从 DB 重载，避免列表仍持有换源前缓存的旧封面/色板
+    ref.invalidate(songsProvider);
   }
 
   Future<void> refresh() async {

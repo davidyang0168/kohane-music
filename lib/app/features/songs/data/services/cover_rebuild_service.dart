@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/widgets/kohane_dialog.dart';
 import '../../../../core/widgets/kohane_toast.dart';
 import '../../presentation/providers/song_list_provider.dart';
 import '../datasources/music_database.dart';
@@ -166,40 +167,42 @@ class CoverRebuildProgressDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      title: const Text(
-        '重建封面缓存',
-        style: TextStyle(fontWeight: FontWeight.bold),
-      ),
-      content: ValueListenableBuilder<(int, int)>(
-        valueListenable: progress,
-        builder: (context, value, _) {
-          final done = value.$1;
-          final total = value.$2;
-
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              LinearProgressIndicator(
-                value: total == 0 ? null : done / total,
-                color: const Color(0xFF6C5CE7),
-                backgroundColor: context.appColors.divider,
-              ),
-              const SizedBox(height: 16),
-              Text(
-                '正在检查并重建封面 $done / $total',
-                style: const TextStyle(fontSize: 13, color: Color(0xFF636E72)),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                '需要从音频文件中重新提取封面，请稍候',
-                style: TextStyle(fontSize: 14, color: context.appColors.primaryText),
-              ),
-            ],
-          );
-        },
+    final colors = context.appColors;
+    return PopScope(
+      canPop: false,
+      child: KohaneDialog(
+        topIcon: Icons.image_rounded,
+        title: '重建封面缓存',
+        showConfirmButton: false,
+        showCancelButton: false,
+        body: ValueListenableBuilder<(int, int)>(
+          valueListenable: progress,
+          builder: (context, value, _) {
+            final done = value.$1;
+            final total = value.$2;
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                LinearProgressIndicator(
+                  value: total == 0 ? null : done / total,
+                  color: const Color(0xFF6C5CE7),
+                  backgroundColor: colors.divider,
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  '正在检查并重建封面 $done / $total',
+                  style: TextStyle(fontSize: 13, color: colors.secondaryText),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '需要从音频文件中重新提取封面，请稍候',
+                  style: TextStyle(fontSize: 14, color: colors.primaryText),
+                ),
+              ],
+            );
+          },
+        ),
       ),
     );
   }

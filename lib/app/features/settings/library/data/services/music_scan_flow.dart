@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../../core/permission/full_disk_scan_permission.dart';
 import '../../../../../core/widgets/kohane_toast.dart';
+import '../../../../../core/widgets/kohane_dialog.dart';
 import '../../../../songs/data/repositories/music_repository.dart';
 import '../../../../songs/presentation/providers/song_list_provider.dart';
 import 'music_file_scanner.dart';
@@ -221,136 +222,126 @@ class _ScanProgressController {
   }
 }
 
-/// 扫描进度 Dialog（与封面重建进度风格一致）
+/// 扫描进度 Dialog（Kohane 统一样式）
 class _ScanProgressDialog extends StatelessWidget {
   const _ScanProgressDialog();
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      title: const Text(
-        '扫描本地音乐',
-        style: TextStyle(fontWeight: FontWeight.bold),
-      ),
-      content: ValueListenableBuilder<_ScanPhase>(
-        valueListenable: _ScanProgressController.phase,
-        builder: (context, phase, _) {
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // ============================================================
-              // 进度条：
-              // - 扫描阶段：总数未知，不确定进度条
-              // - 入库阶段：总数已知，确定进度条 + "12/50"
-              // ============================================================
-              if (phase == _ScanPhase.scanning)
-                LinearProgressIndicator(
-                  color: Color(0xFF6C5CE7),
-                  backgroundColor: context.appColors.divider,
-                )
-              else
-                ValueListenableBuilder<int>(
-                  valueListenable: _ScanProgressController.current,
-                  builder: (context, done, _) {
-                    return ValueListenableBuilder<int>(
-                      valueListenable: _ScanProgressController.total,
-                      builder: (context, total, _) {
-                        return LinearProgressIndicator(
-                          value: total == 0 ? null : done / total,
-                          color: Color(0xFF6C5CE7),
-                          backgroundColor: context.appColors.divider,
-                        );
-                      },
-                    );
-                  },
-                ),
-
-              const SizedBox(height: 16),
-
-              // ============================================================
-              // 阶段进度数字
-              // ============================================================
-              if (phase == _ScanPhase.scanning)
-                ValueListenableBuilder<int>(
-                  valueListenable: _ScanProgressController.scannedFiles,
-                  builder: (context, scanned, _) {
-                    return ValueListenableBuilder<int>(
-                      valueListenable: _ScanProgressController.matchedFiles,
-                      builder: (context, matched, _) {
-                        return ValueListenableBuilder<int>(
-                          valueListenable: _ScanProgressController.skippedFiles,
-                          builder: (context, skipped, _) {
-                            return Text(
-                              '已扫描 $scanned 个文件 · '
-                              '符合要求 $matched 首 · '
-                              '跳过 $skipped 个',
-                              style: const TextStyle(
-                                fontSize: 13,
-                                color: Color(0xFF636E72),
-                              ),
-                            );
-                          },
-                        );
-                      },
-                    );
-                  },
-                )
-              else
-                ValueListenableBuilder<int>(
-                  valueListenable: _ScanProgressController.current,
-                  builder: (context, done, _) {
-                    return ValueListenableBuilder<int>(
-                      valueListenable: _ScanProgressController.total,
-                      builder: (context, total, _) {
-                        return Text(
-                          '正在解析并入库 $done / $total',
-                          style: const TextStyle(
-                            fontSize: 13,
-                            color: Color(0xFF636E72),
-                          ),
-                        );
-                      },
-                    );
-                  },
-                ),
-
-              const SizedBox(height: 8),
-
-              // 阶段说明文字
-              ValueListenableBuilder<String>(
-                valueListenable: _ScanProgressController.message,
-                builder: (context, message, _) {
-                  return Text(
-                    message,
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: context.appColors.primaryText,
-                    ),
-                  );
-                },
-              ),
-            ],
-          );
-        },
-      ),
-      actions: [
-        // 取消按钮只在扫描阶段显示（入库阶段不支持中断）
-        ValueListenableBuilder<_ScanPhase>(
+    final colors = context.appColors;
+    return PopScope(
+      canPop: false,
+      child: KohaneDialog(
+        topIcon: Icons.library_music_rounded,
+        title: '扫描本地音乐',
+        showConfirmButton: false,
+        showCancelButton: false,
+        body: ValueListenableBuilder<_ScanPhase>(
           valueListenable: _ScanProgressController.phase,
           builder: (context, phase, _) {
-            if (phase != _ScanPhase.scanning) {
-              return const SizedBox.shrink();
-            }
-
-            return TextButton(
-              onPressed: () => _ScanProgressController.cancel(),
-              child: const Text('取消', style: TextStyle(color: Colors.grey)),
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (phase == _ScanPhase.scanning)
+                  LinearProgressIndicator(
+                    color: const Color(0xFF6C5CE7),
+                    backgroundColor: colors.divider,
+                  )
+                else
+                  ValueListenableBuilder<int>(
+                    valueListenable: _ScanProgressController.current,
+                    builder: (context, done, _) {
+                      return ValueListenableBuilder<int>(
+                        valueListenable: _ScanProgressController.total,
+                        builder: (context, total, _) {
+                          return LinearProgressIndicator(
+                            value: total == 0 ? null : done / total,
+                            color: const Color(0xFF6C5CE7),
+                            backgroundColor: colors.divider,
+                          );
+                        },
+                      );
+                    },
+                  ),
+                const SizedBox(height: 16),
+                if (phase == _ScanPhase.scanning)
+                  ValueListenableBuilder<int>(
+                    valueListenable: _ScanProgressController.scannedFiles,
+                    builder: (context, scanned, _) {
+                      return ValueListenableBuilder<int>(
+                        valueListenable: _ScanProgressController.matchedFiles,
+                        builder: (context, matched, _) {
+                          return ValueListenableBuilder<int>(
+                            valueListenable: _ScanProgressController.skippedFiles,
+                            builder: (context, skipped, _) {
+                              return Text(
+                                '已扫描 $scanned 个文件 · 符合要求 $matched 首 · 跳过 $skipped 个',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: colors.secondaryText,
+                                ),
+                              );
+                            },
+                          );
+                        },
+                      );
+                    },
+                  )
+                else
+                  ValueListenableBuilder<int>(
+                    valueListenable: _ScanProgressController.current,
+                    builder: (context, done, _) {
+                      return ValueListenableBuilder<int>(
+                        valueListenable: _ScanProgressController.total,
+                        builder: (context, total, _) {
+                          return Text(
+                            '正在解析并入库 $done / $total',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: colors.secondaryText,
+                            ),
+                          );
+                        },
+                      );
+                    },
+                  ),
+                const SizedBox(height: 8),
+                ValueListenableBuilder<String>(
+                  valueListenable: _ScanProgressController.message,
+                  builder: (context, message, _) {
+                    return Text(
+                      message,
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: colors.primaryText,
+                      ),
+                    );
+                  },
+                ),
+                ValueListenableBuilder<_ScanPhase>(
+                  valueListenable: _ScanProgressController.phase,
+                  builder: (context, phase, _) {
+                    if (phase != _ScanPhase.scanning) {
+                      return const SizedBox.shrink();
+                    }
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 16),
+                      child: TextButton(
+                        onPressed: () => _ScanProgressController.cancel(),
+                        child: Text(
+                          '取消',
+                          style: TextStyle(color: colors.secondaryText),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ],
             );
           },
         ),
-      ],
+      ),
     );
   }
 }

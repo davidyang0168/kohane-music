@@ -24,6 +24,12 @@ class KohaneDialog extends StatelessWidget {
   /// 次要描边操作按钮的回调。
   final VoidCallback? onSecondary;
 
+  /// 是否显示主确认按钮（进度弹窗可仅保留取消）。
+  final bool showConfirmButton;
+
+  /// 是否显示底部取消文字按钮。
+  final bool showCancelButton;
+
   const KohaneDialog({
     Key? key,
     required this.topIcon,
@@ -39,6 +45,8 @@ class KohaneDialog extends StatelessWidget {
     this.onCancel,
     this.secondaryText,
     this.onSecondary,
+    this.showConfirmButton = true,
+    this.showCancelButton = true,
   }) : super(key: key);
 
   @override
@@ -164,44 +172,46 @@ class KohaneDialog extends StatelessWidget {
                 ],
 
                 // 6. 主确认按钮
-                SizedBox(
-                  width: double.infinity,
-                  height: 46,
-                  child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: activeColor,
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(23),
+                if (showConfirmButton) ...[
+                  SizedBox(
+                    width: double.infinity,
+                    height: 46,
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: activeColor,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(23),
+                        ),
                       ),
-                    ),
-                    onPressed: onConfirm,
-                    child: Text(
-                      confirmText,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
+                      onPressed: onConfirm,
+                      child: Text(
+                        confirmText,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ),
-                ),
-
-                const SizedBox(height: 4),
+                  if (showCancelButton) const SizedBox(height: 4),
+                ],
 
                 // 7. 次要取消按钮
-                TextButton(
-                  onPressed: onCancel ?? () => Navigator.pop(context, false),
-                  child: Text(
-                    cancelText,
-                    style: TextStyle(
-                      color:
-                          theme.textTheme.bodyMedium?.color?.withOpacity(0.5) ??
-                          Colors.grey,
-                      fontSize: 14,
+                if (showCancelButton)
+                  TextButton(
+                    onPressed: onCancel ?? () => Navigator.pop(context, false),
+                    child: Text(
+                      cancelText,
+                      style: TextStyle(
+                        color: theme.textTheme.bodyMedium?.color
+                                ?.withOpacity(0.5) ??
+                            Colors.grey,
+                        fontSize: 14,
+                      ),
                     ),
                   ),
-                ),
               ],
             ),
           ),
@@ -307,5 +317,72 @@ class KohaneInputDialog {
         ),
       ),
     );
+  }
+}
+
+/// 单按钮 / 双按钮信息提示（替代系统 [AlertDialog]）。
+class KohaneAlertDialog {
+  /// 仅确认（如「知道了」）。
+  static Future<void> showInfo({
+    required BuildContext context,
+    required String title,
+    String? message,
+    IconData topIcon = Icons.info_outline_rounded,
+    String confirmText = '知道了',
+    bool barrierDismissible = true,
+    List<Color>? iconGradientColors,
+  }) {
+    return showDialog<void>(
+      context: context,
+      barrierDismissible: barrierDismissible,
+      builder: (ctx) => KohaneDialog(
+        topIcon: topIcon,
+        title: title,
+        subtitle: message,
+        confirmText: confirmText,
+        showCancelButton: false,
+        iconGradientColors: iconGradientColors,
+        onConfirm: () {
+          FocusManager.instance.primaryFocus?.unfocus();
+          Navigator.pop(ctx);
+        },
+      ),
+    );
+  }
+
+  /// 确认 / 取消，返回是否确认（与 [KohaneConfirmDialog] 一致，可指定图标）。
+  static Future<bool> show({
+    required BuildContext context,
+    required String title,
+    String? message,
+    IconData topIcon = Icons.help_outline_rounded,
+    String confirmText = '确定',
+    String cancelText = '取消',
+    bool isDestructive = false,
+    bool barrierDismissible = true,
+    List<Color>? iconGradientColors,
+  }) async {
+    final result = await showDialog<bool>(
+      context: context,
+      barrierDismissible: barrierDismissible,
+      builder: (ctx) => KohaneDialog(
+        topIcon: topIcon,
+        title: title,
+        subtitle: message,
+        confirmText: confirmText,
+        cancelText: cancelText,
+        isDestructive: isDestructive,
+        iconGradientColors: iconGradientColors,
+        onConfirm: () {
+          FocusManager.instance.primaryFocus?.unfocus();
+          Navigator.pop(ctx, true);
+        },
+        onCancel: () {
+          FocusManager.instance.primaryFocus?.unfocus();
+          Navigator.pop(ctx, false);
+        },
+      ),
+    );
+    return result ?? false;
   }
 }

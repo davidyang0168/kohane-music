@@ -210,6 +210,8 @@ class _PlayerQueuePageState extends ConsumerState<PlayerQueuePage> {
                     playingIndex: playingIndex,
                     themeColor: Colors.white.withValues(alpha: 0.75),
                     secondaryColor: Colors.white,
+                    trackTopInset: 12,
+                    trackBottomInset: 24,
                     child: ListView.separated(
                       controller: _scrollController,
                       padding: EdgeInsets.symmetric(vertical: 8.w),

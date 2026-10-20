@@ -4,7 +4,10 @@ import 'package:flutter_riverpod/legacy.dart';
 import '../../data/models/song_model.dart';
 import '../../data/repositories/music_repository.dart';
 
-//本地音乐列表
+// 乐库歌曲列表（本地 + 远程入库曲）。
+//
+// 播放中补全的封面/色板只写 DB + 列表局部刷新，不在此 invalidate（避免闪屏）。
+// 换源时由 librarySourceFilterProvider.setFilter → invalidate(songsProvider) 从 DB 重载。
 final songsProvider = FutureProvider<List<SongModel>>((ref) {
   return MusicRepository().getSongs();
 });

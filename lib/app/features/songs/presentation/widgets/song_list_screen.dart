@@ -141,9 +141,31 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
   @override
   void didUpdateWidget(covariant SongListScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.songList, widget.songList)) {
+    if (_displayListNeedsSync(oldWidget.songList, widget.songList) ||
+        _displayListNeedsSync(_displaySongs, widget.songList)) {
       _displaySongs = List<SongModel>.from(widget.songList);
     }
+  }
+
+  /// 换源 / 元数据刷新后，封面路径或色板变化也要同步到本地副本。
+  bool _displayListNeedsSync(List<SongModel> a, List<SongModel> b) {
+    if (!identical(a, b) && a.length != b.length) return true;
+    if (a.length != b.length) return true;
+    for (var i = 0; i < a.length; i++) {
+      final x = a[i];
+      final y = b[i];
+      if (x.id != y.id) return true;
+      if (x.coverThumbnailPath != y.coverThumbnailPath) return true;
+      if (x.lyrics != y.lyrics) return true;
+      if (x.duration != y.duration) return true;
+      if (x.title != y.title || x.artist != y.artist) return true;
+      if (x.palette.primary != y.palette.primary ||
+          x.palette.secondary != y.palette.secondary ||
+          x.palette.background != y.palette.background) {
+        return true;
+      }
+    }
+    return false;
   }
 
   @override
