@@ -22,6 +22,7 @@ import '../features/settings/library/presentation/pages/media_sources_page.dart'
 import '../features/settings/library/presentation/pages/repair_index_page.dart';
 import '../features/settings/library/presentation/pages/local_music_settings_page.dart';
 import '../features/settings/library/presentation/pages/remote_cache_settings_page.dart';
+import '../features/settings/library/presentation/pages/cache_manager_page.dart';
 import '../features/settings/library/presentation/pages/scan_directories_page.dart';
 import '../features/settings/library/data/models/media_source_model.dart';
 import '../features/settings/presentation/pages/settings_page.dart';
@@ -62,6 +63,14 @@ List<RouteBase> _routes = [
   // 页面透明度由 KohaneDiscCoverSlot.playerPageOpacity 与飞行同步驱动，
   // 路由层不做额外淡入，避免与联动动画抢时序。
   // ============================================================
+  GoRoute(
+    path: '/cache_manager',
+    builder: (context, state) {
+      final raw = state.uri.queryParameters['path'] ?? '';
+      final relative = raw.isEmpty ? '' : Uri.decodeQueryComponent(raw);
+      return CacheManagerPage(relativePath: relative);
+    },
+  ),
   GoRoute(
     path: '/player',
     pageBuilder: (context, state) {

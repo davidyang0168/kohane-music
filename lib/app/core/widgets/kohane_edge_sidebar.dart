@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:flutter/services.dart';
 import '../theme/app_colors.dart';
@@ -704,6 +705,33 @@ class _KohaneEdgeSidebarState extends State<KohaneEdgeSidebar>
                       onTap: () => _selectPage(i),
                     ),
                   ],
+                ]),
+                const SizedBox(height: 20),
+                Padding(
+                  padding: const EdgeInsets.only(left: 6, bottom: 8),
+                  child: Text(
+                    '页面',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 0.3,
+                      color: context.appColors.secondaryText,
+                    ),
+                  ),
+                ),
+                _sidebarCard([
+                  _sidebarTile(
+                    icon: Icons.folder_special_rounded,
+                    iconBg: const Color(0xFF00CEC9),
+                    title: '管理缓存',
+                    onTap: () {
+                      final router = GoRouter.of(context);
+                      KohaneEdgeSidebar.requestReset();
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        router.push('/cache_manager');
+                      });
+                    },
+                  ),
                 ]),
                 const SizedBox(height: 20),
                 Padding(
