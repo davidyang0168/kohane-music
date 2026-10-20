@@ -48,6 +48,9 @@ class CoverStorage {
     return directory;
   }
 
+  /// 封面缓存根目录（`.../covers`，含 thumbnail 等子目录）。
+  Future<Directory> rootDirectory() => _getRootDirectory();
+
   /// 仅保存缩略图 JPEG。
   ///
   /// [original] 参数保留签名兼容，内容不落盘；

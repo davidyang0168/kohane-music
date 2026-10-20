@@ -967,6 +967,28 @@ class MusicRepository {
     return _database.getSongById(id);
   }
 
+  /// 清除歌曲封面路径与色板（缓存文件已删时调用）。
+  Future<void> clearSongCoverPath(String id) async {
+    final db = await _database.database;
+    await db.update(
+      'songs',
+      {
+        'cover_thumbnail_path': null,
+        'palette_version': 0,
+        'palette_primary': null,
+        'palette_secondary': null,
+        'palette_background': null,
+        'palette_mesh_1': null,
+        'palette_mesh_2': null,
+        'palette_mesh_3': null,
+        'palette_mesh_4': null,
+        'palette_mesh_5': null,
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
   /// 回写时长（毫秒字符串）。远程曲首次播放后补全列表展示。
   Future<void> updateSongDuration({
     required String id,

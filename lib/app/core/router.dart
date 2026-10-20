@@ -22,7 +22,7 @@ import '../features/settings/library/presentation/pages/media_sources_page.dart'
 import '../features/settings/library/presentation/pages/repair_index_page.dart';
 import '../features/settings/library/presentation/pages/local_music_settings_page.dart';
 import '../features/settings/library/presentation/pages/remote_cache_settings_page.dart';
-import '../features/settings/library/presentation/pages/cache_manager_page.dart';
+import '../features/cache/presentation/pages/cache_manager_page.dart';
 import '../features/settings/library/presentation/pages/scan_directories_page.dart';
 import '../features/settings/library/data/models/media_source_model.dart';
 import '../features/settings/presentation/pages/settings_page.dart';
@@ -68,7 +68,11 @@ List<RouteBase> _routes = [
     builder: (context, state) {
       final raw = state.uri.queryParameters['path'] ?? '';
       final relative = raw.isEmpty ? '' : Uri.decodeQueryComponent(raw);
-      return CacheManagerPage(relativePath: relative);
+      final kindRaw = state.uri.queryParameters['kind'];
+      CacheRootKind? kind;
+      if (kindRaw == 'audio') kind = CacheRootKind.audio;
+      if (kindRaw == 'covers') kind = CacheRootKind.covers;
+      return CacheManagerPage(kind: kind, relativePath: relative);
     },
   ),
   GoRoute(
