@@ -78,6 +78,16 @@ class KohaneEdgeSidebar extends StatefulWidget {
   /// 由底部导航视图按当前配置设置。
   static bool pageSwipeEnabled = false;
 
+  /// 「滑动打开侧边栏」功能总开关（可由导航栏设置页配置）：
+  /// true  = 边缘条 / 页面区滑动可拖出侧边栏；
+  /// false = 滑动完全不触发打开
+  ///         （侧边栏仍可通过返回事件、
+  ///          底部导航按钮、侧边栏「页面」列表打开）。
+  ///
+  /// 关闭手势不受此开关影响——侧边栏打开后总能收起。
+  /// 默认 false，与历史行为一致。
+  static bool swipeToOpenEnabled = false;
+
   /// 「页面右滑打开侧边栏」的排除区注册表：
   /// 矩形内的右滑不打开侧边栏
   /// （横向滚动的内容区，如首页轮播图、金刚区）。
@@ -153,15 +163,6 @@ class _KohaneEdgeSidebarState extends State<KohaneEdgeSidebar>
   /// 面板 / 遮罩关闭手势的激活阈值：
   /// 只在侧边栏打开时出现，意图明确，保持灵敏。
   static const double _kPanelArmDistance = 16.0;
-
-  /// 「滑动打开侧边栏」功能总开关：
-  /// true  = 边缘条 / 页面区滑动可拖出侧边栏；
-  /// false = 滑动完全不触发打开
-  ///         （侧边栏仍可通过返回事件、
-  ///          底部导航按钮、侧边栏「页面」列表打开）。
-  ///
-  /// 关闭手势不受此开关影响——侧边栏打开后总能收起。
-  static const bool _kSwipeToOpenEnabled = false;
 
   /// 快速滑动的速度阈值（逻辑像素/秒），
   /// 超过时不再看进度，直接按滑动方向决定展开或收回。
@@ -389,7 +390,7 @@ class _KohaneEdgeSidebarState extends State<KohaneEdgeSidebar>
   bool _decideMode(double dx, _SidebarRegion region) {
     switch (region) {
       case _SidebarRegion.leftStrip:
-        if (dx > 0 && !_isOpen && _kSwipeToOpenEnabled) {
+        if (dx > 0 && !_isOpen && KohaneEdgeSidebar.swipeToOpenEnabled) {
           _mode = _SidebarGestureMode.opening;
         } else if (dx < 0 && _isOpen) {
           _mode = _SidebarGestureMode.closing;
@@ -404,7 +405,7 @@ class _KohaneEdgeSidebarState extends State<KohaneEdgeSidebar>
         if (dx < 0) {
           if (_isOpen) {
             _mode = _SidebarGestureMode.closing;
-          } else if (_kSwipeToOpenEnabled) {
+          } else if (KohaneEdgeSidebar.swipeToOpenEnabled) {
             _mode = _SidebarGestureMode.opening;
           } else {
             return false;
@@ -417,7 +418,7 @@ class _KohaneEdgeSidebarState extends State<KohaneEdgeSidebar>
         // 页面任意位置右滑 = 打开侧边栏。
         //
         // 需要同时满足：
-        // - 总开关 [_kSwipeToOpenEnabled] 打开；
+        // - 总开关 [KohaneEdgeSidebar.swipeToOpenEnabled] 打开；
         // - 纯圆盘模式（[KohaneEdgeSidebar.pageSwipeEnabled]）——
         //   此时没有 Tab 可点，侧边栏是唯一页面切换入口；
         //   且拖动过程中页面本就被侧边栏推开、内容被遮住，
@@ -426,7 +427,7 @@ class _KohaneEdgeSidebarState extends State<KohaneEdgeSidebar>
         //
         // 任一条件不满足则作废手势，
         // 页面内部横向滚动不受影响。
-        if (_kSwipeToOpenEnabled &&
+        if (KohaneEdgeSidebar.swipeToOpenEnabled &&
             KohaneEdgeSidebar.pageSwipeEnabled &&
             dx > 0 &&
             !_isOpen) {

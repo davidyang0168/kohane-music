@@ -32,7 +32,10 @@ class AppDatabase {
   /// v7：media_sources.enable_deep_scan（保存后深扫，默认关闭）
   /// v8：远程音频边播边缓存 app_settings 默认项
   /// v9：缓存启动延迟与限速默认项
-  static const int _databaseVersion = 9;
+  /// v10：隐藏系统状态栏默认项（默认开启）
+  /// v11：顶级页横向滑动打开侧边栏默认项（默认关闭，已废弃）
+  /// v12：横向滑动切换页面 + 灵敏度
+  static const int _databaseVersion = 12;
 
   Database? _db;
 
@@ -478,6 +481,33 @@ class AppDatabase {
           '歌曲列表文字配色：simple 简洁统一字色；colorful 封面色并相对背景校正对比度。',
     });
 
+    // 隐藏系统状态栏（默认开启）；用户下滑唤出后约 2 秒内会再次隐藏。
+    await db.insert('app_settings', {
+      'key': 'hide_status_bar',
+      'value': 'true',
+      'short_description': '隐藏系统状态栏',
+      'full_description':
+          '为 true 时全应用隐藏系统状态栏（保留底部导航条区域）；'
+          ' 用户手动下滑唤出后约 2 秒会再次自动隐藏。横屏歌词页有独立逻辑。',
+    });
+
+    // 顶级页横向滑动切换页面（默认开启）。
+    await db.insert('app_settings', {
+      'key': 'page_swipe_to_switch',
+      'value': 'true',
+      'short_description': '横向滑动切换页面',
+      'full_description':
+          '为 true 时，在首页 / 歌单 / 乐库 / 设置等顶级页可左右滑动切换相邻页面；'
+          ' 为 false 时仅能通过底部导航切换。',
+    });
+    await db.insert('app_settings', {
+      'key': 'page_swipe_sensitivity',
+      'value': '0.5',
+      'short_description': '横向滑动切换灵敏度',
+      'full_description':
+          '0.0 ~ 1.0，越大越容易触发页面横向滑动切换（所需拖动距离更短）。默认 0.5。',
+    });
+
     //保存歌单的排序规则。
     await db.insert('app_settings', {
       'key': 'playlist_sort_rule',
@@ -637,6 +667,86 @@ class AppDatabase {
     if (oldVersion < 9) {
       await _insertRemoteCacheDefaults(db);
     }
+    if (oldVersion < 10) {
+      await _insertHideStatusBarDefault(db);
+    }
+    if (oldVersion < 11) {
+      await _insertPageSwipeToOpenSidebarDefault(db);
+    }
+    if (oldVersion < 12) {
+      await _insertPageSwipeToSwitchDefaults(db);
+    }
+  }
+
+  /// 插入 hide_status_bar 默认记录（已存在则跳过）。
+  Future<void> _insertHideStatusBarDefault(Database db) async {
+    final rows = await db.query(
+      'app_settings',
+      where: 'key = ?',
+      whereArgs: ['hide_status_bar'],
+      limit: 1,
+    );
+    if (rows.isNotEmpty) return;
+    await db.insert('app_settings', {
+      'key': 'hide_status_bar',
+      'value': 'true',
+      'short_description': '隐藏系统状态栏',
+      'full_description':
+          '为 true 时全应用隐藏系统状态栏（保留底部导航条区域）；'
+          ' 用户手动下滑唤出后约 2 秒会再次自动隐藏。横屏歌词页有独立逻辑。',
+    });
+  }
+
+  /// 插入 page_swipe_to_open_sidebar 默认记录（已存在则跳过，历史兼容）。
+  Future<void> _insertPageSwipeToOpenSidebarDefault(Database db) async {
+    final rows = await db.query(
+      'app_settings',
+      where: 'key = ?',
+      whereArgs: ['page_swipe_to_open_sidebar'],
+      limit: 1,
+    );
+    if (rows.isNotEmpty) return;
+    await db.insert('app_settings', {
+      'key': 'page_swipe_to_open_sidebar',
+      'value': 'false',
+      'short_description': '横向滑动打开侧边栏',
+      'full_description':
+          '为 true 时，在首页 / 歌单 / 乐库 / 设置等顶级页可通过边缘（及纯圆盘模式下页面区）横向滑动打开侧边栏；'
+          ' 为 false 时滑动不打开（仍可通过返回手势、导航按钮等打开）。',
+    });
+  }
+
+  /// 插入横向滑动切换页面相关默认记录（已存在则跳过）。
+  Future<void> _insertPageSwipeToSwitchDefaults(Database db) async {
+    Future<void> put(String key, String value, String short, String full) async {
+      final rows = await db.query(
+        'app_settings',
+        where: 'key = ?',
+        whereArgs: [key],
+        limit: 1,
+      );
+      if (rows.isNotEmpty) return;
+      await db.insert('app_settings', {
+        'key': key,
+        'value': value,
+        'short_description': short,
+        'full_description': full,
+      });
+    }
+
+    await put(
+      'page_swipe_to_switch',
+      'true',
+      '横向滑动切换页面',
+      '为 true 时，在首页 / 歌单 / 乐库 / 设置等顶级页可左右滑动切换相邻页面；'
+          ' 为 false 时仅能通过底部导航切换。',
+    );
+    await put(
+      'page_swipe_sensitivity',
+      '0.5',
+      '横向滑动切换灵敏度',
+      '0.0 ~ 1.0，越大越容易触发页面横向滑动切换（所需拖动距离更短）。默认 0.5。',
+    );
   }
 
   /// songs 表增加来源字段（已有行视为本地）。

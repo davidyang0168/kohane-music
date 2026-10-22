@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:kohane/app/core/widgets/kohane_edge_sidebar.dart';
 import 'package:kohane/app/features/shell/presentation/providers/nav_config_provider.dart';
 import 'package:kohane/app/features/settings/navigation_bar/presentation/pages/nav_bar_settings_page.dart';
 import 'package:kohane/app/features/favorites/presentation/pages/favorite_page.dart';
@@ -50,9 +51,53 @@ List<RouteBase> _routes = [
       return ShellPage(navigationShell: navigationShell);
     },
     navigatorContainerBuilder: (context, navigationShell, children) {
-      return KohaneAnimatedBranchContainer(
-        currentIndex: navigationShell.currentIndex,
-        children: children,
+      // 切换时长与底栏指示器共用 bottom_nav_slide_duration_ms；
+      // 横向滑动切换由 page_swipe_to_switch / page_swipe_sensitivity 控制。
+      // 仅顶级页（/home、/playlists、/song_list、/settings）允许滑动；
+      // 子页需监听路由变化，故用 routeInformationProvider 驱动重建。
+      return Consumer(
+        builder: (context, ref, _) {
+          final ms =
+              ref.watch(bottomNavSlideDurationMsProvider).value ??
+              BottomNavSlideDurationMsNotifier.defaultValue;
+          final swipeSettingOn =
+              ref.watch(pageSwipeToSwitchProvider).value ??
+              PageSwipeToSwitchNotifier.defaultValue;
+          final sensitivity =
+              ref.watch(pageSwipeSensitivityProvider).value ??
+              PageSwipeSensitivityNotifier.defaultValue;
+          final router = GoRouter.of(context);
+
+          return ListenableBuilder(
+            listenable: router.routeInformationProvider,
+            builder: (context, _) {
+              final path = router.routeInformationProvider.value.uri.path;
+              final atTopLevel = _isTopLevelBranchPath(path);
+              return KohaneAnimatedBranchContainer(
+                currentIndex: navigationShell.currentIndex,
+                duration: Duration(milliseconds: ms.round()),
+                swipeEnabled: swipeSettingOn && atTopLevel,
+                swipeSensitivity: sensitivity,
+                onSwipeAdjacent: (direction) {
+                  // 二次校验：子页过程中不切换。
+                  final nowPath =
+                      router.routeInformationProvider.value.uri.path;
+                  if (!_isTopLevelBranchPath(nowPath)) return;
+
+                  final currentBranch = navigationShell.currentIndex;
+                  final nextBranch = currentBranch + direction;
+                  if (nextBranch < 0 ||
+                      nextBranch >= kBottomNavBranchOrder.length) {
+                    return;
+                  }
+                  KohaneEdgeSidebar.requestReset();
+                  navigationShell.goBranch(nextBranch);
+                },
+                children: children,
+              );
+            },
+          );
+        },
       );
     },
     branches: _branchesRoutes,
@@ -98,6 +143,15 @@ List<RouteBase> _routes = [
 // ============================================================
 // 带有底部导航栏的路由
 // ============================================================
+
+/// 是否处于某个分支的顶级页（非子路由）。
+///
+/// 仅这些路径允许横向滑动切换分支：
+/// `/home`、`/playlists`、`/song_list`、`/settings`。
+bool _isTopLevelBranchPath(String path) {
+  const tops = {'/home', '/playlists', '/song_list', '/settings'};
+  return tops.contains(path);
+}
 
 List<StatefulShellBranch> _branchesRoutes = [
   // ============================================================

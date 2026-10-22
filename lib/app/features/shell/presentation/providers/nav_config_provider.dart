@@ -491,3 +491,87 @@ class BottomNavSlideDurationMsNotifier extends AsyncNotifier<double> {
     await _saveClampedDouble(key, c, min, max);
   }
 }
+
+/// 顶级页面横向滑动切换 Tab。默认开启。
+final pageSwipeToSwitchProvider =
+    AsyncNotifierProvider<PageSwipeToSwitchNotifier, bool>(
+      PageSwipeToSwitchNotifier.new,
+    );
+
+class PageSwipeToSwitchNotifier extends AsyncNotifier<bool> {
+  static const key = 'page_swipe_to_switch';
+  static const defaultValue = true;
+
+  @override
+  Future<bool> build() async {
+    final raw = await SettingsDatabase().getSetting(key);
+    return _parse(raw);
+  }
+
+  Future<void> setEnabled(bool enabled) async {
+    final value = enabled ? 'true' : 'false';
+    final db = SettingsDatabase();
+    final existing = await db.getSetting(key);
+    if (existing == null) {
+      await db.setSetting(
+        key: key,
+        value: value,
+        shortDescription: '横向滑动切换页面',
+        fullDescription:
+            '为 true 时，在首页 / 歌单 / 乐库 / 设置等顶级页可左右滑动切换相邻页面；'
+            ' 为 false 时仅能通过底部导航切换。',
+      );
+    } else {
+      await db.updateSettingValue(key: key, value: value);
+    }
+    state = AsyncData(enabled);
+  }
+
+  static bool _parse(String? raw) {
+    if (raw == null || raw.isEmpty) return defaultValue;
+    switch (raw.toLowerCase()) {
+      case 'false':
+      case '0':
+      case 'off':
+        return false;
+      default:
+        return true;
+    }
+  }
+}
+
+/// 横向滑动切换页面的灵敏度 0.0 ~ 1.0，默认 0.5。
+///
+/// 越大越容易触发（所需拖动距离更短）。
+final pageSwipeSensitivityProvider =
+    AsyncNotifierProvider<PageSwipeSensitivityNotifier, double>(
+      PageSwipeSensitivityNotifier.new,
+    );
+
+class PageSwipeSensitivityNotifier extends AsyncNotifier<double> {
+  static const key = 'page_swipe_sensitivity';
+  static const defaultValue = 0.5;
+  static const min = 0.0;
+  static const max = 1.0;
+
+  @override
+  Future<double> build() => _loadClampedDouble(key, defaultValue, min, max);
+
+  Future<void> save(double v) async {
+    final c = v.clamp(min, max);
+    state = AsyncData(c);
+    final db = SettingsDatabase();
+    final existing = await db.getSetting(key);
+    if (existing == null) {
+      await db.setSetting(
+        key: key,
+        value: '$c',
+        shortDescription: '横向滑动切换灵敏度',
+        fullDescription:
+            '0.0 ~ 1.0，越大越容易触发页面横向滑动切换（所需拖动距离更短）。默认 0.5。',
+      );
+    } else {
+      await _saveClampedDouble(key, c, min, max);
+    }
+  }
+}

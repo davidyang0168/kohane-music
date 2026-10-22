@@ -63,15 +63,22 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
                   child: SafeArea(
                     bottom: false,
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(8, 4, 12, 4),
+                      // 与下方「我的歌单」分区、设置等顶级页标题一致：左右 16
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                       child: Row(
                         children: [
                           if (widget.showBackButton)
                             IconButton(
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                minWidth: 40,
+                                minHeight: 40,
+                              ),
                               icon: const Icon(Icons.arrow_back_rounded),
                               color: context.appColors.primaryText,
                               onPressed: () => context.pop(),
                             ),
+                          if (widget.showBackButton) const SizedBox(width: 4),
                           Expanded(
                             child: Text(
                               widget.showBackButton ? '我的歌单' : '歌单广场',

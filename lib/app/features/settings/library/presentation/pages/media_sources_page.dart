@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../../core/theme/app_colors.dart';
+import '../../../../../core/widgets/kohane_action_sheet.dart';
 import '../../../../../core/widgets/kohane_bottom_inset.dart';
 import '../../../../../core/widgets/kohane_dialog.dart';
 import '../../../../../core/widgets/kohane_loading.dart';
@@ -37,7 +38,7 @@ class MediaSourcesPage extends ConsumerWidget {
         actions: [
           IconButton(
             tooltip: '添加服务器',
-            onPressed: () => context.push('/settings/media_sources/edit'),
+            onPressed: () => _showAddTypeSheet(context),
             icon: Icon(Icons.add_rounded, color: colors.primaryText),
           ),
         ],
@@ -82,8 +83,7 @@ class MediaSourcesPage extends ConsumerWidget {
                 const SizedBox(height: 24),
                 Center(
                   child: FilledButton.icon(
-                    onPressed: () =>
-                        context.push('/settings/media_sources/edit'),
+                    onPressed: () => _showAddTypeSheet(context),
                     icon: const Icon(Icons.add_rounded),
                     label: const Text('添加服务器'),
                   ),
@@ -116,6 +116,28 @@ class MediaSourcesPage extends ConsumerWidget {
           );
         },
       ),
+    );
+  }
+
+  /// 先选服务器类型，再进入对应添加页。
+  ///
+  /// 当前仅支持 OpenList / Alist（同一套 API）。
+  Future<void> _showAddTypeSheet(BuildContext context) async {
+    await KohaneActionSheet.show<void>(
+      context: context,
+      title: '添加服务器',
+      subtitle: '选择要添加的媒体库类型',
+      items: [
+        KohaneActionSheetItem(
+          id: 'openlist',
+          icon: Icons.cloud_outlined,
+          title: 'OpenList / Alist',
+          subtitle: '兼容 OpenList 与 Alist 的远程媒体库',
+          onTap: () {
+            context.push('/settings/media_sources/edit');
+          },
+        ),
+      ],
     );
   }
 

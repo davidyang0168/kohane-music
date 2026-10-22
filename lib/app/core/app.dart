@@ -5,6 +5,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../features/settings/sync/data/sync_bootstrap.dart';
 import 'router.dart';
 import 'theme/app_theme.dart';
+import 'theme/hide_status_bar_provider.dart';
 import 'theme/theme_mode_provider.dart';
 
 //初始化app
@@ -41,11 +42,14 @@ class MyApp extends StatelessWidget {
   }
 
   //使用 Material App，并绑定路由；主题模式由 [themeModeProvider] 驱动。
+  // [hideStatusBarProvider] 在根部 watch，以便启动时同步系统栏并保持定时器存活。
   Widget _buildMaterialApp(BuildContext context, Widget? child) {
     return Consumer(
       builder: (context, ref, _) {
         final themeMode =
             ref.watch(themeModeProvider).value ?? ThemeMode.system;
+        // 仅用于驱动 Notifier.build / 定时器，不参与 UI 分支。
+        ref.watch(hideStatusBarProvider);
 
         return MaterialApp.router(
           routerConfig: AppRouter.router,

@@ -45,6 +45,7 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
   double? _indicatorExpand;
   double? _iconExpand;
   double? _slideDurationMs;
+  double? _swipeSensitivity;
 
   @override
   Widget build(BuildContext context) {
@@ -70,6 +71,7 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
     _indicatorExpand ??= ref.watch(bottomNavIndicatorExpandProvider).value;
     _iconExpand ??= ref.watch(bottomNavIconExpandProvider).value;
     _slideDurationMs ??= ref.watch(bottomNavSlideDurationMsProvider).value;
+    _swipeSensitivity ??= ref.watch(pageSwipeSensitivityProvider).value;
 
     final navEdit = _navEdit;
 
@@ -104,12 +106,16 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
                     delegate: SliverChildListDelegate([
                       // 提示
                       Padding(
-                        padding: EdgeInsets.only(left: 4, bottom: 4),
-                        child: Text(
-                          '底部导航显示 1 ~ 4 个页面，修改立即生效，顺序即显示顺序',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: context.appColors.secondaryText,
+                        padding: const EdgeInsets.only(left: 4, bottom: 4),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            '底部导航显示 1 ~ 4 个页面，修改立即生效，顺序即显示顺序',
+                            textAlign: TextAlign.left,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: context.appColors.secondaryText,
+                            ),
                           ),
                         ),
                       ),
@@ -129,6 +135,16 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
                             _buildNavAddItem(id),
                         ],
                       ]),
+                      const SizedBox(height: 20),
+
+                      // 顶级页横向滑动切换（放在圆盘上方）
+                      _buildSectionHeader('页面滑动'),
+                      const SizedBox(height: 8),
+                      _buildCardGroup([
+                        _buildPageSwipeToSwitchTile(),
+                      ]),
+                      const SizedBox(height: 12),
+                      _buildPageSwipeSensitivityCard(),
                       const SizedBox(height: 20),
 
                       // 圆盘外观与纯圆盘模式
@@ -260,9 +276,13 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
       ),
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 2, 16, 0),
-        child: Text(
-          subtitle,
-          style: const TextStyle(fontSize: 12, color: Colors.grey),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Text(
+            subtitle,
+            textAlign: TextAlign.left,
+            style: const TextStyle(fontSize: 12, color: Colors.grey),
+          ),
         ),
       ),
       SliderTheme(
@@ -477,8 +497,8 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
     final v =
         _slideDurationMs ?? BottomNavSlideDurationMsNotifier.defaultValue;
     return _buildDiscSliderCard(
-      title: '指示器滑动时长',
-      subtitle: '切换 Tab 时指示器滑动动画时长（毫秒）',
+      title: '页面切换滑动时长',
+      subtitle: '切换顶级页时，页面与底栏指示器的横向滑动动画时长（毫秒）',
       value: v,
       valueLabel: '${v.round()} ms',
       min: BottomNavSlideDurationMsNotifier.min,
@@ -490,10 +510,84 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
     );
   }
 
+  /// 顶级页（首页 / 歌单 / 乐库 / 设置）横向滑动切换。
+  Widget _buildPageSwipeToSwitchTile() {
+    final enabled =
+        ref.watch(pageSwipeToSwitchProvider).value ??
+        PageSwipeToSwitchNotifier.defaultValue;
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+      leading: Container(
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: const Color(0xFF0984E3).withOpacity(0.12),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: const Icon(
+          Icons.swipe_rounded,
+          color: Color(0xFF0984E3),
+          size: 20,
+        ),
+      ),
+      titleAlignment: ListTileTitleAlignment.top,
+      title: Text(
+        '横向滑动切换页面',
+        textAlign: TextAlign.left,
+        style: TextStyle(
+          fontSize: 15,
+          fontWeight: FontWeight.w600,
+          color: context.appColors.primaryText,
+        ),
+      ),
+      subtitle: Text(
+        '开启后可在顶级页左右滑动切换相邻页面（首页 / 歌单 / 乐库 / 设置）',
+        textAlign: TextAlign.left,
+        style: TextStyle(fontSize: 12, color: context.appColors.secondaryText),
+      ),
+      trailing: Switch.adaptive(
+        value: enabled,
+        activeColor: const Color(0xFF6C5CE7),
+        onChanged: (v) {
+          ref.read(pageSwipeToSwitchProvider.notifier).setEnabled(v);
+        },
+      ),
+      onTap: () {
+        ref.read(pageSwipeToSwitchProvider.notifier).setEnabled(!enabled);
+      },
+    );
+  }
+
+  Widget _buildPageSwipeSensitivityCard() {
+    final enabled =
+        ref.watch(pageSwipeToSwitchProvider).value ??
+        PageSwipeToSwitchNotifier.defaultValue;
+    final v =
+        _swipeSensitivity ?? PageSwipeSensitivityNotifier.defaultValue;
+    return Opacity(
+      opacity: enabled ? 1 : 0.45,
+      child: IgnorePointer(
+        ignoring: !enabled,
+        child: _buildDiscSliderCard(
+          title: '滑动切换灵敏度',
+          subtitle: '越大越容易触发横向滑动换页（拖动距离更短）',
+          value: v,
+          valueLabel: '${(v * 100).round()}%',
+          min: PageSwipeSensitivityNotifier.min,
+          max: PageSwipeSensitivityNotifier.max,
+          divisions: 20,
+          onChanged: (value) => setState(() => _swipeSensitivity = value),
+          onChangeEnd: (value) =>
+              ref.read(pageSwipeSensitivityProvider.notifier).save(value),
+        ),
+      ),
+    );
+  }
+
   /// 恢复默认设置项。
   Widget _buildRestoreTile() {
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+      titleAlignment: ListTileTitleAlignment.top,
       leading: Container(
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
@@ -508,6 +602,7 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
       ),
       title: Text(
         '恢复默认设置',
+        textAlign: TextAlign.left,
         style: TextStyle(
           fontSize: 15,
           fontWeight: FontWeight.w600,
@@ -516,6 +611,7 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
       ),
       subtitle: const Text(
         '页面、圆盘与导航条外观全部恢复默认',
+        textAlign: TextAlign.left,
         style: TextStyle(fontSize: 12, color: Colors.grey),
       ),
       trailing: Icon(
@@ -665,6 +761,12 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
       ref
           .read(bottomNavSlideDurationMsProvider.notifier)
           .save(BottomNavSlideDurationMsNotifier.defaultValue),
+      ref
+          .read(pageSwipeToSwitchProvider.notifier)
+          .setEnabled(PageSwipeToSwitchNotifier.defaultValue),
+      ref
+          .read(pageSwipeSensitivityProvider.notifier)
+          .save(PageSwipeSensitivityNotifier.defaultValue),
     ]);
 
     // 本地编辑状态重置，下次 build 重新从 Provider 读取。
@@ -681,6 +783,7 @@ class _NavBarSettingsPageState extends ConsumerState<NavBarSettingsPage> {
       _indicatorExpand = null;
       _iconExpand = null;
       _slideDurationMs = null;
+      _swipeSensitivity = null;
     });
 
     if (mounted) {

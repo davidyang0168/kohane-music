@@ -21,6 +21,7 @@ import 'package:kohane/app/features/settings/sync/data/repositories/sync_reposit
 import 'package:kohane/app/features/settings/sync/presentation/providers/sync_provider.dart';
 
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/hide_status_bar_provider.dart';
 import '../../../../core/theme/theme_mode_provider.dart';
 import '../../../songs/presentation/providers/song_list_style_provider.dart';
 import '../../../../core/widgets/kohane_dialog.dart';
@@ -73,6 +74,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
         ref.watch(themeModeProvider).value ?? ThemeMode.system;
     final listStyle =
         ref.watch(songListStyleProvider).value ?? SongListStyle.colorful;
+    final hideStatusBar =
+        ref.watch(hideStatusBarProvider).value ?? true;
 
     return KohaneEdgeSidebar(
       child: Scaffold(
@@ -195,7 +198,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                       iconBgColor: const Color(0xFFFD79A8),
                       title: '外观设置',
                       subtitle:
-                          '${ThemeModeNotifier.labelOf(themeMode)} · ${SongListStyleNotifier.labelOf(listStyle)}',
+                          '${ThemeModeNotifier.labelOf(themeMode)} · ${SongListStyleNotifier.labelOf(listStyle)} · 状态栏${HideStatusBarNotifier.labelOf(hideStatusBar)}',
                       trailingText: ThemeModeNotifier.labelOf(themeMode),
                       onTap: () => _showThemeModePicker(context),
                     ),
@@ -754,15 +757,16 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
     );
   }
 
-  /// 外观：主题模式 + 歌曲列表配色。
+  /// 外观：主题模式 + 歌曲列表配色 + 状态栏显隐。
   Future<void> _showThemeModePicker(BuildContext context) async {
     final currentMode = ref.read(themeModeProvider).value ?? ThemeMode.system;
     final currentStyle =
         ref.read(songListStyleProvider).value ?? SongListStyle.colorful;
+    final hideStatusBar = ref.read(hideStatusBarProvider).value ?? true;
     await KohaneActionSheet.show<void>(
       context: context,
       title: '外观设置',
-      subtitle: '主题与列表配色切换后立即生效',
+      subtitle: '主题、列表配色与状态栏切换后立即生效',
       items: [
         for (final mode in const [
           ThemeMode.system,
@@ -805,6 +809,30 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                 ? SongListStyle.simple
                 : SongListStyle.colorful;
             await ref.read(songListStyleProvider.notifier).setStyle(next);
+          },
+        ),
+        KohaneActionSheetItem(
+          id: 'hide_status_bar_switch',
+          icon: Icons.vertical_align_top_rounded,
+          title: '隐藏系统状态栏',
+          subtitle: '开启后全应用隐藏；下滑唤出约 2 秒后会再藏',
+          closeOnTap: false,
+          trailing: Switch.adaptive(
+            value: hideStatusBar,
+            activeColor: const Color(0xFF6C5CE7),
+            onChanged: (enabled) async {
+              await ref
+                  .read(hideStatusBarProvider.notifier)
+                  .setEnabled(enabled);
+              if (context.mounted) {
+                Navigator.of(context).pop();
+              }
+            },
+          ),
+          onTap: () async {
+            await ref
+                .read(hideStatusBarProvider.notifier)
+                .setEnabled(!hideStatusBar);
           },
         ),
       ],
