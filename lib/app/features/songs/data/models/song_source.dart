@@ -12,6 +12,9 @@ enum SongSourceType {
   /// 歌手/艺术家。
   artist,
 
+  /// 文件夹（按歌曲所在目录）。
+  folder,
+
   /// 搜索结果。
   search,
 
@@ -59,6 +62,7 @@ enum SongSourceType {
   bool get isFromPlaylist => this == SongSourceType.playlist;
   bool get isFromAlbum => this == SongSourceType.album;
   bool get isFromArtist => this == SongSourceType.artist;
+  bool get isFromFolder => this == SongSourceType.folder;
   bool get isFromSearch => this == SongSourceType.search;
   bool get isFromFavorites => this == SongSourceType.favorites;
   bool get isFromHistory => this == SongSourceType.history;
@@ -104,6 +108,7 @@ class SongSource {
   bool get isFromPlaylist => type.isFromPlaylist;
   bool get isFromAlbum => type.isFromAlbum;
   bool get isFromArtist => type.isFromArtist;
+  bool get isFromFolder => type.isFromFolder;
   bool get isFromSearch => type.isFromSearch;
   bool get isFromFavorites => type.isFromFavorites;
   bool get isFromHistory => type.isFromHistory;
@@ -141,6 +146,7 @@ class SongSource {
       case SongSourceType.playlist:
       case SongSourceType.album:
       case SongSourceType.artist:
+      case SongSourceType.folder:
       case SongSourceType.search:
         return null;
     }
@@ -153,6 +159,7 @@ class SongSource {
       case SongSourceType.playlist:
       case SongSourceType.album:
       case SongSourceType.artist:
+      case SongSourceType.folder:
         return (id != null && id.isNotEmpty) &&
             (name != null && name.isNotEmpty);
 

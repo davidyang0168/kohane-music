@@ -34,6 +34,9 @@ class SongTile extends StatelessWidget {
   /// 封面外层 Key，供封面飞行动画读取起点矩形。
   final Key? coverKey;
 
+  /// 不可用（失效 / 服务器离线且无缓存）：灰显。
+  final bool isUnavailable;
+
   const SongTile({
     super.key,
     required this.song,
@@ -51,6 +54,7 @@ class SongTile extends StatelessWidget {
     this.isSelected = false,
     this.onCheckboxChanged,
     this.coverKey,
+    this.isUnavailable = false,
   });
 
   @override
@@ -67,7 +71,7 @@ class SongTile extends StatelessWidget {
     // 避免歌曲文字顶到列表右边缘。
     final paddingRight = isShowMoreIcon ? 16.w : 12.w;
 
-    return Material(
+    final tile = Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
@@ -233,6 +237,11 @@ class SongTile extends StatelessWidget {
         ),
       ),
     );
+
+    if (isUnavailable || song.isMissingFromLibrary) {
+      return Opacity(opacity: 0.42, child: tile);
+    }
+    return tile;
   }
 
   /// 标签位显示来源；未传 [sourceBadge] 时按 song 推断。

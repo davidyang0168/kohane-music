@@ -332,6 +332,8 @@ class _ScanDirectoriesPageState extends ConsumerState<ScanDirectoriesPage> {
                     ),
                   ],
                 ),
+                // 裁剪 ListTile 矩形水波纹，避免圆角处溢出三角
+                clipBehavior: Clip.antiAlias,
                 child: ListTile(
                   dense: true,
                   visualDensity: const VisualDensity(vertical: -1),

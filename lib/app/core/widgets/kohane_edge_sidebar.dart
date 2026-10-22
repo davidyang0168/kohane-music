@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:flutter/services.dart';
 import '../theme/app_colors.dart';
+import 'kohane_bottom_inset.dart';
 
 /// 边缘手势侧边栏。
 ///
@@ -104,6 +105,16 @@ class KohaneEdgeSidebar extends StatefulWidget {
         state._controller.reverse();
       }
     }
+  }
+
+  /// 侧边栏「页面」列表 push 子路由。
+  ///
+  /// 不调用 [requestReset]：父页仍挂在导航栈下方，返回后侧边栏保持展开。
+  static void pushFromSidebar(BuildContext context, String location) {
+    final router = GoRouter.of(context);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      router.push(location);
+    });
   }
 
   @override
@@ -365,7 +376,10 @@ class _KohaneEdgeSidebarState extends State<KohaneEdgeSidebar>
 
       case _SidebarRegion.panel:
       case _SidebarRegion.barrier:
-        return dx.abs() >= _kPanelArmDistance;
+        // 与页面区相同：横向为主才激活收起，
+        // 避免列表上下滑时斜向误触横向关栏。
+        return dx.abs() >= _kPanelArmDistance &&
+            dx.abs() >= dy.abs() * _kPageArmAxisRatio;
     }
   }
 
@@ -671,106 +685,128 @@ class _KohaneEdgeSidebarState extends State<KohaneEdgeSidebar>
       Color(0xFF636E72), // 设置
     ];
 
+    // 底部不走 SafeArea：留白统一由 KohaneBottomInset 计算
+    // （避开浮动导航条 / 圆盘），与其它列表页一致。
     return SafeArea(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      bottom: false,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
         children: [
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-              children: [
-                _buildSidebarHeader(),
-                const SizedBox(height: 20),
-                Padding(
-                  padding: const EdgeInsets.only(left: 6, bottom: 8),
-                  child: Text(
-                    '导航',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 0.3,
-                      color: context.appColors.secondaryText,
-                    ),
-                  ),
-                ),
-                _sidebarCard([
-                  for (var i = 0;
-                      i < KohaneEdgeSidebar.pageItems.length;
-                      i++) ...[
-                    if (i > 0) _sidebarDivider(),
-                    _sidebarTile(
-                      icon: KohaneEdgeSidebar.pageItems[i].$1,
-                      iconBg: iconColors[i % iconColors.length],
-                      title: KohaneEdgeSidebar.pageItems[i].$2,
-                      onTap: () => _selectPage(i),
-                    ),
-                  ],
-                ]),
-                const SizedBox(height: 20),
-                Padding(
-                  padding: const EdgeInsets.only(left: 6, bottom: 8),
-                  child: Text(
-                    '页面',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 0.3,
-                      color: context.appColors.secondaryText,
-                    ),
-                  ),
-                ),
-                _sidebarCard([
-                  _sidebarTile(
-                    icon: Icons.folder_special_rounded,
-                    iconBg: const Color(0xFF00CEC9),
-                    title: '管理缓存',
-                    onTap: () {
-                      final router = GoRouter.of(context);
-                      KohaneEdgeSidebar.requestReset();
-                      WidgetsBinding.instance.addPostFrameCallback((_) {
-                        router.push('/cache_manager');
-                      });
-                    },
-                  ),
-                ]),
-                const SizedBox(height: 20),
-                Padding(
-                  padding: const EdgeInsets.only(left: 6, bottom: 8),
-                  child: Text(
-                    '其他',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 0.3,
-                      color: context.appColors.secondaryText,
-                    ),
-                  ),
-                ),
-                _sidebarCard([
-                  _sidebarTile(
-                    icon: Icons.logout_rounded,
-                    iconBg: const Color(0xFFE17055),
-                    title: '退出应用',
-                    titleColor: const Color(0xFFE17055),
-                    onTap: _exitApp,
-                  ),
-                ]),
-              ],
-            ),
-          ),
+          _buildSidebarHeader(),
+          const SizedBox(height: 20),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            padding: const EdgeInsets.only(left: 6, bottom: 8),
             child: Text(
-              'Kohane Music',
-              textAlign: TextAlign.center,
+              '导航',
               style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-                color: context.appColors.tertiaryText,
-                letterSpacing: 0.4,
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 0.3,
+                color: context.appColors.secondaryText,
               ),
             ),
           ),
+          _sidebarCard([
+            for (var i = 0; i < KohaneEdgeSidebar.pageItems.length; i++) ...[
+              if (i > 0) _sidebarDivider(),
+              _sidebarTile(
+                icon: KohaneEdgeSidebar.pageItems[i].$1,
+                iconBg: iconColors[i % iconColors.length],
+                title: KohaneEdgeSidebar.pageItems[i].$2,
+                onTap: () => _selectPage(i),
+              ),
+            ],
+          ]),
+          const SizedBox(height: 20),
+          Padding(
+            padding: const EdgeInsets.only(left: 6, bottom: 8),
+            child: Text(
+              '页面',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 0.3,
+                color: context.appColors.secondaryText,
+              ),
+            ),
+          ),
+          _sidebarCard([
+            _sidebarTile(
+              icon: Icons.folder_rounded,
+              iconBg: const Color(0xFF00B894),
+              title: '文件夹',
+              onTap: () => KohaneEdgeSidebar.pushFromSidebar(
+                context,
+                '/home/folders',
+              ),
+            ),
+            _sidebarDivider(),
+            _sidebarTile(
+              icon: Icons.album_rounded,
+              iconBg: const Color(0xFF6C5CE7),
+              title: '专辑',
+              onTap: () => KohaneEdgeSidebar.pushFromSidebar(
+                context,
+                '/home/albums',
+              ),
+            ),
+            _sidebarDivider(),
+            _sidebarTile(
+              icon: Icons.person_rounded,
+              iconBg: const Color(0xFF0984E3),
+              title: '歌手',
+              onTap: () => KohaneEdgeSidebar.pushFromSidebar(
+                context,
+                '/home/artists',
+              ),
+            ),
+            _sidebarDivider(),
+            _sidebarTile(
+              icon: Icons.folder_special_rounded,
+              iconBg: const Color(0xFF00CEC9),
+              title: '管理缓存',
+              onTap: () => KohaneEdgeSidebar.pushFromSidebar(
+                context,
+                '/cache_manager',
+              ),
+            ),
+          ]),
+          const SizedBox(height: 20),
+          Padding(
+            padding: const EdgeInsets.only(left: 6, bottom: 8),
+            child: Text(
+              '其他',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 0.3,
+                color: context.appColors.secondaryText,
+              ),
+            ),
+          ),
+          _sidebarCard([
+            _sidebarTile(
+              icon: Icons.logout_rounded,
+              iconBg: const Color(0xFFE17055),
+              title: '退出应用',
+              titleColor: const Color(0xFFE17055),
+              onTap: _exitApp,
+            ),
+          ]),
+          // 随列表一起滚动，不再钉在底部
+          const SizedBox(height: 24),
+          Text(
+            'Kohane Music',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: context.appColors.tertiaryText,
+              letterSpacing: 0.4,
+            ),
+          ),
+          // 底部留白：按导航条 / 圆盘遮挡高度计算
+          const KohaneBottomInsetSpace(),
         ],
       ),
     );

@@ -870,7 +870,9 @@ class _HomePageState extends ConsumerState<HomePage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // 固定宽度，避免宽屏 Expanded 把唱片拉到右侧与封面脱开
           SizedBox(
+            width: 118,
             height: 100,
             child: Stack(
               clipBehavior: Clip.none,

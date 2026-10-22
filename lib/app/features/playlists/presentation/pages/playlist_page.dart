@@ -248,6 +248,8 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
           ),
         ],
       ),
+      // 裁剪 ListTile 矩形水波纹，避免圆角处溢出三角
+      clipBehavior: Clip.antiAlias,
       child: ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         leading: Stack(

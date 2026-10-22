@@ -18,7 +18,9 @@ import '../widgets/song_action_sheet.dart';
 import '../widgets/song_tile.dart';
 import '../providers/song_list_style_provider.dart';
 import '../providers/song_list_provider.dart';
+import '../../../settings/library/data/models/media_source_model.dart';
 import '../../../settings/library/presentation/providers/media_source_provider.dart';
+import '../../../settings/library/presentation/providers/openlist_reachability_provider.dart';
 import '../widgets/song_tile_style.dart';
 import '../../../../core/theme/app_colors.dart';
 
@@ -194,6 +196,15 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
       playerControllerProvider.select((s) => s?.currentSongId),
     );
 
+    final openListReachable =
+        ref.watch(openListCurrentSourceReachableProvider);
+    final openListChecking =
+        ref.watch(openListReachabilityCheckingProvider);
+    final offlineCachedAsync = ref.watch(openListOfflineCachedSongIdsProvider);
+    final offlineCachedIds = offlineCachedAsync.hasValue
+        ? offlineCachedAsync.value!
+        : const <String>{};
+
     final currentPlayIndex = _displaySongs.indexWhere(
       (s) => s.id == currentSongId,
     );
@@ -217,7 +228,7 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
           cacheExtent: 300,
           slivers: [
             // =========================================================
-            // 1. 沉浸式 SliverAppBar Header (使用 .w 控制高度，透明渐变卡片)
+            // 1. 顶部渐变卡片 Header（高度随内容自适应）
             // =========================================================
             _buildSliverAppBar(),
 
@@ -271,12 +282,20 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
                                   : Radius.zero,
                             ),
                           ),
+                          // 裁剪 InkWell 矩形水波纹，避免圆角处溢出三角
+                          clipBehavior: Clip.antiAlias,
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               _SongTileAdapter(
                                 index: index,
                                 song: _displaySongs[index],
+                                isUnavailable: isOpenListOfflineUnavailable(
+                                  song: _displaySongs[index],
+                                  sourceReachable: openListReachable,
+                                  cachedSongIds: offlineCachedIds,
+                                  checking: openListChecking,
+                                ),
                                 source: widget.source,
                                 coverKey: _coverKeyFor(
                                   _displaySongs[index].id,
@@ -395,7 +414,7 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
     return availableIndexes[_random.nextInt(availableIndexes.length)];
   }
 
-  /// 🌟 重构美化后的顶部 Card SliverAppBar（高150.w、渐变、透光边框、美化返回键）
+  /// 顶部渐变卡片：高度由内容自适应（不固定 expandedHeight）。
   Widget _buildSliverAppBar() {
     final headerSong = _headerSong;
     final gradientColors = _headerGradientColors;
@@ -404,18 +423,12 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
         ? gradientColors[2]
         : gradientColors.last;
 
-    return SliverAppBar(
-      expandedHeight: 150.w,
-      pinned: false,
-      elevation: 0,
-      backgroundColor: context.appColors.scaffoldBg,
-      automaticallyImplyLeading: false,
-      flexibleSpace: FlexibleSpaceBar(
-        background: SafeArea(
-          bottom: false,
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(16.w, 8.w, 16.w, 4.w),
-            child: Container(
+    return SliverToBoxAdapter(
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(16.w, 8.w, 16.w, 4.w),
+          child: Container(
               clipBehavior: Clip.antiAlias,
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(22.r),
@@ -474,9 +487,13 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
                   // 2. 主内容区域
                   Padding(
                     padding: EdgeInsets.fromLTRB(14.w, 12.w, 14.w, 12.w),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
                       children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
                         _buildHeaderArtwork(headerSong),
                         SizedBox(width: 14.w),
                         Expanded(
@@ -487,24 +504,31 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
                               // 给返回按钮留出视觉对齐空隙（若显示返回按键）
                               if (widget.showBackButton) SizedBox(height: 12.w),
 
-                              // 歌单标题
-                              Text(
-                                widget.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: context.appColors.cardBg,
-                                  fontSize: 18.sp,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: 0.3,
-                                  shadows: [
-                                    Shadow(
-                                      color: Colors.black.withOpacity(0.2),
-                                      offset: const Offset(0, 1.5),
-                                      blurRadius: 3,
+                              // 歌单标题 + OpenList 在线/离线
+                              Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      widget.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: context.appColors.cardBg,
+                                        fontSize: 18.sp,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: 0.3,
+                                        shadows: [
+                                          Shadow(
+                                            color: Colors.black.withOpacity(0.2),
+                                            offset: const Offset(0, 1.5),
+                                            blurRadius: 3,
+                                          ),
+                                        ],
+                                      ),
                                     ),
-                                  ],
-                                ),
+                                  ),
+                                  ..._buildTitleStatusTrail(context),
+                                ],
                               ),
 
                               // 副标题/描述
@@ -525,102 +549,12 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
 
                               SizedBox(height: 8.w),
 
-                              // 歌曲数量 + 可选「换源」胶囊
-                              Row(
-                                children: [
-                                  Flexible(
-                                    child: Container(
-                                      padding: EdgeInsets.symmetric(
-                                        horizontal: 8.w,
-                                        vertical: 3.w,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: Colors.white.withOpacity(0.20),
-                                        borderRadius: BorderRadius.circular(20.r),
-                                        border: Border.all(
-                                          color: Colors.white.withOpacity(0.35),
-                                          width: 0.8,
-                                        ),
-                                      ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(
-                                            Icons.music_note_rounded,
-                                            size: 11.sp,
-                                            color: context.appColors.cardBg,
-                                          ),
-                                          SizedBox(width: 3.w),
-                                          Flexible(
-                                            child: Text(
-                                              '${_displaySongs.length} 首歌曲',
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                color: context.appColors.cardBg,
-                                                fontSize: 10.sp,
-                                                fontWeight: FontWeight.w600,
-                                                letterSpacing: 0.2,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                  if (widget.onSourcePressed != null) ...[
-                                    SizedBox(width: 6.w),
-                                    GestureDetector(
-                                      onTap: widget.onSourcePressed,
-                                      child: Container(
-                                        padding: EdgeInsets.symmetric(
-                                          horizontal: 8.w,
-                                          vertical: 3.w,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: Colors.white.withOpacity(0.28),
-                                          borderRadius:
-                                              BorderRadius.circular(20.r),
-                                          border: Border.all(
-                                            color: Colors.white.withOpacity(0.4),
-                                            width: 0.8,
-                                          ),
-                                        ),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(
-                                              Icons.swap_horiz_rounded,
-                                              size: 11.sp,
-                                              color: context.appColors.cardBg,
-                                            ),
-                                            SizedBox(width: 3.w),
-                                            ConstrainedBox(
-                                              constraints: BoxConstraints(
-                                                maxWidth: 88.w,
-                                              ),
-                                              child: Text(
-                                                widget.sourceLabel ?? '换源',
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: TextStyle(
-                                                  color:
-                                                      context.appColors.cardBg,
-                                                  fontSize: 10.sp,
-                                                  fontWeight: FontWeight.w600,
-                                                  letterSpacing: 0.2,
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
+                              // 歌曲数量 + 换源（玻璃胶囊）
+                              _buildHeaderMetaRow(context),
                             ],
                           ),
+                        ),
+                          ],
                         ),
                       ],
                     ),
@@ -660,7 +594,6 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
             ),
           ),
         ),
-      ),
     );
   }
 
@@ -923,6 +856,190 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
     }
   }
 
+
+
+
+  /// 标题右侧：仅 OpenList 源显示在线/离线。
+  List<Widget> _buildTitleStatusTrail(BuildContext context) {
+    final filter =
+        ref.watch(librarySourceFilterProvider).value ?? LibrarySourceFilter.local;
+    if (filter.sourceId == null) return const [];
+
+    final reachable = ref.watch(openListCurrentSourceReachableProvider);
+    final checking = ref.watch(openListReachabilityCheckingProvider);
+    final fg = context.appColors.cardBg;
+
+    late final String text;
+    late final Color dot;
+    if (checking) {
+      text = '检测中';
+      dot = Colors.white.withOpacity(0.7);
+    } else if (reachable == true) {
+      text = '在线';
+      dot = const Color(0xFF2ED573);
+    } else if (reachable == false) {
+      text = '离线';
+      dot = const Color(0xFFFF6B6B);
+    } else {
+      return const [];
+    }
+
+    return [
+      SizedBox(width: 8.w),
+      Container(
+        padding: EdgeInsets.symmetric(horizontal: 7.w, vertical: 3.w),
+        decoration: BoxDecoration(
+          color: Colors.white.withOpacity(0.20),
+          borderRadius: BorderRadius.circular(20.r),
+          border: Border.all(
+            color: Colors.white.withOpacity(0.35),
+            width: 0.8,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 5.w,
+              height: 5.w,
+              decoration: BoxDecoration(
+                color: dot,
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(
+                    color: dot.withOpacity(0.55),
+                    blurRadius: 3,
+                  ),
+                ],
+              ),
+            ),
+            SizedBox(width: 4.w),
+            Text(
+              text,
+              style: TextStyle(
+                color: fg,
+                fontSize: 10.sp,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ];
+  }
+
+  /// 顶栏元信息行：曲目数 + 换源（玻璃胶囊）。
+  Widget _buildHeaderMetaRow(BuildContext context) {
+    final filter =
+        ref.watch(librarySourceFilterProvider).value ?? LibrarySourceFilter.local;
+    final isRemoteSource = filter.sourceId != null;
+    final fg = context.appColors.cardBg;
+
+    Widget glassPill({
+      required Widget child,
+      VoidCallback? onTap,
+      bool emphasize = false,
+    }) {
+      final pill = Container(
+        padding: EdgeInsets.symmetric(
+          horizontal: emphasize ? 9.w : 8.w,
+          vertical: emphasize ? 4.w : 3.w,
+        ),
+        decoration: BoxDecoration(
+          color: Colors.white.withOpacity(emphasize ? 0.30 : 0.20),
+          borderRadius: BorderRadius.circular(20.r),
+          border: Border.all(
+            color: Colors.white.withOpacity(emphasize ? 0.50 : 0.35),
+            width: 0.8,
+          ),
+        ),
+        child: child,
+      );
+      if (onTap == null) return pill;
+      return Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(20.r),
+          splashColor: Colors.white.withOpacity(0.2),
+          highlightColor: Colors.white.withOpacity(0.1),
+          child: pill,
+        ),
+      );
+    }
+
+    return Row(
+      children: [
+        Flexible(
+          child: glassPill(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.music_note_rounded, size: 11.sp, color: fg),
+                SizedBox(width: 3.w),
+                Flexible(
+                  child: Text(
+                    '${_displaySongs.length} 首',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: fg,
+                      fontSize: 10.sp,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.2,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (widget.onSourcePressed != null) ...[
+          SizedBox(width: 6.w),
+          Flexible(
+            flex: 2,
+            child: glassPill(
+              onTap: widget.onSourcePressed,
+              emphasize: true,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    isRemoteSource
+                        ? Icons.cloud_outlined
+                        : Icons.phone_android_outlined,
+                    size: 12.sp,
+                    color: fg,
+                  ),
+                  SizedBox(width: 4.w),
+                  Flexible(
+                    child: Text(
+                      widget.sourceLabel ?? '来源',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: fg,
+                        fontSize: 10.sp,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.15,
+                      ),
+                    ),
+                  ),
+                  SizedBox(width: 2.w),
+                  Icon(
+                    Icons.keyboard_arrow_down_rounded,
+                    size: 14.sp,
+                    color: fg.withOpacity(0.9),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
   void _songTileOnTap({required int index}) async {
     final clickedSong = _displaySongs[index];
 
@@ -937,6 +1054,24 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
 
     if (clickedSong.isMissingFromLibrary) {
       KohaneToast.info(context, '歌曲已不在库中，可从歌单中移除');
+      return;
+    }
+
+    final openListReachable =
+        ref.read(openListCurrentSourceReachableProvider);
+    final openListChecking =
+        ref.read(openListReachabilityCheckingProvider);
+    final offlineCachedAsync = ref.read(openListOfflineCachedSongIdsProvider);
+    final offlineCachedIds = offlineCachedAsync.hasValue
+        ? offlineCachedAsync.value!
+        : const <String>{};
+    if (isOpenListOfflineUnavailable(
+      song: clickedSong,
+      sourceReachable: openListReachable,
+      cachedSongIds: offlineCachedIds,
+      checking: openListChecking,
+    )) {
+      KohaneToast.info(context, '服务器未连接，且本机无完整缓存，无法播放');
       return;
     }
 
@@ -1014,6 +1149,7 @@ class _SongTileAdapter extends ConsumerWidget {
   final SongModel song;
   final SongSource source;
   final VoidCallback onTap;
+  final bool isUnavailable;
   final Future<void> Function(SongModel song)? onRemoveSong;
 
   /// 批量编辑模式：左侧显示复选框。
@@ -1033,6 +1169,7 @@ class _SongTileAdapter extends ConsumerWidget {
     required this.song,
     required this.source,
     required this.onTap,
+    this.isUnavailable = false,
     this.onRemoveSong,
     this.showCheckbox = false,
     this.isSelected = false,
@@ -1071,6 +1208,7 @@ class _SongTileAdapter extends ConsumerWidget {
         index: index,
         song: song,
         sourceBadge: sourceBadge,
+        isUnavailable: isUnavailable || song.isMissingFromLibrary,
         isPlaying: isPlaying,
         isPaused: isPaused,
         theme: songTileThemeForListStyle(

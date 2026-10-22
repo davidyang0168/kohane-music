@@ -9,7 +9,9 @@ import 'package:kohane/app/features/songs/data/models/song_source.dart';
 import 'package:kohane/app/features/player/presentation/pages/player_main_page.dart';
 import 'package:kohane/app/features/songs/data/models/song_model.dart';
 import 'package:kohane/app/features/songs/presentation/pages/song_list_page.dart';
+import 'package:kohane/app/features/songs/presentation/pages/library_browse_page.dart';
 import 'package:kohane/app/features/songs/presentation/widgets/song_list_screen.dart';
+import 'package:kohane/app/features/songs/data/models/library_group.dart';
 
 import '../features/shell/presentation/pages/shell_page.dart';
 import '../features/playlists/presentation/pages/playlist_detail_page.dart';
@@ -176,6 +178,86 @@ List<StatefulShellBranch> _branchesRoutes = [
           GoRoute(
             path: 'favorites',
             builder: (context, state) => const FavoritePage(),
+          ),
+
+          // ======================================================
+          // 文件夹 / 专辑 / 歌手浏览
+          // ======================================================
+          GoRoute(
+            path: 'folders',
+            builder: (context, state) =>
+                const LibraryBrowsePage(kind: LibraryBrowseKind.folder),
+          ),
+          GoRoute(
+            path: 'albums',
+            builder: (context, state) =>
+                const LibraryBrowsePage(kind: LibraryBrowseKind.album),
+          ),
+          GoRoute(
+            path: 'artists',
+            builder: (context, state) =>
+                const LibraryBrowsePage(kind: LibraryBrowseKind.artist),
+          ),
+
+          // ======================================================
+          // 分组详情（歌曲列表）
+          // ======================================================
+          GoRoute(
+            path: 'library_group',
+            builder: (context, state) {
+              final extra = state.extra;
+
+              if (extra is! Map<String, dynamic>) {
+                return Scaffold(
+                  backgroundColor: context.appColors.scaffoldBg,
+                  body: Center(
+                    child: Text(
+                      '分组参数错误',
+                      style: TextStyle(color: context.appColors.primaryText),
+                    ),
+                  ),
+                );
+              }
+
+              final title = extra['title'];
+              final description = extra['description'];
+              final songList = extra['songList'];
+              final sourceType = extra['sourceType'];
+              final sourceId = extra['sourceId'];
+              final sourceName = extra['sourceName'];
+              final headerIcon = extra['headerIcon'];
+
+              if (title is! String ||
+                  description is! String ||
+                  songList is! List<SongModel> ||
+                  sourceType is! SongSourceType ||
+                  sourceId is! String ||
+                  sourceName is! String ||
+                  headerIcon is! IconData) {
+                return Scaffold(
+                  backgroundColor: context.appColors.scaffoldBg,
+                  body: Center(
+                    child: Text(
+                      '分组参数错误',
+                      style: TextStyle(color: context.appColors.primaryText),
+                    ),
+                  ),
+                );
+              }
+
+              return SongListScreen(
+                title: title,
+                description: description,
+                songList: songList,
+                source: SongSource(
+                  type: sourceType,
+                  id: sourceId,
+                  name: sourceName,
+                ),
+                showBackButton: true,
+                headerIcon: headerIcon,
+              );
+            },
           ),
         ],
       ),

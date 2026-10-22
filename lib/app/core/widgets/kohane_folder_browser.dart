@@ -552,9 +552,14 @@ class _KohaneFolderBrowserPageState extends State<KohaneFolderBrowserPage> {
   Widget build(BuildContext context) {
     final colors = context.appColors;
     final safeBottom = MediaQuery.viewPaddingOf(context).bottom;
+    // 底部栏留白规则（避免反复算错）：
+    // - 管理缓存：applyNavBottomInset=false → 仅系统安全区
+    // - 选目录（全屏 push，无底栏壳）：同样只留安全区 + 少量间距
+    // - 其它需避让导航/圆盘的场景：才用 kohaneBottomInsetProvider
     double barBottomPad = safeBottom;
-    if (widget.applyNavBottomInset) {
-      // 与 kohane_action_sheet 一致：系统底边与导航/圆盘占用取较大值
+    if (widget.pickDirectoryMode) {
+      barBottomPad = safeBottom + 8;
+    } else if (widget.applyNavBottomInset) {
       double navInset = 0;
       try {
         navInset = ProviderScope.containerOf(context).read(

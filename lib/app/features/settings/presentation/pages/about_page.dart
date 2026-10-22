@@ -215,6 +215,8 @@ class AboutPage extends StatelessWidget {
           ),
         ],
       ),
+      // 裁剪 ListTile 矩形水波纹，避免圆角处溢出三角
+      clipBehavior: Clip.antiAlias,
       child: Column(children: children),
     );
   }
