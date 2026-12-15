@@ -151,7 +151,8 @@ class _CacheManagerPageState extends ConsumerState<CacheManagerPage> {
     final kindParam = kind == CacheRootKind.audio ? 'audio' : 'covers';
     final q = Uri.encodeQueryComponent(collapsed);
     if (!mounted) return;
-    context.push('/cache_manager?kind=$kindParam&path=$q');
+    // await：子页返回后由 FolderBrowser 重算本层占用
+    await context.push('/cache_manager?kind=$kindParam&path=$q');
   }
 
   Future<bool> _confirmDelete(String message) async {
@@ -284,14 +285,31 @@ class _CacheManagerPageState extends ConsumerState<CacheManagerPage> {
       final kindParam = kind == CacheRootKind.audio ? 'audio' : 'covers';
       if (!mounted) return;
       if (collapsed.isEmpty) {
-        context.push('/cache_manager?kind=$kindParam');
+        await context.push('/cache_manager?kind=$kindParam');
       } else {
         final q = Uri.encodeQueryComponent(collapsed);
-        context.push('/cache_manager?kind=$kindParam&path=$q');
+        await context.push('/cache_manager?kind=$kindParam&path=$q');
       }
+      // 从音频/图片缓存返回入口页时刷新占用数字
+      if (mounted) await _refreshHubTotals();
     } catch (e) {
       if (mounted) KohaneToast.error(context, '打开失败：$e');
     }
+  }
+
+  /// 重新统计入口页「音频缓存 / 图片缓存」占用。
+  Future<void> _refreshHubTotals() async {
+    try {
+      final audioRoot = await RemoteAudioCacheService.instance.cacheRoot();
+      final coverRoot = await CoverStorage().rootDirectory();
+      final audioSize = await _calcDirSize(audioRoot);
+      final coverSize = await _calcDirSize(coverRoot);
+      if (!mounted) return;
+      setState(() {
+        _audioTotalBytes = audioSize;
+        _coverTotalBytes = coverSize;
+      });
+    } catch (_) {}
   }
 
   @override

@@ -39,7 +39,8 @@ class KohaneFolderBrowserPage extends StatefulWidget {
   final String relativePath;
   final String rootTitle;
   final FolderBrowserContentMode contentMode;
-  final void Function(String relativePath)? onOpenSubfolder;
+  /// 打开子目录（通常 push 新路由）。返回后本页会重新统计占用大小。
+  final Future<void> Function(String relativePath)? onOpenSubfolder;
   final FolderSongVisual? Function(File file)? resolveSongVisual;
 
   /// 批量/单项删除；返回成功删除的路径集合。
@@ -372,7 +373,9 @@ class _KohaneFolderBrowserPageState extends State<KohaneFolderBrowserPage> {
       relativePath: normalized,
       contentMode: widget.contentMode,
     );
-    widget.onOpenSubfolder?.call(collapsed.replaceAll(r'\', '/'));
+    // 等待子页关闭后再重算本层合计与各文件夹占用（删除缓存后数字会更新）
+    await widget.onOpenSubfolder?.call(collapsed.replaceAll(r'\', '/'));
+    if (mounted) await _load();
   }
 
   void _toggleSelect(String path) {

@@ -406,12 +406,6 @@ class _MediaSourceEditPageState extends ConsumerState<MediaSourceEditPage> {
     final existing = widget.existing;
     final baseUrl = _urlController.text.trim();
     final username = _usernameController.text.trim();
-    final id = existing?.id ??
-        repo.createSourceId(
-          type: MediaSourceType.openlist,
-          baseUrl: baseUrl,
-          username: username,
-        );
 
     var name = _nameController.text.trim();
     if (name.isEmpty) {
@@ -421,6 +415,14 @@ class _MediaSourceEditPageState extends ConsumerState<MediaSourceEditPage> {
     var root = _rootPathController.text.trim();
     if (root.isEmpty) root = '/';
     if (!root.startsWith('/')) root = '/$root';
+
+    final id = existing?.id ??
+        repo.createSourceId(
+          type: MediaSourceType.openlist,
+          baseUrl: baseUrl,
+          username: username,
+          rootPath: root,
+        );
 
     return MediaSourceModel(
       id: id,

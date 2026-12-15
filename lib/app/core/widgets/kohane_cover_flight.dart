@@ -1,6 +1,7 @@
 // lib/app/core/widgets/kohane_cover_flight.dart
 
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -396,16 +397,19 @@ class KohaneCoverFlight {
     controller.forward();
   }
 
-  /// 详情 → 圆盘：封面下移成圆 + 详情淡出 + 首页透出 + 到位后四钮外扩挤压。
+  /// 详情 → 圆盘：封面下移成圆 + 详情淡出 + 首页透出 + 底栏外扩。
   ///
-  /// 底栏在 t&lt;0.72 保持挤压，之后 easeOutCubic 外扩；
-  /// 详情 opacity 用 easeInCubic 降到 0，与圆盘到位同步。
+  /// 时序（总时长默认 800ms）：
+  /// - 详情页约 0～50% 快速淡出，避免挡住底栏；
+  /// - 0.70～0.90：底栏宽度从收拢撑到常态（过程可见）；
+  /// - 0.90～1.00：宽度弹性过冲再复原；
+  /// - 封面位移贯穿全程，接近圆盘时再显示圆盘本体（无落地弹跳）。
   static void runPlayerToDisc({
     required BuildContext context,
     required Rect fromRect,
     required Rect toRect,
     required Widget child,
-    Duration duration = const Duration(milliseconds: 500),
+    Duration duration = const Duration(milliseconds: 800),
     VoidCallback? onCompleted,
   }) {
     final overlay = Overlay.maybeOf(context);
@@ -430,9 +434,14 @@ class KohaneCoverFlight {
     // 进入详情时底栏已是挤压态。
     KohaneDiscCoverSlot.barCollapse.value = 1;
 
-    final controller = AnimationController(vsync: const _SimpleVsync(), duration: duration);
-    final moveT = CurvedAnimation(parent: controller, curve: Curves.easeInOutCubic);
-    final pageT = CurvedAnimation(parent: controller, curve: Curves.easeInCubic);
+    final controller = AnimationController(
+      vsync: const _SimpleVsync(),
+      duration: duration,
+    );
+    final moveT = CurvedAnimation(
+      parent: controller,
+      curve: Curves.easeInOutCubic,
+    );
 
     final sourceRadius = BorderRadius.zero;
     final targetRadius = BorderRadius.circular(999);
@@ -505,24 +514,34 @@ class KohaneCoverFlight {
 
     controller.addListener(() {
       final raw = controller.value;
-      final tMove = moveT.value;
-      // 详情页逐渐透明。
-      KohaneDiscCoverSlot.playerPageOpacity.value = 1.0 - pageT.value;
 
-      // 前 68% 保持四钮靠拢；之后圆盘接触底栏，四钮大幅外扩并过冲再弹回。
-      // easeOutBack 冲过终点 → collapse 短暂 < 0（槽比常态更宽，四钮超出原位）。
-      if (raw < 0.68) {
+      // 详情页在前 50% 内快速淡出（easeOut），之后保持全透明，
+      // 避免挡住「圆盘接触导航条 → 底栏外扩」这段。
+      final double pageFade = Curves.easeOutCubic.transform(
+        (raw / 0.50).clamp(0.0, 1.0),
+      );
+      KohaneDiscCoverSlot.playerPageOpacity.value = 1.0 - pageFade;
+
+      // 圆盘接近导航条后：
+      // 1) 0.70～0.92：导航条宽度从收拢 → 常态（easeOutCubic）
+      // 2) 0.92～1.00：轻微弹性过冲再回弹（collapse 约 -0.12）
+      if (raw < 0.70) {
         KohaneDiscCoverSlot.barCollapse.value = 1.0;
+      } else if (raw < 0.92) {
+        final t = Curves.easeOutCubic.transform((raw - 0.70) / 0.22);
+        KohaneDiscCoverSlot.barCollapse.value = 1.0 - t;
       } else {
-        final expandT = Curves.easeOutBack.transform((raw - 0.68) / 0.32);
-        KohaneDiscCoverSlot.barCollapse.value = 1.0 - expandT;
+        final s = (raw - 0.92) / 0.08;
+        KohaneDiscCoverSlot.barCollapse.value =
+            -0.12 * math.sin(s * math.pi);
       }
 
-      // 接近圆盘时弹跳。
+      // 接近终点时显示圆盘，但不做落地弹跳（放大再缩小）。
+      // 列表封面飞入圆盘仍走 notifyCoverArrived，不受影响。
       if (!arrivalNotified && raw >= 0.88) {
         arrivalNotified = true;
         KohaneDiscCoverSlot.discCoverVisible.value = true;
-        KohaneDiscCoverSlot.notifyCoverArrived();
+        KohaneDiscCoverSlot.unfreezeDiscArtwork();
       }
 
       entry.markNeedsBuild();
@@ -533,7 +552,7 @@ class KohaneCoverFlight {
           status == AnimationStatus.dismissed) {
         if (!arrivalNotified) {
           KohaneDiscCoverSlot.discCoverVisible.value = true;
-          KohaneDiscCoverSlot.notifyCoverArrived();
+          KohaneDiscCoverSlot.unfreezeDiscArtwork();
         }
         finish();
       }

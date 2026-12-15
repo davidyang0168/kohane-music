@@ -232,27 +232,16 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                         context.push('/settings/nav_bar');
                       },
                     ),
-                    // _buildDivider(),
-                    // _buildListTile(
-                    //   icon: Icons.equalizer_rounded,
-                    //   iconBgColor: const Color(0xFF00B894),
-                    //   title: '音频设置',
-                    //   onTap: () {},
-                    // ),
-                    // _buildDivider(),
-                    // _buildListTile(
-                    //   icon: Icons.sd_storage_outlined,
-                    //   iconBgColor: const Color(0xFFFDCB6E),
-                    //   title: '存储管理',
-                    //   onTap: () {},
-                    // ),
-                    // _buildDivider(),
-                    // _buildListTile(
-                    //   icon: Icons.security_rounded,
-                    //   iconBgColor: const Color(0xFFE84393),
-                    //   title: '权限管理',
-                    //   onTap: () {},
-                    // ),
+                    _buildDivider(),
+                    _buildListTile(
+                      icon: Icons.security_rounded,
+                      iconBgColor: const Color(0xFFE84393),
+                      title: '权限管理',
+                      subtitle: '查看已申请权限，并可跳转系统设置',
+                      onTap: () {
+                        context.push('/settings/permissions');
+                      },
+                    ),
                   ]),
                   const SizedBox(height: 20),
 

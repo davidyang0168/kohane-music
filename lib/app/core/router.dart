@@ -18,6 +18,7 @@ import '../features/shell/presentation/pages/shell_page.dart';
 import '../features/playlists/presentation/pages/playlist_detail_page.dart';
 import '../features/playlists/presentation/pages/playlist_page.dart';
 import '../features/settings/presentation/pages/about_page.dart';
+import '../features/settings/presentation/pages/permissions_page.dart';
 import '../features/settings/lyrics/presentation/pages/lyric_settings_page.dart';
 import '../features/settings/library/presentation/pages/external_media_settings_page.dart';
 import '../features/settings/library/presentation/pages/media_source_edit_page.dart';
@@ -411,6 +412,11 @@ List<StatefulShellBranch> _branchesRoutes = [
           GoRoute(
             path: 'nav_bar',
             builder: (context, state) => const NavBarSettingsPage(),
+          ),
+          // 权限管理
+          GoRoute(
+            path: 'permissions',
+            builder: (context, state) => const PermissionsPage(),
           ),
           // 同步设置
           GoRoute(

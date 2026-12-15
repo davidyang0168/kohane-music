@@ -138,14 +138,24 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
     super.initState();
     _scrollController = ScrollController();
     _displaySongs = List<SongModel>.from(widget.songList);
+    // 进入页时若已有「播放中补全」的修订，从 DB 拉一次，避免仅依赖 listen 漏掉。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _applyLatestMetadataPatch();
+    });
   }
 
   @override
   void didUpdateWidget(covariant SongListScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_displayListNeedsSync(oldWidget.songList, widget.songList) ||
-        _displayListNeedsSync(_displaySongs, widget.songList)) {
-      _displaySongs = List<SongModel>.from(widget.songList);
+    // 仅当父级传入的列表真正变化（换源 / 重扫 / invalidate）时同步。
+    // 不要用 _displaySongs 与 widget.songList 的差异去覆盖本地副本：
+    // 播放中补全的封面/色板只写在 _displaySongs，父级 songsProvider 仍是旧数据，
+    // 若此处覆盖会导致进播放页再返回后封面与颜色丢失。
+    if (_displayListNeedsSync(oldWidget.songList, widget.songList)) {
+      _displaySongs = _mergeParentWithLocalPatches(
+        widget.songList,
+        _displaySongs,
+      );
     }
   }
 
@@ -170,6 +180,85 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
     return false;
   }
 
+  /// 父级列表为权威顺序与成员；本地已补全但父级仍空的字段予以保留。
+  List<SongModel> _mergeParentWithLocalPatches(
+    List<SongModel> parent,
+    List<SongModel> local,
+  ) {
+    if (local.isEmpty) return List<SongModel>.from(parent);
+    final localById = {for (final s in local) s.id: s};
+    return parent.map((p) {
+      final l = localById[p.id];
+      if (l == null) return p;
+      return _preferRicherMetadata(parent: p, local: l);
+    }).toList();
+  }
+
+  /// 合并单曲：父级有新封面优先父级；否则保留本地补全的封面/色板/歌词/标签。
+  SongModel _preferRicherMetadata({
+    required SongModel parent,
+    required SongModel local,
+  }) {
+    final parentCover = parent.coverThumbnailPath?.trim();
+    final localCover = local.coverThumbnailPath?.trim();
+    final parentHasCover = parentCover != null && parentCover.isNotEmpty;
+    final localHasCover = localCover != null && localCover.isNotEmpty;
+
+    // 父级已有封面（重建 / 全表重载）→ 用父级
+    if (parentHasCover) {
+      final parentIsFallbackGray =
+          parent.palette.primary.toARGB32() == 0xFF9E9E9E;
+      final localIsFallbackGray =
+          local.palette.primary.toARGB32() == 0xFF9E9E9E;
+      // 同一路径下本地色板已取色、父级仍是灰 → 保留本地（含色板）
+      if (parentCover == localCover &&
+          parentIsFallbackGray &&
+          !localIsFallbackGray) {
+        return local;
+      }
+      return parent;
+    }
+
+    // 父级无封面、本地有 → 整段保留本地补全
+    if (localHasCover) {
+      return local;
+    }
+
+    // 都无封面：歌词 / 时长 / 标题等仍可能本地更新过
+    final parentIsFallbackGray =
+        parent.palette.primary.toARGB32() == 0xFF9E9E9E;
+    final localIsFallbackGray =
+        local.palette.primary.toARGB32() == 0xFF9E9E9E;
+    if (parentIsFallbackGray && !localIsFallbackGray) {
+      return local;
+    }
+    final parentLyrics = parent.lyrics?.trim() ?? '';
+    final localLyrics = local.lyrics?.trim() ?? '';
+    if (parentLyrics.isEmpty && localLyrics.isNotEmpty) {
+      return local;
+    }
+    final parentDur = int.tryParse(parent.duration) ?? 0;
+    final localDur = int.tryParse(local.duration) ?? 0;
+    if (parentDur <= 0 && localDur > 0) {
+      return local;
+    }
+    return parent;
+  }
+
+  /// 根据 songMetadataLastSongId 从 DB 刷新对应行（listen 与首帧共用）。
+  void _applyLatestMetadataPatch() {
+    final id = ref.read(songMetadataLastSongIdProvider);
+    if (id == null) return;
+    final index = _displaySongs.indexWhere((s) => s.id == id);
+    if (index < 0) return;
+    MusicRepository().getSongById(id).then((updated) {
+      if (!mounted || updated == null) return;
+      setState(() {
+        _displaySongs[index] = updated;
+      });
+    });
+  }
+
   @override
   void dispose() {
     _scrollController.dispose();
@@ -178,18 +267,9 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // 当前曲元数据入库后：只替换列表中这一行
+    // 当前曲元数据入库后：只替换列表中这一行（不 invalidate 整表，避免闪屏）
     ref.listen<int>(songMetadataRevisionProvider, (prev, next) {
-      final id = ref.read(songMetadataLastSongIdProvider);
-      if (id == null) return;
-      final index = _displaySongs.indexWhere((s) => s.id == id);
-      if (index < 0) return;
-      MusicRepository().getSongById(id).then((updated) {
-        if (!mounted || updated == null) return;
-        setState(() {
-          _displaySongs[index] = updated;
-        });
-      });
+      _applyLatestMetadataPatch();
     });
 
     final currentSongId = ref.watch(

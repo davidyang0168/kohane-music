@@ -105,7 +105,8 @@ class _KohaneTrackScrollbarState extends State<KohaneTrackScrollbar> {
   }
 
   /// 安全读取滚动度量；列表未挂载 / 未 layout 时返回 null。
-  ({double pixels, double maxScrollExtent})? _metrics() {
+  ({double pixels, double maxScrollExtent, double viewportDimension})?
+      _metrics() {
     final controller = widget.controller;
     if (!controller.hasClients) return null;
     if (controller.positions.isEmpty) return null;
@@ -122,13 +123,20 @@ class _KohaneTrackScrollbarState extends State<KohaneTrackScrollbar> {
 
     final max = position.maxScrollExtent;
     final pixels = position.pixels;
-    if (max.isNaN || pixels.isNaN || max.isInfinite || pixels.isInfinite) {
+    final viewport = position.viewportDimension;
+    if (max.isNaN ||
+        pixels.isNaN ||
+        viewport.isNaN ||
+        max.isInfinite ||
+        pixels.isInfinite ||
+        viewport.isInfinite) {
       return null;
     }
 
     return (
       pixels: pixels,
       maxScrollExtent: max < 0 ? 0.0 : max,
+      viewportDimension: viewport < 0 ? 0.0 : viewport,
     );
   }
 
@@ -265,9 +273,6 @@ class _KohaneTrackScrollbarState extends State<KohaneTrackScrollbar> {
 
     final bool isPlayingValid =
         widget.playingIndex >= 0 && widget.playingIndex < widget.totalCount;
-    final double playingRatio = isPlayingValid && maxScroll > 0
-        ? widget.playingIndex / widget.totalCount
-        : -1;
 
     final int interval = _calculateInterval(widget.totalCount);
     final int segmentCount = (widget.totalCount / interval).floor();
@@ -284,8 +289,20 @@ class _KohaneTrackScrollbarState extends State<KohaneTrackScrollbar> {
         final double travel =
             (trackHeight - indicatorHeight).clamp(0.0, trackHeight);
         final double indicatorTop = travel * scrollProgress;
-        final double playingTop =
-            playingRatio >= 0 ? trackHeight * playingRatio : -1;
+
+        // 当前曲圆点：只跟刻度同一套坐标。
+        // 刻度：top = trackHeight * (itemIndex / totalCount)
+        // 圆点用同一公式，与刻度数字对齐。
+        final double playingDotSize = 10.r;
+        final double playingDotTop;
+        if (isPlayingValid && widget.totalCount > 0) {
+          final double topPosition =
+              trackHeight * (widget.playingIndex / widget.totalCount);
+          playingDotTop = (topPosition - playingDotSize / 2)
+              .clamp(0.0, trackHeight - playingDotSize);
+        } else {
+          playingDotTop = -1.0;
+        }
 
         return Container(
           key: _trackKey,
@@ -345,27 +362,7 @@ class _KohaneTrackScrollbarState extends State<KohaneTrackScrollbar> {
                     ),
                   );
                 }),
-              if (playingTop >= 0)
-                Positioned(
-                  top: (playingTop - 4.r).clamp(0.0, trackHeight - 8.r),
-                  right: 0.5.w,
-                  child: Container(
-                    width: 8.r,
-                    height: 8.r,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: accentColor,
-                      border: Border.all(color: Colors.white, width: 1.5.r),
-                      boxShadow: [
-                        BoxShadow(
-                          color: accentColor.withValues(alpha: 0.8),
-                          blurRadius: 5,
-                          spreadRadius: 1,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+              // 滑块在圆点之下，避免挡住当前曲高亮
               if (maxScroll > 0)
                 Positioned(
                   top: indicatorTop,
@@ -381,6 +378,33 @@ class _KohaneTrackScrollbarState extends State<KohaneTrackScrollbar> {
                           color: primaryColor.withValues(alpha: 0.35),
                           blurRadius: 6,
                           offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              // 当前播放曲圆点：最顶层 + 高亮
+              if (playingDotTop >= 0)
+                Positioned(
+                  top: playingDotTop,
+                  right: -0.5.w,
+                  child: Container(
+                    width: playingDotSize,
+                    height: playingDotSize,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: primaryColor,
+                      border: Border.all(color: Colors.white, width: 2.r),
+                      boxShadow: [
+                        BoxShadow(
+                          color: primaryColor.withValues(alpha: 0.95),
+                          blurRadius: 8,
+                          spreadRadius: 1.5,
+                        ),
+                        BoxShadow(
+                          color: Colors.white.withValues(alpha: 0.5),
+                          blurRadius: 2,
+                          spreadRadius: 0.5,
                         ),
                       ],
                     ),

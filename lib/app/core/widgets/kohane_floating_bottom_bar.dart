@@ -397,26 +397,19 @@ class _CustomFloatingBottomBarState extends State<KohaneFloatingBottomBar>
     // 只有 1 个 Tab：不渲染胶囊与图标，只保留中央圆盘。
     final bool discOnly = itemCount == 1;
 
-    // 只有 2 个 Tab 时收缩为内容宽度：
-    // 胶囊不再占满整行，宽度按内容公式计算
-    // （与 _buildSlidingNavItems 收缩分支的间距公式保持一致）。
+    // 只有 2 个 Tab 时常态即为内容宽度（不占满整行）。
+    // 多 Tab 常态占满可用宽；圆盘收起（barCollapse→1）时胶囊宽度
+    // 收到「无盘内容宽」，与图标靠拢同步，整条导航条变窄。
     final bool shrink = itemCount == 2;
 
     final double peakIndicatorWidth =
         widget.indicatorMaxWidth * (1 + widget.indicatorStretchWidthFactor);
-    final double shrinkSideInset = math.max(
+    final double contentSideInset = math.max(
       0.0,
       (peakIndicatorWidth - 28.0) / 2,
     );
-    const double shrinkGap = 28.0;
-
-    final double? shrinkWidth = shrink
-        ? widget.padding.horizontal +
-              shrinkSideInset * 2 +
-              itemCount * 28.0 +
-              widget.centerSize +
-              itemCount * shrinkGap
-        : null;
+    const double contentGap = 28.0;
+    const double iconExtent = 28.0;
 
     // 纯圆盘模式下，导航条区域变为底部全宽透明区域：
     // 高度 = 导航条高度 + 圆盘直径，外边距清零，区域底边与屏幕底边对齐。
@@ -433,36 +426,82 @@ class _CustomFloatingBottomBarState extends State<KohaneFloatingBottomBar>
         ? widget.height + widget.centerSize
         : widget.height;
 
-    // 导航条内容（胶囊 + 中央组件）。
-    final Widget navStack = Stack(
-      key: _stackKey,
-      clipBehavior: Clip.none, // 允许顶层中央组件超出顶部边界
-      alignment: Alignment.center,
-      children: [
-        // 1. 底层胶囊导航栏
-        //
-        // 1 个 Tab：不渲染（只剩圆盘）；
-        // 2 个 Tab：收缩为内容宽度（Align + 固定宽度）；
-        // 其他数量：保持占满整行（Positioned.fill）。
-        if (!discOnly)
-          if (shrink)
-            Align(
-              alignment: Alignment.center,
-              child: SizedBox(
-                width: shrinkWidth,
-                height: widget.height,
-                child: _buildCapsule(borderRadius),
-              ),
-            )
-          else
-            Positioned.fill(child: _buildCapsule(borderRadius)),
+    // 无盘时的内容宽度（图标均分靠拢后的胶囊宽）。
+    final double collapsedContentWidth =
+        widget.padding.horizontal +
+        contentSideInset * 2 +
+        itemCount * iconExtent +
+        math.max(0, itemCount - 1) * contentGap;
 
-        // 2. 顶层中央组件
-        //
-        // 纯圆盘模式：自由位置、可长按拖动；
-        // 其他模式：固定在导航条上。
-        if (discOnly) _buildFreeDisc() else _buildCenterDisc(),
-      ],
+    // 有盘时的内容宽度（2 Tab 常态用；多 Tab 常态用满宽，不走此值）。
+    final double expandedContentWidth =
+        widget.padding.horizontal +
+        contentSideInset * 2 +
+        itemCount * iconExtent +
+        widget.centerSize +
+        itemCount * contentGap;
+
+    // 导航条内容（胶囊 + 中央组件）。
+    // 胶囊宽度随 barCollapse：圆盘消失后整条变窄，图标靠拢不再留两侧空档。
+    final Widget navStack = ValueListenableBuilder<double>(
+      valueListenable: KohaneDiscCoverSlot.barCollapse,
+      builder: (context, collapse, _) {
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final double maxW = constraints.maxWidth;
+
+            // collapse=0：2 Tab 用有盘内容宽，多 Tab 用满宽
+            // collapse=1：一律收到无盘内容宽
+            // collapse<0：过冲，略宽于常态
+            final double widthAt0 = shrink
+                ? expandedContentWidth.clamp(0.0, maxW)
+                : maxW;
+            final double widthAt1 = collapsedContentWidth.clamp(0.0, maxW);
+
+            // collapse 1→0：宽度从收拢到常态；collapse < 0：轻微过冲再回弹。
+            final double capsuleWidth;
+            if (collapse <= 0) {
+              final double overshoot =
+                  (widget.centerSize * (0.0 - collapse)).clamp(
+                    0.0,
+                    widget.centerSize * 0.2,
+                  );
+              capsuleWidth = widthAt0 + overshoot;
+            } else {
+              final double t = collapse.clamp(0.0, 1.0);
+              capsuleWidth = lerpDouble(widthAt0, widthAt1, t)!;
+            }
+
+            return Stack(
+              key: _stackKey,
+              clipBehavior: Clip.none, // 允许顶层中央组件与过冲宽度超出边界
+              alignment: Alignment.center,
+              children: [
+                // 1. 底层胶囊导航栏
+                //
+                // 1 个 Tab：不渲染（只剩圆盘）；
+                // 其余：居中，宽度随 barCollapse 在「满宽/有盘内容宽」
+                // 与「无盘内容宽」之间插值。
+                if (!discOnly)
+                  Align(
+                    alignment: Alignment.center,
+                    child: SizedBox(
+                      width: capsuleWidth,
+                      height: widget.height,
+                      child: _buildCapsule(borderRadius),
+                    ),
+                  ),
+
+                // 2. 顶层中央组件
+                //
+                // 纯圆盘模式：自由位置、可长按拖动；
+                // 其他模式：固定在导航条上（显隐走 discCoverVisible）。
+                if (discOnly) _buildFreeDisc() else _buildCenterDisc(),
+              ],
+            );
+          },
+        );
+      },
     );
 
     return Material(
@@ -522,6 +561,9 @@ class _CustomFloatingBottomBarState extends State<KohaneFloatingBottomBar>
   /// 固定在导航条上的中央组件（多 Tab 模式）。
   ///
   /// 垂直位置由 [KohaneFloatingBottomBar.centerOffset] 决定。
+  /// 不在此处做 scale：artworkKey 的全局矩形供飞回采样，
+  /// 缩放会把 stableRect/globalRect 打成 0 导致封面飞出屏幕。
+  /// 圆盘显隐只走 discCoverVisible（Opacity），槽位收起走 barCollapse。
   Widget _buildCenterDisc() {
     return Positioned(top: widget.centerOffset, child: _discContent());
   }

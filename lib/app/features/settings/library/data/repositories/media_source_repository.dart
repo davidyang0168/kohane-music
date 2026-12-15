@@ -73,14 +73,24 @@ class MediaSourceRepository {
     );
   }
 
-  /// 生成稳定 id（同一 baseUrl + username 保持同一 id，便于覆盖更新）。
+  /// 生成稳定 id（同一 baseUrl + username + rootPath 保持同一 id，便于覆盖更新）。
+  ///
+  /// 同一地址、同一账号、不同音乐根目录会得到不同 id，可共存。
   String createSourceId({
     required MediaSourceType type,
     required String baseUrl,
     required String username,
+    String rootPath = '/',
   }) {
     final normalized = baseUrl.trim().toLowerCase();
-    final key = '${type.name}|$normalized|${username.trim()}';
+    var root = rootPath.trim();
+    if (root.isEmpty) root = '/';
+    if (!root.startsWith('/')) root = '/$root';
+    // 去掉末尾斜杠（根路径 `/` 除外），避免 `/music` 与 `/music/` 算出不同 id
+    while (root.length > 1 && root.endsWith('/')) {
+      root = root.substring(0, root.length - 1);
+    }
+    final key = '${type.name}|$normalized|${username.trim()}|$root';
     return sha256.convert(utf8.encode(key)).toString().substring(0, 32);
   }
 
