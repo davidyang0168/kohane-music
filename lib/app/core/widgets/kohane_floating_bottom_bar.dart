@@ -317,6 +317,9 @@ class _CustomFloatingBottomBarState extends State<KohaneFloatingBottomBar>
         weight: 55,
       ),
     ]).animate(_slideController);
+
+    // 冷启动若持久化位置已在左下/右下角，首帧后抬高并写回。
+    _scheduleCornerLiftIfNeeded(widget.discPosition);
   }
 
   @override
@@ -326,9 +329,11 @@ class _CustomFloatingBottomBarState extends State<KohaneFloatingBottomBar>
     // 外部持久化位置变化（例如恢复默认设置）后，
     // 丢弃拖拽缓存，避免旧位置遮挡新位置；
     // 同时作废稳定矩形，避免飞行动画仍用旧坐标。
+    // 若旧数据已落在左下/右下角，按吸边规则抬高并写回，避免无法再拖。
     if (oldWidget.discPosition != widget.discPosition) {
       _dragDiscPosition = null;
       KohaneDiscCoverSlot.invalidateStableRect();
+      _scheduleCornerLiftIfNeeded(widget.discPosition);
     }
 
     // 吸边露出比例变化后，对已处于吸边状态的圆盘重新吸附：
@@ -820,6 +825,35 @@ class _CustomFloatingBottomBarState extends State<KohaneFloatingBottomBar>
         position.dy > region.height - snapThreshold;
   }
 
+  /// 持久化位置若已在左下/右下角，按 [_magnetSnap] 抬高后写回。
+  ///
+  /// 在构建周期外回调，避免同步改 Provider。
+  void _scheduleCornerLiftIfNeeded(Offset? position) {
+    if (position == null) {
+      return;
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+
+      final box = _stackRenderBox();
+      if (box == null) {
+        return;
+      }
+
+      final lifted = _magnetSnap(position, box.size);
+      if (lifted != position) {
+        setState(() {
+          _dragDiscPosition = lifted;
+        });
+        KohaneDiscCoverSlot.invalidateStableRect();
+        widget.onDiscPositionChanged?.call(lifted);
+      }
+    });
+  }
+
   /// 磁力吸附计算：
   ///
   /// 圆盘中心距区域左 / 右 / 下边缘小于阈值时吸附到该边缘，
@@ -827,6 +861,10 @@ class _CustomFloatingBottomBarState extends State<KohaneFloatingBottomBar>
   /// （0.5 = 圆心正好在边缘，露出一半）。
   ///
   /// 顶部不吸边，只限制圆盘不被完全拖出屏幕。
+  ///
+  /// 左下 / 右下角不允许吸附：左右贴边时若同时落入下边吸区，
+  /// 只保留左右吸边，竖直方向抬到吸区外一点，避免圆心落在角上后
+  /// 可点区域过小导致无法再次拖动。其它位置吸边逻辑不变。
   Offset _magnetSnap(Offset position, Size region) {
     const double snapThreshold = 48.0;
 
@@ -838,14 +876,23 @@ class _CustomFloatingBottomBarState extends State<KohaneFloatingBottomBar>
     double x = position.dx;
     double y = position.dy;
 
+    var snappedHorizontal = false;
+
     if (x < snapThreshold) {
       x = edgeOffset;
+      snappedHorizontal = true;
     } else if (x > region.width - snapThreshold) {
       x = region.width - edgeOffset;
+      snappedHorizontal = true;
     }
 
     if (y > region.height - snapThreshold) {
-      y = region.height - edgeOffset;
+      if (snappedHorizontal) {
+        // 已贴左/右边：禁止落到左下/右下角，竖直抬到下边吸区外。
+        y = region.height - snapThreshold;
+      } else {
+        y = region.height - edgeOffset;
+      }
     }
 
     // 顶部不吸边：只保证圆盘大部分留在屏幕内。

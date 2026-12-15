@@ -33,6 +33,12 @@ class PlayerMainPage extends ConsumerStatefulWidget {
 class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
   late final PageController _pageController;
 
+  /// 无限循环 PageView 的初始物理页。
+  ///
+  /// `10000 % 3 == 1`，对应逻辑页「播放详情」。
+  /// 向两侧无限延伸后，0/1/2 循环出现，两端滑动动画与中间一致。
+  static const int _kCenterPage = 10000;
+
   // 记录歌词页是否处于锁定状态。
   bool _isLyricsLocked = false;
 
@@ -44,7 +50,7 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
   // 横屏时禁用 PageView 滑动，禁止左右滑到其他页面。
   bool _isLyricsLandscape = false;
 
-  // 记录当前 PageView 的索引。
+  // 记录当前 PageView 的逻辑索引（0 播放列表 / 1 播放详情 / 2 歌词）。
   int _currentPageIndex = 1;
 
   // 上次构建 LyricsPage 所用的歌词配置对象。
@@ -52,6 +58,9 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
   // 配置对象在 Provider 刷新后会变成新实例；
   // 用 identical 对比检测"配置已变化"，以此同步锁定状态。
   Object? _lastLyricSettings;
+
+  /// 物理页 → 逻辑页（0 / 1 / 2）。
+  int _logicalPage(int physical) => ((physical % 3) + 3) % 3;
 
   /// 飞回圆盘结束后允许一次真正的 pop。
   ///
@@ -69,8 +78,8 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
   void initState() {
     super.initState();
 
-    // 默认初始页为播放页。
-    _pageController = PageController(initialPage: 1);
+    // 默认初始页为播放页（物理中心页，逻辑索引 1）。
+    _pageController = PageController(initialPage: _kCenterPage);
 
     // 飞回动画结束后：放行一次 pop。
     KohaneDiscCoverSlot.onPlayerCloseFlightCompleted = _popAfterFlight;
@@ -292,11 +301,14 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
                   _isLyricsLocked ||
                   (_currentPageIndex == 2 && _isLyricsLandscape);
 
-              return PageView(
+              // 无限循环 PageView：逻辑页 0/1/2 在物理轴上循环排列，
+              // 播放列表 ↔ 歌词 的边界滑动与中间页使用同一套滚动动画。
+              // 横屏 / 锁定 / 拖滚动条时 lockHorizontal 仍禁用横向滑动。
+              return PageView.builder(
                 controller: _pageController,
                 onPageChanged: (index) {
                   setState(() {
-                    _currentPageIndex = index;
+                    _currentPageIndex = _logicalPage(index);
                   });
                 },
                 // 💡 横屏歌词页 / 拖滚动条时禁止左右滑到其他页面
@@ -305,235 +317,239 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
                     : const PageScrollPhysics(
                         parent: ClampingScrollPhysics(),
                       ),
-                children: [
-            // =========================================================
-            // Index 0
-            //
-            // 播放列表
-            // =========================================================
-            const PlayerQueuePage(),
+                itemBuilder: (context, index) {
+                  final logical = _logicalPage(index);
 
-            // =========================================================
-            // Index 1
-            //
-            // 播放页面
-            // =========================================================
-            MusicPlayerPage(
-              playMode: playMode,
+                  // =========================================================
+                  // 逻辑 0：播放列表
+                  // =========================================================
+                  if (logical == 0) {
+                    return const PlayerQueuePage();
+                  }
 
-              // -----------------------------------------------------
-              // 返回
-              // -----------------------------------------------------
-              onBackPressed: () {
-                Navigator.of(context).maybePop();
-              },
+                  // =========================================================
+                  // 逻辑 1：播放详情
+                  // =========================================================
+                  if (logical == 1) {
+                    return MusicPlayerPage(
+                      playMode: playMode,
 
-              // -----------------------------------------------------
-              // 点击封面 → 歌词页（与左右划屏同一 PageView 动画）
-              // -----------------------------------------------------
-              onCoverTap: () {
-                if (_isLyricsLocked || _isLyricsLandscape) {
-                  return;
-                }
-                _pageController.animateToPage(
-                  2,
-                  duration: const Duration(milliseconds: 300),
-                  curve: Curves.easeOutCubic,
-                );
-              },
+                      // -----------------------------------------------------
+                      // 返回
+                      // -----------------------------------------------------
+                      onBackPressed: () {
+                        Navigator.of(context).maybePop();
+                      },
 
-              // -----------------------------------------------------
-              // 播放 / 暂停
-              // -----------------------------------------------------
-              onPlayPausePressed: () {
-                player.togglePlayPause();
-              },
+                      // -----------------------------------------------------
+                      // 点击封面 → 歌词页（与左右划屏同一 PageView 动画）
+                      // -----------------------------------------------------
+                      onCoverTap: () {
+                        if (_isLyricsLocked || _isLyricsLandscape) {
+                          return;
+                        }
+                        final current =
+                            _pageController.page?.round() ?? _kCenterPage;
+                        _pageController.animateToPage(
+                          current + 1,
+                          duration: const Duration(milliseconds: 300),
+                          curve: Curves.easeOutCubic,
+                        );
+                      },
 
-              // -----------------------------------------------------
-              // 上一首
-              // -----------------------------------------------------
-              onPreviousPressed: () {
-                player.previous();
-              },
+                      // -----------------------------------------------------
+                      // 播放 / 暂停
+                      // -----------------------------------------------------
+                      onPlayPausePressed: () {
+                        player.togglePlayPause();
+                      },
 
-              // -----------------------------------------------------
-              // 下一首
-              // -----------------------------------------------------
-              onNextPressed: () {
-                player.next();
-              },
+                      // -----------------------------------------------------
+                      // 上一首
+                      // -----------------------------------------------------
+                      onPreviousPressed: () {
+                        player.previous();
+                      },
 
-              // -----------------------------------------------------
-              // Seek
-              // -----------------------------------------------------
-              onSeek: (position) {
-                player.seek(position);
-              },
+                      // -----------------------------------------------------
+                      // 下一首
+                      // -----------------------------------------------------
+                      onNextPressed: () {
+                        player.next();
+                      },
 
-              // -----------------------------------------------------
-              // 播放模式
-              //
-              // 真正修改 PlayerController。
-              // -----------------------------------------------------
-              onPlayModeChanged: (mode) {
-                player.setPlayMode(mode);
-              },
-            ),
+                      // -----------------------------------------------------
+                      // Seek
+                      // -----------------------------------------------------
+                      onSeek: (position) {
+                        player.seek(position);
+                      },
 
-            // =========================================================
-            // Index 2
-            //
-            // 歌词页面
-            // =========================================================
-            LyricsPage(
-              // -------------------------------------------------------
-              // key：配置对象变化时强制重建 LyricsPage，
-              // 使其在 initState 阶段读到最新的 styleConfig /
-              // landscapeStyleConfig，无需 LyricsPage 内部做任何
-              // 配置热更新逻辑。
-              // -------------------------------------------------------
-              key: ValueKey(lyricSettings),
-              // -------------------------------------------------------
-              // 当前歌曲
-              //
-              // SongModel -> LyricSongInfo
-              // -------------------------------------------------------
-              currentSong: currentSong == null
-                  ? null
-                  : LyricSongInfo(
-                      id: currentSong.id.toString(),
-                      title: currentSong.title ?? '未知标题',
-                      artist: currentSong.artist ?? '未知艺术家',
-                      // 歌词不入库，仅用实时解析结果。
-                      rawLyrics: _liveLyrics,
+                      // -----------------------------------------------------
+                      // 播放模式
+                      //
+                      // 真正修改 PlayerController。
+                      // -----------------------------------------------------
+                      onPlayModeChanged: (mode) {
+                        player.setPlayMode(mode);
+                      },
+                    );
+                  }
+
+                  // =========================================================
+                  // 逻辑 2：歌词页
+                  // =========================================================
+                  return LyricsPage(
+                    // -------------------------------------------------------
+                    // key：配置对象变化时强制重建 LyricsPage，
+                    // 使其在 initState 阶段读到最新的 styleConfig /
+                    // landscapeStyleConfig，无需 LyricsPage 内部做任何
+                    // 配置热更新逻辑。
+                    // -------------------------------------------------------
+                    key: ValueKey(lyricSettings),
+                    // -------------------------------------------------------
+                    // 当前歌曲
+                    //
+                    // SongModel -> LyricSongInfo
+                    // -------------------------------------------------------
+                    currentSong: currentSong == null
+                        ? null
+                        : LyricSongInfo(
+                            id: currentSong.id.toString(),
+                            title: currentSong.title ?? '未知标题',
+                            artist: currentSong.artist ?? '未知艺术家',
+                            // 歌词不入库，仅用实时解析结果。
+                            rawLyrics: _liveLyrics,
+                          ),
+
+                    // -------------------------------------------------------
+                    // 当前播放位置
+                    // -------------------------------------------------------
+                    position: position,
+
+                    // -------------------------------------------------------
+                    // 播放状态
+                    // -------------------------------------------------------
+                    isPlaying: isPlaying,
+
+                    // -------------------------------------------------------
+                    // 歌词样式配置（数据库持久化的用户配置）
+                    //
+                    // 设置页保存后 Provider 刷新，这里随 build 自动更新，
+                    // 修改即时生效。
+                    // lockToPortrait 由 LyricsPage 从 styleConfig 中读取，
+                    // 横竖屏共用同一个行为开关。
+                    // -------------------------------------------------------
+                    styleConfig:
+                        lyricSettings?.portrait ?? const LyricStyleConfig(),
+                    landscapeStyleConfig: lyricSettings?.landscape,
+
+                    // -------------------------------------------------------
+                    // 歌词点击跳转（仅竖屏生效；横屏单行/多行均不通过歌词跳转）
+                    // -------------------------------------------------------
+                    onSeek: (position) {
+                      player.seek(position);
+                    },
+
+                    // -------------------------------------------------------
+                    // 歌词锁定状态
+                    //
+                    // LyricsPage 锁定后：
+                    //   1. PageView 禁止左右滑动
+                    //   2. PlayerMainPage 禁止返回
+                    // -------------------------------------------------------
+                    onLockChanged: (isLocked) {
+                      setState(() {
+                        _isLyricsLocked = isLocked;
+                      });
+                    },
+
+                    // -------------------------------------------------------
+                    // 横屏状态变化通知
+                    //
+                    // 横屏（系统旋转或旋转按钮内部旋转）时禁用 PageView 滑动，
+                    // 禁止左右滑到其他页面。
+                    // -------------------------------------------------------
+                    onLandscapeChanged: (isLandscape) {
+                      setState(() {
+                        _isLyricsLandscape = isLandscape;
+                      });
+                    },
+
+                    // -------------------------------------------------------
+                    // 横屏底部控件区（进度条 + 5 个播放控制按钮 + 收藏）
+                    //
+                    // 本组件构建后注入 LyricsPage；LyricsPage 只负责摆放与
+                    // 自动隐藏（点击屏幕显示，无操作 controlsAutoHideMs 后隐藏，
+                    // 手指按着不隐藏，锁定状态下不出现），
+                    // 业务逻辑（播放控制 / 收藏切换）全部在本页完成。
+                    // -------------------------------------------------------
+                    landscapeControls: LandscapePlayerControls(
+                      position: position,
+                      duration: _parseSongDuration(currentSong?.duration),
+                      isPlaying: isPlaying,
+                      playMode: playMode,
+                      isFavorite: isFavorite,
+                      onSeek: (target) {
+                        player.seek(target);
+                      },
+                      onPlayPausePressed: () {
+                        player.togglePlayPause();
+                      },
+                      onPreviousPressed: () {
+                        player.previous();
+                      },
+                      onNextPressed: () {
+                        player.next();
+                      },
+                      onPlayModeChanged: (mode) {
+                        player.setPlayMode(mode);
+                      },
+                      onToggleFavorite: () {
+                        unawaited(_toggleFavorite());
+                      },
                     ),
 
-              // -------------------------------------------------------
-              // 当前播放位置
-              // -------------------------------------------------------
-              position: position,
+                    // -------------------------------------------------------
+                    // 封面
+                    //
+                    // 当前 SongModel 保存的是封面缩略图路径。
+                    // LyricsPage 只需要 Uint8List。
+                    // -------------------------------------------------------
+                    fetchArtworkBytes: (songId) async {
+                      final song = currentSong;
 
-              // -------------------------------------------------------
-              // 播放状态
-              // -------------------------------------------------------
-              isPlaying: isPlaying,
+                      if (song == null) {
+                        return null;
+                      }
 
-              // -------------------------------------------------------
-              // 歌词样式配置（数据库持久化的用户配置）
-              //
-              // 设置页保存后 Provider 刷新，这里随 build 自动更新，
-              // 修改即时生效。
-              // lockToPortrait 由 LyricsPage 从 styleConfig 中读取，
-              // 横竖屏共用同一个行为开关。
-              // -------------------------------------------------------
-              styleConfig: lyricSettings?.portrait ?? const LyricStyleConfig(),
-              landscapeStyleConfig: lyricSettings?.landscape,
+                      var coverPath = song.coverThumbnailPath ?? '';
+                      if (coverPath.isEmpty ||
+                          !await File(coverPath).exists()) {
+                        // 无缓存时再解析；有 cover_thumbnail_path 且文件存在则直接用
+                        coverPath =
+                            await SongCoverResolver().resolveAndPersist(
+                                  song,
+                                  preferCached: true,
+                                ) ??
+                                '';
+                        if (coverPath.isNotEmpty && mounted) {
+                          notifySongMetadataUpdated(ref, song.id);
+                        }
+                      }
+                      if (coverPath.isEmpty) {
+                        return null;
+                      }
 
-              // -------------------------------------------------------
-              // 歌词点击跳转（仅竖屏生效；横屏单行/多行均不通过歌词跳转）
-              // -------------------------------------------------------
-              onSeek: (position) {
-                player.seek(position);
-              },
+                      final file = File(coverPath);
+                      if (!await file.exists()) {
+                        return null;
+                      }
 
-              // -------------------------------------------------------
-              // 歌词锁定状态
-              //
-              // LyricsPage 锁定后：
-              //   1. PageView 禁止左右滑动
-              //   2. PlayerMainPage 禁止返回
-              // -------------------------------------------------------
-              onLockChanged: (isLocked) {
-                setState(() {
-                  _isLyricsLocked = isLocked;
-                });
-              },
-
-              // -------------------------------------------------------
-              // 横屏状态变化通知
-              //
-              // 横屏（系统旋转或旋转按钮内部旋转）时禁用 PageView 滑动，
-              // 禁止左右滑到其他页面。
-              // -------------------------------------------------------
-              onLandscapeChanged: (isLandscape) {
-                setState(() {
-                  _isLyricsLandscape = isLandscape;
-                });
-              },
-
-              // -------------------------------------------------------
-              // 横屏底部控件区（进度条 + 5 个播放控制按钮 + 收藏）
-              //
-              // 本组件构建后注入 LyricsPage；LyricsPage 只负责摆放与
-              // 自动隐藏（点击屏幕显示，无操作 controlsAutoHideMs 后隐藏，
-              // 手指按着不隐藏，锁定状态下不出现），
-              // 业务逻辑（播放控制 / 收藏切换）全部在本页完成。
-              // -------------------------------------------------------
-              landscapeControls: LandscapePlayerControls(
-                position: position,
-                duration: _parseSongDuration(currentSong?.duration),
-                isPlaying: isPlaying,
-                playMode: playMode,
-                isFavorite: isFavorite,
-                onSeek: (target) {
-                  player.seek(target);
+                      return file.readAsBytes();
+                    },
+                  );
                 },
-                onPlayPausePressed: () {
-                  player.togglePlayPause();
-                },
-                onPreviousPressed: () {
-                  player.previous();
-                },
-                onNextPressed: () {
-                  player.next();
-                },
-                onPlayModeChanged: (mode) {
-                  player.setPlayMode(mode);
-                },
-                onToggleFavorite: () {
-                  unawaited(_toggleFavorite());
-                },
-              ),
-
-              // -------------------------------------------------------
-              // 封面
-              //
-              // 当前 SongModel 保存的是封面缩略图路径。
-              // LyricsPage 只需要 Uint8List。
-              // -------------------------------------------------------
-              fetchArtworkBytes: (songId) async {
-                final song = currentSong;
-
-                if (song == null) {
-                  return null;
-                }
-
-                var coverPath = song.coverThumbnailPath ?? '';
-                if (coverPath.isEmpty || !await File(coverPath).exists()) {
-                  // 无缓存时再解析；有 cover_thumbnail_path 且文件存在则直接用
-                  coverPath =
-                      await SongCoverResolver().resolveAndPersist(
-                            song,
-                            preferCached: true,
-                          ) ??
-                          '';
-                  if (coverPath.isNotEmpty && mounted) {
-                    notifySongMetadataUpdated(ref, song.id);
-                  }
-                }
-                if (coverPath.isEmpty) {
-                  return null;
-                }
-
-                final file = File(coverPath);
-                if (!await file.exists()) {
-                  return null;
-                }
-
-                return file.readAsBytes();
-              },
-            ),
-                ],
               );
             },
           ),
