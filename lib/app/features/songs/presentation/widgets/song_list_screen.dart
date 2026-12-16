@@ -295,15 +295,12 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
 
     _prepareFallbackGradients();
 
-    return Scaffold(
-      backgroundColor: context.appColors.scaffoldBg,
-      body: KohaneTrackScrollbar(
-        controller: _scrollController,
-        themeColor: currentSong?.palette.primary,
-        secondaryColor: currentSong?.palette.secondary,
-        totalCount: _displaySongs.length,
-        playingIndex: currentPlayIndex,
-        child: CustomScrollView(
+    // 系统歌单 / 我的收藏：暂时隐藏轨道滚动条（组件保留，后续再修显示）。
+    // 覆盖：智能推荐、最近播放、最近添加、最多/最少播放、今日雷达、我的收藏等。
+    final bool showTrackScrollbar =
+        !widget.source.isFromSystem && !widget.source.isFromFavorites;
+
+    final Widget scrollView = CustomScrollView(
           controller: _scrollController,
           cacheExtent: 300,
           slivers: [
@@ -342,75 +339,74 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
             else
               SliverPadding(
                 padding: EdgeInsets.symmetric(horizontal: 16.w),
-                sliver: SliverList(
-                  // 短列表时 builder 未布局完全部子项会低估 maxScrollExtent，
-                  // 导致滚动条 progress 失真。用固定行高估算补齐。
-                  delegate: _SongListEstimateDelegate(
-                    itemExtent: 73.w,
-                    itemCount: _displaySongs.length,
-                    builder: (context, index) {
-                      final isFirst = index == 0;
-                      final isLast = index == _displaySongs.length - 1;
+                sliver: SliverMainAxisGroup(
+                  slivers: [
+                    SliverList.builder(
+                      itemCount: _displaySongs.length,
+                      itemBuilder: (context, index) {
+                        final isFirst = index == 0;
+                        final isLast = index == _displaySongs.length - 1;
 
-                      return Container(
-                        decoration: BoxDecoration(
-                          color: context.appColors.cardBg,
-                          borderRadius: BorderRadius.vertical(
-                            top: isFirst
-                                ? Radius.circular(20.r)
-                                : Radius.zero,
-                            bottom: isLast
-                                ? Radius.circular(20.r)
-                                : Radius.zero,
-                          ),
-                        ),
-                        // 裁剪 InkWell 矩形水波纹，避免圆角处溢出三角
-                        clipBehavior: Clip.antiAlias,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _SongTileAdapter(
-                              index: index,
-                              song: _displaySongs[index],
-                              isUnavailable: isOpenListOfflineUnavailable(
-                                song: _displaySongs[index],
-                                sourceReachable: openListReachable,
-                                cachedSongIds: offlineCachedIds,
-                                checking: openListChecking,
-                              ),
-                              source: widget.source,
-                              coverKey: _coverKeyFor(
-                                _displaySongs[index].id,
-                              ),
-                              onTap: () {
-                                _songTileOnTap(index: index);
-                              },
-                              onRemoveSong: widget.onRemoveSong,
-                              showCheckbox: _isBatchMode,
-                              isSelected: _selectedSongIds.contains(
-                                _displaySongs[index].id,
-                              ),
-                              onCheckboxChanged: _isBatchMode
-                                  ? (_) {
-                                      _toggleSongSelected(
-                                        _displaySongs[index].id,
-                                      );
-                                    }
-                                  : null,
+                        return Container(
+                          decoration: BoxDecoration(
+                            color: context.appColors.cardBg,
+                            borderRadius: BorderRadius.vertical(
+                              top: isFirst
+                                  ? Radius.circular(20.r)
+                                  : Radius.zero,
+                              bottom: isLast
+                                  ? Radius.circular(20.r)
+                                  : Radius.zero,
                             ),
-                            if (!isLast)
-                              Divider(
-                                height: 1.w,
-                                thickness: 0.5,
-                                indent: 12.w,
-                                endIndent: 12.w,
-                                color: context.appColors.divider,
+                          ),
+                          // 裁剪 InkWell 矩形水波纹，避免圆角处溢出三角
+                          clipBehavior: Clip.antiAlias,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _SongTileAdapter(
+                                index: index,
+                                song: _displaySongs[index],
+                                isUnavailable: isOpenListOfflineUnavailable(
+                                  song: _displaySongs[index],
+                                  sourceReachable: openListReachable,
+                                  cachedSongIds: offlineCachedIds,
+                                  checking: openListChecking,
+                                ),
+                                source: widget.source,
+                                coverKey: _coverKeyFor(
+                                  _displaySongs[index].id,
+                                ),
+                                onTap: () {
+                                  _songTileOnTap(index: index);
+                                },
+                                onRemoveSong: widget.onRemoveSong,
+                                showCheckbox: _isBatchMode,
+                                isSelected: _selectedSongIds.contains(
+                                  _displaySongs[index].id,
+                                ),
+                                onCheckboxChanged: _isBatchMode
+                                    ? (_) {
+                                        _toggleSongSelected(
+                                          _displaySongs[index].id,
+                                        );
+                                      }
+                                    : null,
                               ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
+                              if (!isLast)
+                                Divider(
+                                  height: 1.w,
+                                  thickness: 0.5,
+                                  indent: 12.w,
+                                  endIndent: 12.w,
+                                  color: context.appColors.divider,
+                                ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ],
                 ),
               ),
 
@@ -419,8 +415,20 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
             // =========================================================
             const KohaneBottomInsetSliver(),
           ],
-        ),
-      ),
+        );
+
+    return Scaffold(
+      backgroundColor: context.appColors.scaffoldBg,
+      body: showTrackScrollbar
+          ? KohaneTrackScrollbar(
+              controller: _scrollController,
+              themeColor: currentSong?.palette.primary,
+              secondaryColor: currentSong?.palette.secondary,
+              totalCount: _displaySongs.length,
+              playingIndex: currentPlayIndex,
+              child: scrollView,
+            )
+          : scrollView,
     );
   }
 
@@ -1312,44 +1320,5 @@ class _SongTileAdapter extends ConsumerWidget {
         coverKey: coverKey,
       ),
     );
-  }
-}
-
-/// 为歌曲列表提供稳定的 maxScrollExtent 估算。
-///
-/// [SliverChildBuilderDelegate] 默认只按「已布局子项」外推高度，
-/// 短列表首屏未布局完时会严重低估，滚动条 progress 会瞬间冲到中部。
-class _SongListEstimateDelegate extends SliverChildBuilderDelegate {
-  _SongListEstimateDelegate({
-    required NullableIndexedWidgetBuilder builder,
-    required this.itemExtent,
-    required this.itemCount,
-  }) : super(
-          builder,
-          childCount: itemCount,
-          addAutomaticKeepAlives: true,
-          addRepaintBoundaries: true,
-        );
-
-  final double itemExtent;
-  final int itemCount;
-
-  @override
-  double? estimateMaxScrollOffset(
-    int firstIndex,
-    int lastIndex,
-    double leadingScrollOffset,
-    double trailingScrollOffset,
-  ) {
-    if (itemCount <= 0 || itemExtent <= 0) {
-      return super.estimateMaxScrollOffset(
-        firstIndex,
-        lastIndex,
-        leadingScrollOffset,
-        trailingScrollOffset,
-      );
-    }
-    // 整段列表的滚动范围按固定行高估算，避免短列表低估。
-    return itemCount * itemExtent;
   }
 }
