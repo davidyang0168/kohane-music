@@ -224,28 +224,40 @@ class _KohaneTrackScrollbarState extends State<KohaneTrackScrollbar> {
   Widget build(BuildContext context) {
     return NotificationListener<ScrollNotification>(
       onNotification: _onScrollNotification,
-      child: Stack(
-        children: [
-          widget.child,
-          Positioned(
-            top: _topInset,
-            bottom: _bottomInset,
-            right: 0,
-            width: _hitWidth,
-            child: Listener(
-              behavior: HitTestBehavior.opaque,
-              onPointerDown: _onPointerDown,
-              onPointerMove: _onPointerMove,
-              onPointerUp: _onPointerUp,
-              onPointerCancel: _onPointerCancel,
-              child: AnimatedOpacity(
-                opacity: _isVisible ? 1.0 : 0.0,
-                duration: const Duration(milliseconds: 220),
-                child: _buildTrackBody(),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // 返回转场时父高可能为 NaN/非有限，Positioned(top+bottom) 会让 Stack 断言失败。
+          if (!constraints.maxHeight.isFinite ||
+              constraints.maxHeight <= 0 ||
+              !constraints.maxWidth.isFinite) {
+            return widget.child;
+          }
+          final top = _topInset.isFinite ? _topInset : 0.0;
+          final bottom = _bottomInset.isFinite ? _bottomInset : 0.0;
+          return Stack(
+            children: [
+              widget.child,
+              Positioned(
+                top: top,
+                bottom: bottom,
+                right: 0,
+                width: _hitWidth.isFinite ? _hitWidth : 28.0,
+                child: Listener(
+                  behavior: HitTestBehavior.opaque,
+                  onPointerDown: _onPointerDown,
+                  onPointerMove: _onPointerMove,
+                  onPointerUp: _onPointerUp,
+                  onPointerCancel: _onPointerCancel,
+                  child: AnimatedOpacity(
+                    opacity: _isVisible ? 1.0 : 0.0,
+                    duration: const Duration(milliseconds: 220),
+                    child: _buildTrackBody(),
+                  ),
+                ),
               ),
-            ),
-          ),
-        ],
+            ],
+          );
+        },
       ),
     );
   }

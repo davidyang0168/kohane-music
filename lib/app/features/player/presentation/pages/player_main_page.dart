@@ -147,28 +147,28 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
       KohaneDiscCoverSlot.isClosingToDisc = false;
       KohaneDiscCoverSlot.barCollapse.value = 0;
       KohaneDiscCoverSlot.playerPageOpacity.value = 1;
+      KohaneDiscCoverSlot.discCoverVisible.value = true;
       return;
     }
-    setState(() {
-      _allowPopOnce = true;
-    });
+    // 只改标志，不在 pop 后再 setState（路由销毁过程中易触发
+    // setState after dispose / 子树 Stack 约束为 NaN）。
+    _allowPopOnce = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) {
         KohaneDiscCoverSlot.isClosingToDisc = false;
+        KohaneDiscCoverSlot.barCollapse.value = 0;
+        KohaneDiscCoverSlot.playerPageOpacity.value = 1;
+        KohaneDiscCoverSlot.discCoverVisible.value = true;
         return;
       }
       // canPop 已为 true，此次 pop 会真正离场，不会再进 onPopInvoked 起飞分支。
       Navigator.of(context).pop();
       KohaneDiscCoverSlot.isClosingToDisc = false;
-      // 复位，供下次进入详情使用。
+      // 复位静态监听值（不依赖本 State，避免 dispose 后 setState）。
       KohaneDiscCoverSlot.barCollapse.value = 0;
       KohaneDiscCoverSlot.playerPageOpacity.value = 1;
       KohaneDiscCoverSlot.discCoverVisible.value = true;
-      if (mounted) {
-        setState(() {
-          _allowPopOnce = false;
-        });
-      }
+      _allowPopOnce = false;
     });
   }
 
@@ -301,12 +301,24 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
                   _isLyricsLocked ||
                   (_currentPageIndex == 2 && _isLyricsLandscape);
 
+              // 返回/飞回转场瞬间父约束可能非有限，继续布局 PageView
+              // 会让子页 Stack（播放列表/歌词）算出 height=NaN。
+              return LayoutBuilder(
+                builder: (context, constraints) {
+                  if (!constraints.maxHeight.isFinite ||
+                      constraints.maxHeight <= 0 ||
+                      !constraints.maxWidth.isFinite ||
+                      constraints.maxWidth <= 0) {
+                    return const SizedBox.shrink();
+                  }
+
               // 无限循环 PageView：逻辑页 0/1/2 在物理轴上循环排列，
               // 播放列表 ↔ 歌词 的边界滑动与中间页使用同一套滚动动画。
               // 横屏 / 锁定 / 拖滚动条时 lockHorizontal 仍禁用横向滑动。
               return PageView.builder(
                 controller: _pageController,
                 onPageChanged: (index) {
+                  if (!mounted) return;
                   setState(() {
                     _currentPageIndex = _logicalPage(index);
                   });
@@ -459,6 +471,7 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
                     //   2. PlayerMainPage 禁止返回
                     // -------------------------------------------------------
                     onLockChanged: (isLocked) {
+                      if (!mounted) return;
                       setState(() {
                         _isLyricsLocked = isLocked;
                       });
@@ -471,6 +484,7 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
                     // 禁止左右滑到其他页面。
                     // -------------------------------------------------------
                     onLandscapeChanged: (isLandscape) {
+                      if (!mounted) return;
                       setState(() {
                         _isLyricsLandscape = isLandscape;
                       });
@@ -549,6 +563,8 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
                       return file.readAsBytes();
                     },
                   );
+                },
+              );
                 },
               );
             },

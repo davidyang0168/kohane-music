@@ -454,6 +454,12 @@ class _CustomFloatingBottomBarState extends State<KohaneFloatingBottomBar>
         return LayoutBuilder(
           builder: (context, constraints) {
             final double maxW = constraints.maxWidth;
+            // 飞回转场瞬间约束/插值可能非有限，避免 Stack 子项 width/height 为 NaN。
+            if (!maxW.isFinite || maxW <= 0) {
+              return const SizedBox.shrink();
+            }
+            final double safeCollapse =
+                collapse.isFinite ? collapse : 0.0;
 
             // collapse=0：2 Tab 用有盘内容宽，多 Tab 用满宽
             // collapse=1：一律收到无盘内容宽
@@ -465,16 +471,19 @@ class _CustomFloatingBottomBarState extends State<KohaneFloatingBottomBar>
 
             // collapse 1→0：宽度从收拢到常态；collapse < 0：轻微过冲再回弹。
             final double capsuleWidth;
-            if (collapse <= 0) {
+            if (safeCollapse <= 0) {
               final double overshoot =
-                  (widget.centerSize * (0.0 - collapse)).clamp(
+                  (widget.centerSize * (0.0 - safeCollapse)).clamp(
                     0.0,
                     widget.centerSize * 0.2,
                   );
               capsuleWidth = widthAt0 + overshoot;
             } else {
-              final double t = collapse.clamp(0.0, 1.0);
-              capsuleWidth = lerpDouble(widthAt0, widthAt1, t)!;
+              final double t = safeCollapse.clamp(0.0, 1.0);
+              capsuleWidth = lerpDouble(widthAt0, widthAt1, t) ?? widthAt0;
+            }
+            if (!capsuleWidth.isFinite || capsuleWidth <= 0) {
+              return const SizedBox.shrink();
             }
 
             return Stack(

@@ -1944,11 +1944,22 @@ class _LyricsPageState extends State<LyricsPage>
     if (turns != 0) {
       final Size screenSize = MediaQuery.of(context).size;
       final bool swapDimensions = turns % 2 == 1; // 90°/270° 需要互换宽高
+      // 返回转场时 size 可能非有限，避免 SizedBox/Stack 收到 NaN 高度。
+      final double w = screenSize.width;
+      final double h = screenSize.height;
+      final double boxW =
+          (swapDimensions ? h : w).isFinite && (swapDimensions ? h : w) > 0
+              ? (swapDimensions ? h : w)
+              : 1.0;
+      final double boxH =
+          (swapDimensions ? w : h).isFinite && (swapDimensions ? w : h) > 0
+              ? (swapDimensions ? w : h)
+              : 1.0;
       body = RotatedBox(
         quarterTurns: turns,
         child: SizedBox(
-          width: swapDimensions ? screenSize.height : screenSize.width,
-          height: swapDimensions ? screenSize.width : screenSize.height,
+          width: boxW,
+          height: boxH,
           child: body,
         ),
       );

@@ -216,7 +216,11 @@ class _MusicPlayerPageState extends ConsumerState<MusicPlayerPage>
     required String? extension,
   }) {
     final screenSize = MediaQuery.of(context).size;
-    final screenHeight = screenSize.height;
+    // 返回/转场瞬间 MediaQuery 可能为 0 或 NaN，避免除零导致 Stack 高度 NaN。
+    final screenHeight =
+        (screenSize.height.isFinite && screenSize.height > 0)
+            ? screenSize.height
+            : 1.0;
 
     final statusBarHeight = MediaQuery.of(context).padding.top;
 
@@ -229,11 +233,22 @@ class _MusicPlayerPageState extends ConsumerState<MusicPlayerPage>
     double bottomStop =
         (screenHeight - bottomControlsHeight - 40) / screenHeight;
 
-    bottomStop = bottomStop.clamp(topStop + 0.1, 1.0);
+    if (!topStop.isFinite || !bottomStop.isFinite) {
+      bottomStop = 1.0;
+    } else {
+      bottomStop = bottomStop.clamp(topStop + 0.1, 1.0);
+    }
 
     return Scaffold(
       backgroundColor: Colors.transparent,
-      body: Stack(
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          if (!constraints.maxHeight.isFinite ||
+              constraints.maxHeight <= 0 ||
+              !constraints.maxWidth.isFinite) {
+            return const SizedBox.shrink();
+          }
+          return Stack(
         children: [
           Positioned.fill(
             child: RepaintBoundary(
@@ -304,6 +319,8 @@ class _MusicPlayerPageState extends ConsumerState<MusicPlayerPage>
             ),
           ),
         ],
+          );
+        },
       ),
     );
   }

@@ -44,6 +44,34 @@ class KohaneCoverFlight {
     }
   }
 
+  /// 矩形四边与宽高均有限且宽高为正，才可安全用于 Overlay Positioned。
+  ///
+  /// 从播放列表/歌词页返回时，封面 Key 可能尚未布局或已卸载，
+  /// `localToGlobal & size` 会得到含 NaN 的 Rect，进而触发
+  /// `Stack height isNaN` 断言。
+  static bool _isFiniteRect(Rect r) {
+    return r.left.isFinite &&
+        r.top.isFinite &&
+        r.right.isFinite &&
+        r.bottom.isFinite &&
+        r.width.isFinite &&
+        r.height.isFinite &&
+        r.width > 0 &&
+        r.height > 0;
+  }
+
+  /// 插值后仍保证可用于 Positioned 的矩形；失败返回 null。
+  static Rect? _safeLerpRect(Rect a, Rect b, double t) {
+    if (!_isFiniteRect(a) || !_isFiniteRect(b) || !t.isFinite) {
+      return null;
+    }
+    final rect = Rect.lerp(a, b, t.clamp(0.0, 1.0));
+    if (rect == null || !_isFiniteRect(rect)) {
+      return null;
+    }
+    return rect;
+  }
+
   /// 全局飞行互斥锁：同一时刻只允许一次 Overlay 飞行，
   /// 避免返回时重复起飞导致图片循环飞、页面无法点击。
   static bool _busy = false;
@@ -149,7 +177,10 @@ class KohaneCoverFlight {
             // 飞行途中不再重新解析任何坐标。
             final t = curve.transform(controller.value);
 
-            final rect = Rect.lerp(fromRect, toRect, t)!;
+            final rect = _safeLerpRect(fromRect, toRect, t);
+            if (rect == null) {
+              return const SizedBox.shrink();
+            }
 
             final radius = BorderRadius.lerp(sourceRadius, targetRadius, t)!;
 
@@ -280,6 +311,12 @@ class KohaneCoverFlight {
       return;
     }
 
+    if (!_isFiniteRect(fromRect) || !_isFiniteRect(toRect)) {
+      _log('runDiscToPlayer skip: non-finite rect from=$fromRect to=$toRect');
+      onCompleted?.call();
+      return;
+    }
+
     final screenRect = Offset.zero & MediaQuery.of(context).size;
     if (toRect.width < 8 ||
         toRect.height < 8 ||
@@ -324,7 +361,10 @@ class KohaneCoverFlight {
           animation: controller,
           builder: (_, __) {
             final t = moveT.value;
-            final rect = Rect.lerp(fromRect, toRect, t)!;
+            final rect = _safeLerpRect(fromRect, toRect, t);
+            if (rect == null) {
+              return const SizedBox.shrink();
+            }
             final radius = BorderRadius.lerp(sourceRadius, targetRadius, t)!;
             final fadeStrength = t;
             final topOpaque = 0.02 + (0.35 - 0.02) * fadeStrength;
@@ -378,8 +418,12 @@ class KohaneCoverFlight {
 
     var coverRevealed = false;
     controller.addListener(() {
-      KohaneDiscCoverSlot.playerPageOpacity.value = pageT.value;
-      KohaneDiscCoverSlot.barCollapse.value = barT.value;
+      final page = pageT.value;
+      final bar = barT.value;
+      KohaneDiscCoverSlot.playerPageOpacity.value =
+          page.isFinite ? page.clamp(0.0, 1.0) : 0.0;
+      KohaneDiscCoverSlot.barCollapse.value =
+          bar.isFinite ? bar : 0.0;
       if (!coverRevealed && moveT.value >= 0.82) {
         coverRevealed = true;
         KohaneDiscCoverSlot.playerCoverVisible.value = true;
@@ -414,6 +458,13 @@ class KohaneCoverFlight {
   }) {
     final overlay = Overlay.maybeOf(context);
     if (overlay == null || _busy) {
+      onCompleted?.call();
+      return;
+    }
+
+    // 播放列表/歌词页返回时封面矩形可能含 NaN，必须拦截。
+    if (!_isFiniteRect(fromRect) || !_isFiniteRect(toRect)) {
+      _log('runPlayerToDisc skip: non-finite rect from=$fromRect to=$toRect');
       onCompleted?.call();
       return;
     }
@@ -468,7 +519,10 @@ class KohaneCoverFlight {
           animation: controller,
           builder: (_, __) {
             final t = moveT.value;
-            final rect = Rect.lerp(fromRect, toRect, t)!;
+            final rect = _safeLerpRect(fromRect, toRect, t);
+            if (rect == null) {
+              return const SizedBox.shrink();
+            }
             final radius = BorderRadius.lerp(sourceRadius, targetRadius, t)!;
             // 羽化从强到弱。
             final fadeStrength = 1.0 - t;
@@ -786,7 +840,21 @@ class KohaneDiscCoverSlot {
     if (renderObject is! RenderBox || !renderObject.attached) {
       return null;
     }
-    return renderObject.localToGlobal(Offset.zero) & renderObject.size;
+    if (!renderObject.hasSize) {
+      return null;
+    }
+    final size = renderObject.size;
+    if (!size.width.isFinite ||
+        !size.height.isFinite ||
+        size.width <= 0 ||
+        size.height <= 0) {
+      return null;
+    }
+    final offset = renderObject.localToGlobal(Offset.zero);
+    if (!offset.dx.isFinite || !offset.dy.isFinite) {
+      return null;
+    }
+    return offset & size;
   }
 
   /// 封面飞行接触圆盘时的监听列表。

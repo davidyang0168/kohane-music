@@ -128,26 +128,37 @@ class _PlayerQueuePageState extends ConsumerState<PlayerQueuePage> {
   }) {
     return Scaffold(
       backgroundColor: Colors.transparent,
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          _buildBackground(currentSong: length == 0 ? null : currentSong),
-          SafeArea(
-            bottom: false,
-            child: Column(
-              children: [
-                _buildHeader(length: length, source: source),
-                SizedBox(height: 10.w),
-                Expanded(
-                  child: _buildPlaylistContainer(
-                    length: length,
-                    songList: songList,
-                  ),
+      // 返回首页转场时父级约束可能短暂非有限，StackFit.expand 会触发 height NaN。
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          if (!constraints.maxHeight.isFinite ||
+              constraints.maxHeight <= 0 ||
+              !constraints.maxWidth.isFinite ||
+              constraints.maxWidth <= 0) {
+            return const SizedBox.shrink();
+          }
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              _buildBackground(currentSong: length == 0 ? null : currentSong),
+              SafeArea(
+                bottom: false,
+                child: Column(
+                  children: [
+                    _buildHeader(length: length, source: source),
+                    SizedBox(height: 10.w),
+                    Expanded(
+                      child: _buildPlaylistContainer(
+                        length: length,
+                        songList: songList,
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-          ),
-        ],
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -255,7 +266,14 @@ class _PlayerQueuePageState extends ConsumerState<PlayerQueuePage> {
       return Container(color: currentSong.palette.background);
     }
 
-    return Stack(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (!constraints.maxHeight.isFinite ||
+            constraints.maxHeight <= 0 ||
+            !constraints.maxWidth.isFinite) {
+          return Container(color: currentSong.palette.background);
+        }
+        return Stack(
       fit: StackFit.expand,
       children: [
         Positioned.fill(
@@ -281,6 +299,8 @@ class _PlayerQueuePageState extends ConsumerState<PlayerQueuePage> {
           child: ColoredBox(color: Colors.black.withValues(alpha: 0.45)),
         ),
       ],
+        );
+      },
     );
   }
 
