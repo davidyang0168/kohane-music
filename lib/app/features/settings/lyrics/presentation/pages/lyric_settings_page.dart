@@ -1711,6 +1711,8 @@ class LyricSettingsCodec {
       'karaokeTranslationEnabled': c.karaokeTranslationEnabled,
       'hideSongInfo': c.hideSongInfo,
       'disableMeshAnimation': c.disableMeshAnimation,
+      // 💡 句间/开局长间隔三点加载门槛（毫秒，便于 JSON）
+      'lyricGapLoadingThresholdMs': c.lyricGapLoadingThreshold.inMilliseconds,
       'lockToPortrait': c.lockToPortrait,
       'headerTopPaddingWhenStatusBarHidden':
           c.headerTopPaddingWhenStatusBarHidden,
@@ -1781,6 +1783,8 @@ class LyricSettingsCodec {
       'controlsAutoHideMs': c.controlsAutoHideMs,
       'landscapeHeaderHideMs': c.landscapeHeaderHideMs,
       'songHeaderShowMs': c.songHeaderShowMs,
+      // 💡 句间/开局长间隔三点加载门槛（毫秒）
+      'lyricGapLoadingThresholdMs': c.lyricGapLoadingThreshold.inMilliseconds,
     };
   }
 
@@ -1855,6 +1859,13 @@ class LyricSettingsCodec {
         j,
         'disableMeshAnimation',
         d.disableMeshAnimation,
+      ),
+      lyricGapLoadingThreshold: Duration(
+        milliseconds: _i(
+          j,
+          'lyricGapLoadingThresholdMs',
+          d.lyricGapLoadingThreshold.inMilliseconds,
+        ),
       ),
       lockToPortrait: _b(j, 'lockToPortrait', d.lockToPortrait),
       headerTopPaddingWhenStatusBarHidden: _d(
@@ -2028,6 +2039,13 @@ class LyricSettingsCodec {
         d.landscapeHeaderHideMs,
       ),
       songHeaderShowMs: _i(j, 'songHeaderShowMs', d.songHeaderShowMs),
+      lyricGapLoadingThreshold: Duration(
+        milliseconds: _i(
+          j,
+          'lyricGapLoadingThresholdMs',
+          d.lyricGapLoadingThreshold.inMilliseconds,
+        ),
+      ),
     );
   }
 

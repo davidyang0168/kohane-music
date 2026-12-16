@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import 'package:mesh_gradient/mesh_gradient.dart';
 import 'package:palette_generator/palette_generator.dart';
 
+import 'package:kohane/app/core/widgets/kohane_loading.dart';
+
 // 💡 横屏"锁定后防熄屏"功能依赖 wakelock_plus 插件，
 // 需在 pubspec.yaml 中添加依赖：wakelock_plus: ^1.3.1
 // （如不需要该功能，可删除本 import 及 _updateWakeLock/dispose 中的相关调用）
@@ -119,6 +121,28 @@ class LyricStyleConfig {
   /// 推荐值: false（默认开启动效）
   final bool disableMeshAnimation;
 
+  /// 💡 句间长间隔 / 开局长前奏时，在上一句与下一句之间【插入一行】三点弹跳的时间门槛。
+  ///
+  /// 间隔定义（关键）：从「上一句唱完」到「下一句开始」的时长，
+  /// 不是「上一句开始 → 下一句开始」。
+  ///
+  /// 判定规则（横竖屏共用本语义；横屏单行读 Landscape 同名字段）：
+  /// 1. 开局前奏：第一句开始时间 ≥ 本阈值，且进度仍在第一句之前
+  ///    → 在列表最前插入一行三点（不替换任何原歌词）；
+  /// 2. 句与句之间：下一句.time − 上一句结束时间 ≥ 本阈值，
+  ///    且进度落在 (上一句结束, 下一句开始) → 在两句之间插入一行三点；
+  /// 3. 最后一句之后的尾奏：【不】插入三点。
+  ///
+  /// 「上一句结束时间」估计（歌词无显式结束时间时）：
+  /// - 有逐字时间轴：末字开始 + 字间隔均值（不超过下一句开始）；
+  /// - 无逐字：开始后约 3 秒的典型句长（不超过下一句开始）。
+  ///
+  /// 三点是独立新行，不替换、不覆盖原有歌词文本。
+  ///
+  /// 推荐值: Duration(seconds: 5)
+  /// 取值建议: [3s ~ 10s]
+  final Duration lyricGapLoadingThreshold;
+
   /// 💡 进入歌词页时是否把 App 方向固定为竖屏（页面级行为开关，非样式）。
   ///
   /// true（默认）：
@@ -215,6 +239,8 @@ class LyricStyleConfig {
     this.karaokeTranslationEnabled = false,
     this.hideSongInfo = false, // 💡 默认显示歌曲信息
     this.disableMeshAnimation = false, // 💡 默认开启动态网格效果
+    this.lyricGapLoadingThreshold =
+        const Duration(seconds: 5), // 💡 句间/开局：上一句结束→下一句开始 ≥5s 才插入三点行
     this.lockToPortrait = true, // 💡 默认固定竖屏，旋转按钮为唯一方向控制
     this.headerTopPaddingWhenStatusBarHidden =
         6.0, // 💡 兜底默认值，横屏默认见 LandscapeLyricStyleConfig
@@ -551,6 +577,16 @@ class LandscapeLyricStyleConfig {
     /// 如需在横屏保留封面/标题/歌手可继承改为 false
     /// 注：歌曲开头强制展示（songHeaderShowMs）期间不受此开关影响
     this.hideSongInfo = true,
+
+    /// 💡 句间长间隔 / 开局长前奏时，在上一句与下一句之间【插入一行】三点弹跳的时间门槛。
+    ///
+    /// 语义与竖屏 [LyricStyleConfig.lyricGapLoadingThreshold] 一致：
+    /// 间隔 = 上一句结束时间 → 下一句开始时间（不是句开始到句开始）。
+    /// 三点是独立新行，不替换原歌词。
+    ///
+    /// 横屏默认: Duration(seconds: 5)
+    /// 取值建议: [3s ~ 10s]
+    this.lyricGapLoadingThreshold = const Duration(seconds: 5),
   });
 
   /// 横屏歌词渲染模式（单行 / 多行）
@@ -663,6 +699,9 @@ class LandscapeLyricStyleConfig {
 
   /// 是否隐藏歌曲信息（封面图片 + 标题/歌手文字，即 Header 左半部分）
   final bool hideSongInfo;
+
+  /// 💡 句间长间隔 / 开局长前奏时显示三点加载动画的时间门槛（与竖屏同语义）
+  final Duration lyricGapLoadingThreshold;
 }
 
 enum LyricDisplayOrder {
@@ -699,6 +738,9 @@ class LyricLine {
   final String? translation; // 译文
   final List<LyricWord>? words; // 💡 原文逐字时间轴（卡拉OK逐字歌词）
   final List<LyricWord>? translationWords; // 💡 译文逐字时间轴（卡拉OK逐字歌词）
+  /// 💡 是否为「长间隔三点」占位行：解析时写入歌词列表，与原歌词同列展示，
+  /// 不替换任何原句；渲染时画三点弹跳而非文本。
+  final bool isGapLoading;
 
   LyricLine({
     required this.time,
@@ -706,6 +748,7 @@ class LyricLine {
     this.translation,
     this.words,
     this.translationWords,
+    this.isGapLoading = false,
   });
 
   LyricLine copyWith({
@@ -714,6 +757,7 @@ class LyricLine {
     String? translation,
     List<LyricWord>? words,
     List<LyricWord>? translationWords,
+    bool? isGapLoading,
   }) {
     return LyricLine(
       time: time ?? this.time,
@@ -721,8 +765,97 @@ class LyricLine {
       translation: translation ?? this.translation,
       words: words ?? this.words,
       translationWords: translationWords ?? this.translationWords,
+      isGapLoading: isGapLoading ?? this.isGapLoading,
     );
   }
+}
+
+/// 💡 估计一行歌词的「唱完」时间（歌词无显式结束时间时使用）。
+///
+/// - 有逐字时间轴：末字开始 + 字间隔均值（夹在下一句开始之前）；
+/// - 无逐字：开始后约 3 秒的典型句长（不超过下一句开始）。
+///
+/// 句间三点的间隔 = 下一句开始 − 本函数返回值（不是句开始到句开始）。
+Duration estimateLyricLineEnd(LyricLine line, Duration? nextLineTime) {
+  final List<LyricWord>? words = line.words;
+  if (words != null && words.isNotEmpty) {
+    Duration end;
+    if (words.length >= 2) {
+      int sumMs = 0;
+      for (int i = 0; i < words.length - 1; i++) {
+        sumMs += (words[i + 1].start - words[i].start).inMilliseconds;
+      }
+      final int avgMs = (sumMs / (words.length - 1)).round().clamp(200, 800);
+      end = words.last.start + Duration(milliseconds: avgMs);
+    } else {
+      end = words.last.start + const Duration(milliseconds: 400);
+    }
+    if (nextLineTime != null && end > nextLineTime) {
+      end = nextLineTime;
+    }
+    return end;
+  }
+
+  // 无逐字：按常见一句约 3 秒演唱时长估计结束点，且不超过下一句开始
+  Duration end = line.time + const Duration(milliseconds: 3000);
+  if (nextLineTime != null && end > nextLineTime) {
+    end = nextLineTime;
+  }
+  return end;
+}
+
+/// 💡 解析完成后，把长间隔三点行**写入歌词列表**（从一开始就存在于文本序列中）。
+///
+/// 间隔 = 上一句结束 → 下一句开始；≥ [threshold] 才插入。
+/// 开局：第一句开始 ≥ threshold 时，在列表最前插入 time=0 的三点行。
+/// 最后一句之后不插入。已有的 isGapLoading 行会被先剔除再重算（避免重复插入）。
+List<LyricLine> insertLyricGapLoadingLines(
+  List<LyricLine> source,
+  Duration threshold,
+) {
+  final List<LyricLine> real =
+      source.where((l) => !l.isGapLoading).toList(growable: false);
+  if (real.isEmpty) {
+    return const [];
+  }
+
+  final List<LyricLine> result = [];
+
+  // 开局前奏
+  if (real.first.time >= threshold) {
+    result.add(
+      LyricLine(
+        time: Duration.zero,
+        text: '',
+        isGapLoading: true,
+      ),
+    );
+  }
+
+  for (int i = 0; i < real.length; i++) {
+    result.add(real[i]);
+    if (i >= real.length - 1) {
+      break;
+    }
+    final Duration lineEnd = estimateLyricLineEnd(real[i], real[i + 1].time);
+    final Duration nextStart = real[i + 1].time;
+    if (nextStart <= lineEnd) {
+      continue;
+    }
+    final Duration gap = nextStart - lineEnd;
+    if (gap >= threshold) {
+      // 三点行时间戳 = 上一句结束时刻，播放到此后 index 落到该行
+      result.add(
+        LyricLine(
+          time: lineEnd,
+          text: '',
+          isGapLoading: true,
+        ),
+      );
+    }
+  }
+
+  return result;
 }
 
 /// 💡 字号自适应结果：最终字号 + 该字号下文本是否完整放得下
@@ -1057,7 +1190,8 @@ class _LyricsPageState extends State<LyricsPage>
     }
 
     // 💡 歌词解析过滤与对齐读的是基础配置（LyricStyleConfig），
-    // 横屏配置不再提供这些字段，此处统一与基础配置比对
+    // 横屏配置不再提供这些字段，此处统一与基础配置比对；
+    // 句间三点门槛变化时也需重解析，把三点行重新写入列表
     if (widget.currentSong?.id != oldWidget.currentSong?.id ||
         widget.currentSong?.rawLyrics != oldWidget.currentSong?.rawLyrics ||
         widget.styleConfig.filterHeaderMetadata !=
@@ -1065,7 +1199,9 @@ class _LyricsPageState extends State<LyricsPage>
         widget.styleConfig.customMetadataKeywords !=
             _appliedStyleConfig?.customMetadataKeywords ||
         widget.styleConfig.lyricAlignment !=
-            _appliedStyleConfig?.lyricAlignment) {
+            _appliedStyleConfig?.lyricAlignment ||
+        widget.styleConfig.lyricGapLoadingThreshold !=
+            _appliedStyleConfig?.lyricGapLoadingThreshold) {
       _loadLyricsForCurrentSong();
     }
 
@@ -1695,8 +1831,14 @@ class _LyricsPageState extends State<LyricsPage>
     final List<LyricLine> parsedLines = lyricMap.values.toList()
       ..sort((a, b) => a.time.compareTo(b.time));
 
+    // 💡 长间隔三点行写入歌词列表（与原句同列，解析时即存在，不动态插在两句中间）
+    final List<LyricLine> withGaps = insertLyricGapLoadingLines(
+      parsedLines,
+      widget.styleConfig.lyricGapLoadingThreshold,
+    );
+
     setState(() {
-      _lyricLines = parsedLines;
+      _lyricLines = withGaps;
     });
   }
 
@@ -2028,6 +2170,7 @@ class _LyricsPageState extends State<LyricsPage>
           karaokeHighlightFontWeight:
               landscapeConfig.karaokeHighlightFontWeight,
           karaokeTranslationEnabled: landscapeConfig.karaokeTranslationEnabled,
+          lyricGapLoadingThreshold: landscapeConfig.lyricGapLoadingThreshold,
         );
 
         return CanvasLyricView(
@@ -2280,7 +2423,7 @@ class CanvasLyricView extends StatefulWidget {
 }
 
 class _CanvasLyricViewState extends State<CanvasLyricView>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   final List<double> _lineHeights = [];
   final List<double> _lineOffsets = [];
   double _totalContentHeight = 0.0;
@@ -2289,10 +2432,20 @@ class _CanvasLyricViewState extends State<CanvasLyricView>
   Animation<double>? _scrollAnimation;
   double _currentOffsetY = 0.0;
 
+  // 💡 三点占位行弹跳相位（当前行是 isGapLoading 时循环）
+  late AnimationController _gapDotController;
+
   bool _isUserDragging = false;
   Timer? _resumeTimer;
 
   Size? _lastMeasuredSize; // 💡 最近一次测量时的布局尺寸（用于检测宽高变化后重新测量）
+
+  bool get _currentIsGapLoading {
+    final int i = widget.currentIndex;
+    return i >= 0 &&
+        i < widget.lyricLines.length &&
+        widget.lyricLines[i].isGapLoading;
+  }
 
   @override
   void initState() {
@@ -2308,13 +2461,34 @@ class _CanvasLyricViewState extends State<CanvasLyricView>
             _currentOffsetY = _scrollAnimation?.value ?? _currentOffsetY;
           });
         });
+    _gapDotController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    );
+    if (_currentIsGapLoading) {
+      _gapDotController.repeat();
+    }
   }
 
   @override
   void dispose() {
     _resumeTimer?.cancel();
     _scrollController.dispose();
+    _gapDotController.dispose();
     super.dispose();
+  }
+
+  void _syncGapDotAnimation() {
+    if (_currentIsGapLoading) {
+      if (!_gapDotController.isAnimating) {
+        _gapDotController.repeat();
+      }
+    } else {
+      if (_gapDotController.isAnimating) {
+        _gapDotController.stop();
+        _gapDotController.value = 0;
+      }
+    }
   }
 
   @override
@@ -2329,6 +2503,7 @@ class _CanvasLyricViewState extends State<CanvasLyricView>
     }
 
     if (oldWidget.currentIndex != widget.currentIndex) {
+      _syncGapDotAnimation();
       if (!_isUserDragging) {
         _animateToCurrentIndex();
       }
@@ -2354,52 +2529,61 @@ class _CanvasLyricViewState extends State<CanvasLyricView>
     final isOriginalFirst =
         widget.displayOrder == LyricDisplayOrder.originalFirst;
 
-    for (var line in widget.lyricLines) {
+    // 💡 三点占位行高度：按选中主字号一行 + blockPadding（列表内固定存在）
+    final double gapLineHeight =
+        widget.styleConfig.activePrimaryFontSize * 1.25 +
+        widget.styleConfig.blockPadding;
+
+    for (final line in widget.lyricLines) {
       double itemHeight = 0;
 
-      final rawPrimary = isOriginalFirst ? line.text : line.translation;
-      final rawSecondary = isOriginalFirst ? line.translation : line.text;
+      if (line.isGapLoading) {
+        itemHeight = gapLineHeight;
+      } else {
+        final rawPrimary = isOriginalFirst ? line.text : line.translation;
+        final rawSecondary = isOriginalFirst ? line.translation : line.text;
 
-      final String? topText = (rawPrimary != null && rawPrimary.isNotEmpty)
-          ? rawPrimary
-          : rawSecondary;
-      final String? bottomText = (rawPrimary != null && rawPrimary.isNotEmpty)
-          ? rawSecondary
-          : null;
+        final String? topText = (rawPrimary != null && rawPrimary.isNotEmpty)
+            ? rawPrimary
+            : rawSecondary;
+        final String? bottomText = (rawPrimary != null && rawPrimary.isNotEmpty)
+            ? rawSecondary
+            : null;
 
-      if (topText != null && topText.isNotEmpty) {
-        final tpTop = TextPainter(
-          text: TextSpan(
-            text: topText,
-            style: TextStyle(
-              fontSize: widget.styleConfig.activePrimaryFontSize,
-              fontWeight: FontWeight.bold,
-              height: 1.25,
+        if (topText != null && topText.isNotEmpty) {
+          final tpTop = TextPainter(
+            text: TextSpan(
+              text: topText,
+              style: TextStyle(
+                fontSize: widget.styleConfig.activePrimaryFontSize,
+                fontWeight: FontWeight.bold,
+                height: 1.25,
+              ),
             ),
-          ),
-          textAlign: widget.styleConfig.lyricAlignment,
-          textDirection: TextDirection.ltr,
-        )..layout(maxWidth: maxTextWidth);
-        itemHeight += tpTop.height;
-      }
+            textAlign: widget.styleConfig.lyricAlignment,
+            textDirection: TextDirection.ltr,
+          )..layout(maxWidth: maxTextWidth);
+          itemHeight += tpTop.height;
+        }
 
-      if (bottomText != null && bottomText.isNotEmpty) {
-        final tpBottom = TextPainter(
-          text: TextSpan(
-            text: bottomText,
-            style: TextStyle(
-              fontSize: widget.styleConfig.activeSecondaryFontSize,
-              fontWeight: FontWeight.w600,
-              height: 1.2,
+        if (bottomText != null && bottomText.isNotEmpty) {
+          final tpBottom = TextPainter(
+            text: TextSpan(
+              text: bottomText,
+              style: TextStyle(
+                fontSize: widget.styleConfig.activeSecondaryFontSize,
+                fontWeight: FontWeight.w600,
+                height: 1.2,
+              ),
             ),
-          ),
-          textAlign: widget.styleConfig.lyricAlignment,
-          textDirection: TextDirection.ltr,
-        )..layout(maxWidth: maxTextWidth);
-        itemHeight += tpBottom.height + widget.styleConfig.lineSpacing;
-      }
+            textAlign: widget.styleConfig.lyricAlignment,
+            textDirection: TextDirection.ltr,
+          )..layout(maxWidth: maxTextWidth);
+          itemHeight += tpBottom.height + widget.styleConfig.lineSpacing;
+        }
 
-      itemHeight += widget.styleConfig.blockPadding;
+        itemHeight += widget.styleConfig.blockPadding;
+      }
 
       _lineHeights.add(itemHeight);
       _lineOffsets.add(currentY);
@@ -2502,7 +2686,14 @@ class _CanvasLyricViewState extends State<CanvasLyricView>
       final endY = startY + _lineHeights[i];
 
       if (clickY >= startY && clickY <= endY) {
-        widget.onLyricTap!(widget.lyricLines[i].time);
+        // 💡 三点占位行不触发 seek
+        if (i < widget.lyricLines.length &&
+            widget.lyricLines[i].isGapLoading) {
+          break;
+        }
+        if (i < widget.lyricLines.length) {
+          widget.onLyricTap!(widget.lyricLines[i].time);
+        }
         break;
       }
     }
@@ -2537,19 +2728,25 @@ class _CanvasLyricViewState extends State<CanvasLyricView>
       onPanUpdate: _onPanUpdate,
       onPanEnd: _onPanEnd,
       behavior: HitTestBehavior.opaque,
-      child: CustomPaint(
-        size: Size.infinite,
-        painter: LyricPainter(
-          lyricLines: widget.lyricLines,
-          currentIndex: widget.currentIndex,
-          displayOrder: widget.displayOrder,
-          styleConfig: widget.styleConfig,
-          lineOffsets: _lineOffsets,
-          lineHeights: _lineHeights,
-          offsetY: _currentOffsetY,
-          isUserDragging: _isUserDragging, // 💡 传给绘制层
-          currentPosition: widget.position, // 💡 传给绘制层，用于卡拉OK逐字高亮
-        ),
+      child: AnimatedBuilder(
+        animation: _gapDotController,
+        builder: (context, _) {
+          return CustomPaint(
+            size: Size.infinite,
+            painter: LyricPainter(
+              lyricLines: widget.lyricLines,
+              currentIndex: widget.currentIndex,
+              displayOrder: widget.displayOrder,
+              styleConfig: widget.styleConfig,
+              lineOffsets: _lineOffsets,
+              lineHeights: _lineHeights,
+              offsetY: _currentOffsetY,
+              isUserDragging: _isUserDragging, // 💡 传给绘制层
+              currentPosition: widget.position, // 💡 传给绘制层，用于卡拉OK逐字高亮
+              gapDotPhase: _gapDotController.value,
+            ),
+          );
+        },
       ),
     );
   }
@@ -2565,6 +2762,8 @@ class LyricPainter extends CustomPainter {
   final double offsetY;
   final bool isUserDragging; // 💡 是否处于手势滑动状态
   final Duration currentPosition; // 💡 当前播放进度（卡拉OK逐字高亮用）
+  /// 💡 三点占位行动画相位 0.0~1.0（当前行为 isGapLoading 时使用）
+  final double gapDotPhase;
 
   LyricPainter({
     required this.lyricLines,
@@ -2576,6 +2775,7 @@ class LyricPainter extends CustomPainter {
     required this.offsetY,
     required this.isUserDragging,
     required this.currentPosition, // 💡 新增
+    this.gapDotPhase = 0.0,
   });
 
   @override
@@ -2595,6 +2795,7 @@ class LyricPainter extends CustomPainter {
     const double maxDistanceRange = 260.0;
 
     for (int i = 0; i < lyricLines.length; i++) {
+      if (i >= lineOffsets.length || i >= lineHeights.length) break;
       final lineY = lineOffsets[i];
       final lineHeight = lineHeights[i];
 
@@ -2602,8 +2803,27 @@ class LyricPainter extends CustomPainter {
         continue;
       }
 
+      final line = lyricLines[i];
       final isSelected = i == currentIndex;
       final isIntroStage = currentIndex == -1;
+
+      // 💡 三点占位行：列表内固定存在的一行，画弹跳点（选中用满透明度，非选中淡一些）
+      if (line.isGapLoading) {
+        final double opacity = isSelected
+            ? styleConfig.activeOpacity
+            : math.max(0.08, styleConfig.inactiveBaseOpacity);
+        _paintGapLoadingDots(
+          canvas: canvas,
+          centerY: lineY + lineHeight / 2,
+          canvasWidth: size.width,
+          fontSize: isSelected
+              ? styleConfig.activePrimaryFontSize
+              : styleConfig.inactiveMinPrimaryFontSize,
+          opacity: opacity,
+          phase: isSelected ? gapDotPhase : 0.35,
+        );
+        continue;
+      }
 
       double primaryFontSize;
       double secondaryFontSize;
@@ -2687,7 +2907,6 @@ class LyricPainter extends CustomPainter {
       final Color primaryColor = Colors.white.withOpacity(primaryOpacity);
       final Color secondaryColor = Colors.white.withOpacity(secondaryOpacity);
 
-      final line = lyricLines[i];
       double currentDrawY = lineY + (styleConfig.blockPadding / 2);
 
       // 💡 下一行开始时间：用于计算逐行最后一个字的结束时间
@@ -3010,6 +3229,33 @@ class LyricPainter extends CustomPainter {
     return Duration(milliseconds: (sumMs / index).round());
   }
 
+  /// 💡 在焦点行中心绘制三点弹跳（与 KohaneLoading 同相位逻辑，颜色跟选中歌词）
+  void _paintGapLoadingDots({
+    required Canvas canvas,
+    required double centerY,
+    required double canvasWidth,
+    required double fontSize,
+    required double opacity,
+    required double phase,
+  }) {
+    final double dotSize = (fontSize * 0.28).clamp(6.0, 14.0);
+    final double spacing = dotSize * 0.9;
+    final double totalWidth = dotSize * 3 + spacing * 2;
+    final double startX = (canvasWidth - totalWidth) / 2;
+    final Paint paint = Paint()..style = PaintingStyle.fill;
+
+    for (int i = 0; i < 3; i++) {
+      final double t = (phase + i / 3.0) % 1.0;
+      final double wave = t < 0.5 ? (t * 2) : (2 - t * 2);
+      final double scale = 0.65 + 0.35 * wave;
+      final double dotOpacity = (0.35 + 0.65 * wave) * opacity;
+      final double cx = startX + i * (dotSize + spacing) + dotSize / 2;
+      final double cy = centerY - 4 * wave;
+      paint.color = Colors.white.withOpacity(dotOpacity.clamp(0.0, 1.0));
+      canvas.drawCircle(Offset(cx, cy), (dotSize / 2) * scale, paint);
+    }
+  }
+
   @override
   bool shouldRepaint(covariant LyricPainter oldDelegate) {
     return oldDelegate.currentIndex != currentIndex ||
@@ -3018,7 +3264,8 @@ class LyricPainter extends CustomPainter {
         oldDelegate.styleConfig != styleConfig ||
         oldDelegate.lyricLines != lyricLines ||
         oldDelegate.isUserDragging != isUserDragging ||
-        oldDelegate.currentPosition != currentPosition; // 💡 播放进度变化需重绘
+        oldDelegate.currentPosition != currentPosition || // 💡 播放进度变化需重绘
+        oldDelegate.gapDotPhase != gapDotPhase;
   }
 }
 
@@ -3165,6 +3412,7 @@ class _LandscapeLyricViewState extends State<LandscapeLyricView>
     }
 
     // 💡 进场行：从底部（下方 60% 屏幕高度的位置）滑入到居中位置
+    // 三点占位行同样作为「一句歌词」参与滑入/滑出
     if (_incomingIndex >= 0 && _incomingIndex < widget.lyricLines.length) {
       children.add(
         _buildAnimatedLine(
@@ -3394,6 +3642,19 @@ class _LandscapeLineContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 💡 三点占位行：与普通歌词同列进入横屏单行视图，居中三点弹跳
+    if (line.isGapLoading) {
+      return Center(
+        child: KohaneLoading(
+          color: Colors.white.withOpacity(
+            styleConfig.activeOpacity.clamp(0.0, 1.0),
+          ),
+          dotSize: 12,
+          spacing: 10,
+        ),
+      );
+    }
+
     final bool isOriginalFirst =
         displayOrder == LyricDisplayOrder.originalFirst;
     final rawPrimary = isOriginalFirst ? line.text : line.translation;
