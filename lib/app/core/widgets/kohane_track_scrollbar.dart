@@ -285,10 +285,12 @@ class _KohaneTrackScrollbarState extends State<KohaneTrackScrollbar> {
         }
 
         final double indicatorHeight =
-            (trackHeight * 0.15).clamp(44.h, 80.h);
+            (trackHeight * 0.15).clamp(44.h, 80.h).clamp(0.0, trackHeight);
         final double travel =
             (trackHeight - indicatorHeight).clamp(0.0, trackHeight);
-        final double indicatorTop = travel * scrollProgress;
+        // 滑块完整落在轨道内，避免 progress 边界或低估 extent 时画出屏幕。
+        final double indicatorTop =
+            (travel * scrollProgress).clamp(0.0, travel);
 
         // 当前曲圆点：只跟刻度同一套坐标。
         // 刻度：top = trackHeight * (itemIndex / totalCount)

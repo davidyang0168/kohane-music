@@ -216,7 +216,10 @@ List<StatefulShellBranch> _branchesRoutes = [
                 );
               }
 
+              // ValueKey：同一 path 切换「最近播放 / 最近添加」时强制新 State，
+              // 避免 ScrollController 残留 offset。
               return SongListScreen(
+                key: ValueKey('system_playlist_${sourceType.name}_$title'),
                 title: title,
                 description: description,
                 songList: songList,
