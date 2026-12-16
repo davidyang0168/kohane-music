@@ -121,26 +121,16 @@ class LyricStyleConfig {
   /// 推荐值: false（默认开启动效）
   final bool disableMeshAnimation;
 
-  /// 💡 句间长间隔 / 开局长前奏时，在上一句与下一句之间【插入一行】三点弹跳的时间门槛。
+  /// 💡 句间插入三点弹跳的最小「正文开始间隔」门槛。
   ///
-  /// 间隔定义（关键）：从「上一句唱完」到「下一句开始」的时长，
-  /// 不是「上一句开始 → 下一句开始」。
+  /// 规则：
+  /// 1. 开局：第一句正文开始 ≥ 5 秒才加开局三点（固定 [kLyricGapIntroMin]，与本字段无关）；
+  /// 2. 句间：下一句正文开始 − 本句正文开始 ≥ 本阈值才加三点
+  ///    （LRC 空行优先；无空行则在中点补插）；
+  /// 3. 最后一句之后：不加。
   ///
-  /// 判定规则（横竖屏共用本语义；横屏单行读 Landscape 同名字段）：
-  /// 1. 开局前奏：第一句开始时间 ≥ 本阈值，且进度仍在第一句之前
-  ///    → 在列表最前插入一行三点（不替换任何原歌词）；
-  /// 2. 句与句之间：下一句.time − 上一句结束时间 ≥ 本阈值，
-  ///    且进度落在 (上一句结束, 下一句开始) → 在两句之间插入一行三点；
-  /// 3. 最后一句之后的尾奏：【不】插入三点。
-  ///
-  /// 「上一句结束时间」估计（歌词无显式结束时间时）：
-  /// - 有逐字时间轴：末字开始 + 字间隔均值（不超过下一句开始）；
-  /// - 无逐字：开始后约 3 秒的典型句长（不超过下一句开始）。
-  ///
-  /// 三点是独立新行，不替换、不覆盖原有歌词文本。
-  ///
-  /// 推荐值: Duration(seconds: 5)
-  /// 取值建议: [3s ~ 10s]
+  /// 推荐值: Duration(seconds: 15)
+  /// 取值建议: [12s ~ 25s]
   final Duration lyricGapLoadingThreshold;
 
   /// 💡 进入歌词页时是否把 App 方向固定为竖屏（页面级行为开关，非样式）。
@@ -240,7 +230,7 @@ class LyricStyleConfig {
     this.hideSongInfo = false, // 💡 默认显示歌曲信息
     this.disableMeshAnimation = false, // 💡 默认开启动态网格效果
     this.lyricGapLoadingThreshold =
-        const Duration(seconds: 5), // 💡 句间/开局：上一句结束→下一句开始 ≥5s 才插入三点行
+        const Duration(seconds: 15), // 💡 方案D：开局/句开始间隔 ≥15s 才插入三点行
     this.lockToPortrait = true, // 💡 默认固定竖屏，旋转按钮为唯一方向控制
     this.headerTopPaddingWhenStatusBarHidden =
         6.0, // 💡 兜底默认值，横屏默认见 LandscapeLyricStyleConfig
@@ -578,15 +568,12 @@ class LandscapeLyricStyleConfig {
     /// 注：歌曲开头强制展示（songHeaderShowMs）期间不受此开关影响
     this.hideSongInfo = true,
 
-    /// 💡 句间长间隔 / 开局长前奏时，在上一句与下一句之间【插入一行】三点弹跳的时间门槛。
+    /// 💡 开局长前奏 / 句间超长间隔时插入三点行的时间门槛（方案 D，与竖屏同语义）。
+    /// 只看「句开始 → 下一句开始」间隔，不估唱完时间；门槛较高以避免长句误判。
     ///
-    /// 语义与竖屏 [LyricStyleConfig.lyricGapLoadingThreshold] 一致：
-    /// 间隔 = 上一句结束时间 → 下一句开始时间（不是句开始到句开始）。
-    /// 三点是独立新行，不替换原歌词。
-    ///
-    /// 横屏默认: Duration(seconds: 5)
-    /// 取值建议: [3s ~ 10s]
-    this.lyricGapLoadingThreshold = const Duration(seconds: 5),
+    /// 横屏默认: Duration(seconds: 15)
+    /// 取值建议: [12s ~ 25s]
+    this.lyricGapLoadingThreshold = const Duration(seconds: 15),
   });
 
   /// 横屏歌词渲染模式（单行 / 多行）
@@ -770,87 +757,78 @@ class LyricLine {
   }
 }
 
-/// 💡 估计一行歌词的「唱完」时间（歌词无显式结束时间时使用）。
-///
-/// - 有逐字时间轴：末字开始 + 字间隔均值（夹在下一句开始之前）；
-/// - 无逐字：开始后约 3 秒的典型句长（不超过下一句开始）。
-///
-/// 句间三点的间隔 = 下一句开始 − 本函数返回值（不是句开始到句开始）。
-Duration estimateLyricLineEnd(LyricLine line, Duration? nextLineTime) {
-  final List<LyricWord>? words = line.words;
-  if (words != null && words.isNotEmpty) {
-    Duration end;
-    if (words.length >= 2) {
-      int sumMs = 0;
-      for (int i = 0; i < words.length - 1; i++) {
-        sumMs += (words[i + 1].start - words[i].start).inMilliseconds;
-      }
-      final int avgMs = (sumMs / (words.length - 1)).round().clamp(200, 800);
-      end = words.last.start + Duration(milliseconds: avgMs);
-    } else {
-      end = words.last.start + const Duration(milliseconds: 400);
-    }
-    if (nextLineTime != null && end > nextLineTime) {
-      end = nextLineTime;
-    }
-    return end;
-  }
+/// 💡 开局前奏插入三点的最短门槛：第一句正文开始早于此时长则不加开局三点。
+const Duration kLyricGapIntroMin = Duration(seconds: 5);
 
-  // 无逐字：按常见一句约 3 秒演唱时长估计结束点，且不超过下一句开始
-  Duration end = line.time + const Duration(milliseconds: 3000);
-  if (nextLineTime != null && end > nextLineTime) {
-    end = nextLineTime;
-  }
-  return end;
-}
-
-/// 💡 解析完成后，把长间隔三点行**写入歌词列表**（从一开始就存在于文本序列中）。
-///
-/// 间隔 = 上一句结束 → 下一句开始；≥ [threshold] 才插入。
-/// 开局：第一句开始 ≥ threshold 时，在列表最前插入 time=0 的三点行。
-/// 最后一句之后不插入。已有的 isGapLoading 行会被先剔除再重算（避免重复插入）。
+/// 💡 整理三点占位行：
+/// 1. 开局（第一句正文之前）：仅当第一句开始 ≥ [introMin]（默认 5s）；
+/// 2. 两句正文之间：仅当下一句开始 − 本句开始 ≥ [interMin]（配置默认 15s）；
+///    LRC 空行三点若间隔不够则丢弃；够则保留；无空行则方案 D 在中点补插；
+/// 3. 最后一句正文之后：一律不加。
 List<LyricLine> insertLyricGapLoadingLines(
   List<LyricLine> source,
-  Duration threshold,
-) {
-  final List<LyricLine> real =
+  Duration interMin, {
+  Duration introMin = kLyricGapIntroMin,
+}) {
+  if (source.isEmpty) {
+    return const [];
+  }
+
+  final List<LyricLine> content =
       source.where((l) => !l.isGapLoading).toList(growable: false);
-  if (real.isEmpty) {
+  if (content.isEmpty) {
     return const [];
   }
 
   final List<LyricLine> result = [];
 
-  // 开局前奏
-  if (real.first.time >= threshold) {
-    result.add(
-      LyricLine(
-        time: Duration.zero,
-        text: '',
-        isGapLoading: true,
-      ),
-    );
+  // —— 开局：第一句正文开始 ≥ introMin 才保留/插入开局三点 ——
+  final Duration firstStart = content.first.time;
+  if (firstStart >= introMin) {
+    final List<LyricLine> leadingGaps = source
+        .takeWhile((l) => l.isGapLoading)
+        .where((l) => l.time < firstStart)
+        .toList();
+    if (leadingGaps.isNotEmpty) {
+      result.add(leadingGaps.first);
+    } else {
+      result.add(
+        LyricLine(time: Duration.zero, text: '', isGapLoading: true),
+      );
+    }
   }
 
-  for (int i = 0; i < real.length; i++) {
-    result.add(real[i]);
-    if (i >= real.length - 1) {
+  for (int c = 0; c < content.length; c++) {
+    result.add(content[c]);
+    if (c >= content.length - 1) {
+      // 最后一句之后：不加三点
       break;
     }
-    final Duration lineEnd = estimateLyricLineEnd(real[i], real[i + 1].time);
-    final Duration nextStart = real[i + 1].time;
-    if (nextStart <= lineEnd) {
+
+    final Duration curStart = content[c].time;
+    final Duration nextStart = content[c + 1].time;
+    if (nextStart <= curStart) {
       continue;
     }
-    final Duration gap = nextStart - lineEnd;
-    if (gap >= threshold) {
-      // 三点行时间戳 = 上一句结束时刻，播放到此后 index 落到该行
+    final Duration startGap = nextStart - curStart;
+    // 句间间隔不足 interMin：不加三点（含 LRC 短空行）
+    if (startGap < interMin) {
+      continue;
+    }
+
+    // 两句正文之间 LRC 已有空行三点：保留时间最早的一条
+    final List<LyricLine> betweenGaps = source.where((l) {
+      return l.isGapLoading && l.time > curStart && l.time < nextStart;
+    }).toList();
+
+    if (betweenGaps.isNotEmpty) {
+      result.add(betweenGaps.first);
+    } else {
+      // 方案 D：无空行标记时在中点补插
+      final Duration gapLineTime =
+          curStart + Duration(milliseconds: startGap.inMilliseconds ~/ 2);
       result.add(
-        LyricLine(
-          time: lineEnd,
-          text: '',
-          isGapLoading: true,
-        ),
+        LyricLine(time: gapLineTime, text: '', isGapLoading: true),
       );
     }
   }
@@ -1810,13 +1788,35 @@ class _LyricsPageState extends State<LyricsPage>
             transText = parts.sublist(1).join(' / ').trim();
           }
 
+          // 💡 空文本时间戳（如 [00:29.84]）：LRC 里常见的间奏/留白标记，
+          // 解析为三点占位行；不走元数据过滤（空串在 15s 内会被当成片头丢掉）
+          if (mainText.isEmpty && (transText == null || transText.isEmpty)) {
+            if (!lyricMap.containsKey(time)) {
+              lyricMap[time] = LyricLine(
+                time: time,
+                text: '',
+                isGapLoading: true,
+              );
+            }
+            continue;
+          }
+
           if (_isHeaderMetadataLine(mainText, time)) {
             continue;
           }
 
           if (lyricMap.containsKey(time)) {
             final existing = lyricMap[time]!;
-            lyricMap[time] = existing.copyWith(translation: mainText);
+            // 💡 同时间点已是三点占位时，有正文则升级为真正歌词行
+            if (existing.isGapLoading) {
+              lyricMap[time] = LyricLine(
+                time: time,
+                text: mainText,
+                translation: transText,
+              );
+            } else {
+              lyricMap[time] = existing.copyWith(translation: mainText);
+            }
           } else {
             lyricMap[time] = LyricLine(
               time: time,
