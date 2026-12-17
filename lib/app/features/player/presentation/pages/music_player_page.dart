@@ -65,8 +65,11 @@ class _MusicPlayerPageState extends ConsumerState<MusicPlayerPage>
   /// 当前封面加载 Future（按歌曲 id 缓存，避免 rebuild 重复读盘闪白）。
   Future<_CoverBytes>? _coverFuture;
 
-  /// 与 [_coverFuture] 对应的歌曲 id。
+  /// 与 [_coverFuture] 对应的歌曲 id（正在加载 / 已请求的目标曲）。
   String? _coverSongId;
+
+  /// 💡 最近一次成功解码的封面（切歌时先保留旧图，新图就绪再替换，避免上下区域闪黑）。
+  _CoverBytes? _displayedCover;
 
   /// 正在执行「飞回圆盘」关闭，防止重复触发。
   bool _isClosingWithFlight = false;
@@ -167,32 +170,35 @@ class _MusicPlayerPageState extends ConsumerState<MusicPlayerPage>
           );
         }
 
-        // 仅在歌曲切换时重新加载封面，避免 FutureBuilder 每次 rebuild 闪白。
+        // 仅在歌曲切换时重新加载封面。
+        // 💡 不经 FutureBuilder：加载中保留上一帧封面，避免 snapshot.data 变 null
+        // 导致模糊底/中间封面上下透明区闪黑（概率一次或两次）。
         if (_coverSongId != song.id) {
-          _coverSongId = song.id;
+          final String loadingId = song.id;
+          _coverSongId = loadingId;
           _coverFuture = _loadCover(song);
+          _coverFuture!.then((cover) {
+            if (!mounted || _coverSongId != loadingId) return;
+            setState(() {
+              _displayedCover = cover;
+            });
+          });
         }
 
-        return FutureBuilder<_CoverBytes>(
-          future: _coverFuture,
-          builder: (context, snapshot) {
-            final cover = snapshot.data;
+        final cover = _displayedCover;
 
-            return _buildPage(
-              title: title,
-              artist: artist,
-              highResCover: cover?.highRes,
-              blurCover: cover?.blur,
-              fallbackCoverPath:
-                  song.coverThumbnailPath,
-              isPlaying: isPlaying,
-              position: position,
-              duration: _parseDuration(song.duration),
-              source: source,
-              songId: song.id,
-              extension: extension,
-            );
-          },
+        return _buildPage(
+          title: title,
+          artist: artist,
+          highResCover: cover?.highRes,
+          blurCover: cover?.blur,
+          fallbackCoverPath: song.coverThumbnailPath,
+          isPlaying: isPlaying,
+          position: position,
+          duration: _parseDuration(song.duration),
+          source: source,
+          songId: song.id,
+          extension: extension,
         );
       },
     );
