@@ -223,6 +223,12 @@ class _PlayerQueuePageState extends ConsumerState<PlayerQueuePage> {
                     secondaryColor: Colors.white,
                     trackTopInset: 12,
                     trackBottomInset: 24,
+                    // 💡 播放队列深色浮层：右下角按钮单独配色，避免跟列表页 cardBg 发白
+                    actionButtonBackgroundColor:
+                        Colors.white.withValues(alpha: 0.14),
+                    actionButtonForegroundColor: Colors.white,
+                    actionButtonBorderColor:
+                        Colors.white.withValues(alpha: 0.28),
                     child: ListView.separated(
                       controller: _scrollController,
                       padding: EdgeInsets.symmetric(vertical: 8.w),

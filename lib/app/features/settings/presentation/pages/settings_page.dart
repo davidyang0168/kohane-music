@@ -28,6 +28,7 @@ import '../../../../core/widgets/kohane_dialog.dart';
 import '../../../../core/widgets/kohane_edge_sidebar.dart';
 import '../../../user/data/models/user_profile.dart';
 import '../../../user/presentation/providers/user_profile_provider.dart';
+import '../providers/ui_preset_provider.dart';
 
 class SettingsPage extends ConsumerStatefulWidget {
   const SettingsPage({super.key});
@@ -112,24 +113,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                   const SizedBox(height: 8),
                   _buildQuickAccessGrid(context),
                   const SizedBox(height: 20),
-
-                  // 3. 数据统计 (独立卡片)
-                  _buildSectionHeader('数据分析'),
+                  // 💡 界面预设：传统 / 简约（与外观、歌词、导航栏设置联动）
+                  _buildSectionHeader('界面模式'),
                   const SizedBox(height: 8),
-                  _buildCardGroup([
-                    _buildListTile(
-                      icon: Icons.bar_chart_rounded,
-                      iconBgColor: const Color(0xFFFF7675),
-                      title: '数据统计',
-                      subtitle: '查看你的听歌偏好与时长统计',
-                      onTap: () {
-                        // 跳转数据统计
-                        context.push('/settings/statistics');
-                      },
-                    ),
-                  ]),
+                  _buildUiPresetCard(context),
                   const SizedBox(height: 20),
-                  // 4. 音乐库管理
+
+                  // 3. 音乐库管理
                   _buildSectionHeader('音乐库管理'),
                   const SizedBox(height: 8),
                   _buildCardGroup([
@@ -245,7 +235,23 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                   ]),
                   const SizedBox(height: 20),
 
-                  // 5. 备份与恢复
+                  // 数据分析（放在备份与恢复前面）
+                  _buildSectionHeader('数据分析'),
+                  const SizedBox(height: 8),
+                  _buildCardGroup([
+                    _buildListTile(
+                      icon: Icons.bar_chart_rounded,
+                      iconBgColor: const Color(0xFFFF7675),
+                      title: '数据统计',
+                      subtitle: '查看你的听歌偏好与时长统计',
+                      onTap: () {
+                        context.push('/settings/statistics');
+                      },
+                    ),
+                  ]),
+                  const SizedBox(height: 20),
+
+                  // 备份与恢复
                   _buildSectionHeader('备份与恢复'),
                   const SizedBox(height: 8),
                   _buildCardGroup([
@@ -268,7 +274,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
                   ]),
                   const SizedBox(height: 20),
 
-                  // 8. 关于
+                  // 关于
                   _buildSectionHeader('其他'),
                   const SizedBox(height: 8),
                   _buildCardGroup([
@@ -829,6 +835,70 @@ class _SettingsPageState extends ConsumerState<SettingsPage>
     if (mounted) {
       setState(() {});
     }
+  }
+
+  /// 传统 / 简约界面预设（互斥选中，点选后同步到各独立设置项）。
+  Widget _buildUiPresetCard(BuildContext context) {
+    final colors = context.appColors;
+    final UiPresetMode? selected = ref.watch(uiPresetModeProvider).value;
+
+    return _buildCardGroup([
+      Padding(
+        padding: const EdgeInsets.all(6),
+        child: Row(
+          children: [
+            Expanded(
+              child: _buildUiPresetSegment(
+                context: context,
+                mode: UiPresetMode.traditional,
+                selected: selected == UiPresetMode.traditional,
+              ),
+            ),
+            Expanded(
+              child: _buildUiPresetSegment(
+                context: context,
+                mode: UiPresetMode.simple,
+                selected: selected == UiPresetMode.simple,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ]);
+  }
+
+  Widget _buildUiPresetSegment({
+    required BuildContext context,
+    required UiPresetMode mode,
+    required bool selected,
+  }) {
+    final colors = context.appColors;
+    return Material(
+      color: selected ? colors.brandSoft : Colors.transparent,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () async {
+          if (selected) return;
+          await applyUiPreset(ref, mode);
+          if (context.mounted) {
+            KohaneToast.success(context, '已切换为${mode.label}');
+          }
+        },
+        child: Container(
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Text(
+            mode.label,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              color: selected ? colors.brand : colors.secondaryText,
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   /// 我的音乐：三列网格快捷入口（我喜欢、最近播放、我的歌单）

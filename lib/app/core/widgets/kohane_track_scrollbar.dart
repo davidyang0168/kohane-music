@@ -30,6 +30,16 @@ class KohaneTrackScrollbar extends StatefulWidget {
   /// 轨道距底部的留白（避开底栏）。
   final double? trackBottomInset;
 
+  /// 💡 右下角「回顶 / 定位」按钮背景（播放队列等深色浮层可单独指定）。
+  /// 为 null 时用主题 [AppColors.cardBg]。
+  final Color? actionButtonBackgroundColor;
+
+  /// 右下角按钮图标色；为 null 时用 [themeColor] 或主题 brand。
+  final Color? actionButtonForegroundColor;
+
+  /// 右下角按钮描边；为 null 时用主题 divider。
+  final Color? actionButtonBorderColor;
+
   const KohaneTrackScrollbar({
     super.key,
     required this.controller,
@@ -42,6 +52,9 @@ class KohaneTrackScrollbar extends StatefulWidget {
     this.hideDelayMillis = 2800, // 滚动停止后延迟隐藏（默认 0.8s + 2s）
     this.trackTopInset,
     this.trackBottomInset,
+    this.actionButtonBackgroundColor,
+    this.actionButtonForegroundColor,
+    this.actionButtonBorderColor,
   });
 
   @override
@@ -336,7 +349,7 @@ class _KohaneTrackScrollbarState extends State<KohaneTrackScrollbar> {
     );
   }
 
-  /// 列表右下角小按钮：主题卡片底 + 品牌/主题色图标 + 细边框轻阴影。
+  /// 列表右下角小按钮：默认主题卡片底；播放队列等可通过 actionButton* 单独配色。
   Widget _buildSideActionButton({
     required BuildContext context,
     required IconData icon,
@@ -344,8 +357,12 @@ class _KohaneTrackScrollbarState extends State<KohaneTrackScrollbar> {
     required VoidCallback? onTap,
   }) {
     final appColors = context.appColors;
-    final Color accent =
-        widget.themeColor ?? appColors.brand;
+    final Color accent = widget.actionButtonForegroundColor ??
+        widget.themeColor ??
+        appColors.brand;
+    final Color bg = widget.actionButtonBackgroundColor ??
+        appColors.cardBg.withValues(alpha: onTap != null ? 0.96 : 0.7);
+    final Color border = widget.actionButtonBorderColor ?? appColors.divider;
     final bool enabled = onTap != null;
     return Tooltip(
       message: tooltip,
@@ -360,9 +377,9 @@ class _KohaneTrackScrollbarState extends State<KohaneTrackScrollbar> {
             alignment: Alignment.center,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: appColors.cardBg.withValues(alpha: enabled ? 0.96 : 0.7),
+              color: enabled ? bg : bg.withValues(alpha: 0.55),
               border: Border.all(
-                color: appColors.divider,
+                color: border,
                 width: 1,
               ),
               boxShadow: [
