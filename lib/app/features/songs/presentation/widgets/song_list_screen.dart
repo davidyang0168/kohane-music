@@ -104,6 +104,15 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
   /// 批量编辑模式下已选中的歌曲 id。
   final Set<String> _selectedSongIds = {};
 
+  /// 是否展开搜索输入框。
+  bool _isSearchMode = false;
+
+  /// 当前搜索关键词（歌名 / 歌手，实时过滤）。
+  String _searchQuery = '';
+
+  final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
+
   /// 各行封面 GlobalKey，按歌曲 id 缓存，
   /// 点击播放时用于读取封面起点矩形。
   final Map<String, GlobalKey> _songCoverKeys = {};
@@ -132,6 +141,18 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
     [Color(0xFFF6D365), Color(0xFFFDA085)],
     [Color(0xFF96E6A1), Color(0xFFD4FC79)],
   ];
+
+  /// 列表展示用：有搜索词时按歌名 / 歌手过滤（不改动 [_displaySongs] 源数据）。
+  List<SongModel> get _visibleSongs {
+    final q = _searchQuery.trim().toLowerCase();
+    if (q.isEmpty) return _displaySongs;
+    return _displaySongs.where((s) {
+      final title = (s.title?.trim().isNotEmpty == true ? s.title! : s.fileName)
+          .toLowerCase();
+      final artist = (s.artist ?? '').toLowerCase();
+      return title.contains(q) || artist.contains(q);
+    }).toList();
+  }
 
   @override
   void initState() {
@@ -262,6 +283,8 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
   @override
   void dispose() {
     _scrollController.dispose();
+    _searchController.dispose();
+    _searchFocusNode.dispose();
     super.dispose();
   }
 
@@ -285,12 +308,14 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
         ? offlineCachedAsync.value!
         : const <String>{};
 
-    final currentPlayIndex = _displaySongs.indexWhere(
+    final visibleSongs = _visibleSongs;
+
+    final currentPlayIndex = visibleSongs.indexWhere(
       (s) => s.id == currentSongId,
     );
 
     final currentSong = currentPlayIndex != -1
-        ? _displaySongs[currentPlayIndex]
+        ? visibleSongs[currentPlayIndex]
         : null;
 
     _prepareFallbackGradients();
@@ -322,13 +347,13 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
             // =========================================================
             // 3. 歌曲列表
             // =========================================================
-            if (_displaySongs.isEmpty)
+            if (visibleSongs.isEmpty)
               SliverToBoxAdapter(
                 child: Container(
                   padding: EdgeInsets.symmetric(vertical: 60.w),
                   alignment: Alignment.center,
                   child: Text(
-                    '暂无歌曲',
+                    _searchQuery.trim().isEmpty ? '暂无歌曲' : '无匹配的歌曲',
                     style: TextStyle(
                       color: context.appColors.tertiaryText,
                       fontSize: 14.sp,
@@ -342,10 +367,11 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
                 sliver: SliverMainAxisGroup(
                   slivers: [
                     SliverList.builder(
-                      itemCount: _displaySongs.length,
+                      itemCount: visibleSongs.length,
                       itemBuilder: (context, index) {
                         final isFirst = index == 0;
-                        final isLast = index == _displaySongs.length - 1;
+                        final isLast = index == visibleSongs.length - 1;
+                        final song = visibleSongs[index];
 
                         return Container(
                           decoration: BoxDecoration(
@@ -366,30 +392,24 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
                             children: [
                               _SongTileAdapter(
                                 index: index,
-                                song: _displaySongs[index],
+                                song: song,
                                 isUnavailable: isOpenListOfflineUnavailable(
-                                  song: _displaySongs[index],
+                                  song: song,
                                   sourceReachable: openListReachable,
                                   cachedSongIds: offlineCachedIds,
                                   checking: openListChecking,
                                 ),
                                 source: widget.source,
-                                coverKey: _coverKeyFor(
-                                  _displaySongs[index].id,
-                                ),
+                                coverKey: _coverKeyFor(song.id),
                                 onTap: () {
                                   _songTileOnTap(index: index);
                                 },
                                 onRemoveSong: widget.onRemoveSong,
                                 showCheckbox: _isBatchMode,
-                                isSelected: _selectedSongIds.contains(
-                                  _displaySongs[index].id,
-                                ),
+                                isSelected: _selectedSongIds.contains(song.id),
                                 onCheckboxChanged: _isBatchMode
                                     ? (_) {
-                                        _toggleSongSelected(
-                                          _displaySongs[index].id,
-                                        );
+                                        _toggleSongSelected(song.id);
                                       }
                                     : null,
                               ),
@@ -424,7 +444,7 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
               controller: _scrollController,
               themeColor: currentSong?.palette.primary,
               secondaryColor: currentSong?.palette.secondary,
-              totalCount: _displaySongs.length,
+              totalCount: visibleSongs.length,
               playingIndex: currentPlayIndex,
               child: scrollView,
             )
@@ -742,133 +762,230 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
       ),
       child: Row(
         children: [
-          Icon(
-            _isBatchMode
-                ? Icons.music_note_rounded
-                : (widget.sortIcon ?? Icons.music_note_rounded),
-            color: const Color(0xFF6C5CE7),
-            size: 20.sp,
-          ),
-          SizedBox(width: 8.w),
-
-          // ============================================================
-          // 批量编辑模式：
-          //   左侧文字显示已选数量。
-          //
-          // 普通模式：
-          //   直接显示当前排序规则（文案 + 图标），
-          //   图标与排序菜单中对应选项一致。
-          // ============================================================
-          if (_isBatchMode) ...[
-            Text(
-              '已选 ${_selectedSongIds.length} 首',
-              style: TextStyle(
-                fontSize: 15.sp,
-                fontWeight: FontWeight.bold,
-                color: context.appColors.primaryText,
+          // 搜索展开：左侧整段变成输入框；收起：排序文案 / 批量已选数
+          if (_isSearchMode && !_isBatchMode) ...[
+            Icon(
+              Icons.search_rounded,
+              color: const Color(0xFF6C5CE7),
+              size: 20.sp,
+            ),
+            SizedBox(width: 8.w),
+            Expanded(
+              child: TextField(
+                controller: _searchController,
+                focusNode: _searchFocusNode,
+                autofocus: true,
+                textInputAction: TextInputAction.search,
+                style: TextStyle(
+                  fontSize: 15.sp,
+                  color: context.appColors.primaryText,
+                ),
+                cursorColor: const Color(0xFF6C5CE7),
+                decoration: InputDecoration(
+                  isDense: true,
+                  border: InputBorder.none,
+                  hintText: '搜索歌名或歌手',
+                  hintStyle: TextStyle(
+                    fontSize: 14.sp,
+                    color: context.appColors.tertiaryText,
+                  ),
+                  contentPadding: EdgeInsets.zero,
+                ),
+                onChanged: (value) {
+                  setState(() {
+                    _searchQuery = value;
+                  });
+                },
               ),
+            ),
+            // 清空：退格图标（与关闭 × 区分）
+            if (_searchQuery.isNotEmpty)
+              _headerIconButton(
+                icon: Icons.backspace_outlined,
+                tooltip: '清空',
+                onPressed: () {
+                  _searchController.clear();
+                  setState(() {
+                    _searchQuery = '';
+                  });
+                },
+              ),
+            // 关闭搜索
+            _headerIconButton(
+              icon: Icons.close_rounded,
+              tooltip: '关闭搜索',
+              onPressed: _exitSearchMode,
             ),
           ] else ...[
-            Text(
-              widget.sortLabel ?? '歌曲列表',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 15.sp,
-                fontWeight: FontWeight.bold,
-                color: context.appColors.primaryText,
-              ),
+            Icon(
+              _isBatchMode
+                  ? Icons.music_note_rounded
+                  : (widget.sortIcon ?? Icons.music_note_rounded),
+              color: const Color(0xFF6C5CE7),
+              size: 20.sp,
             ),
-          ],
-          const Spacer(),
+            SizedBox(width: 8.w),
 
-          // ============================================================
-          // 批量编辑模式：
-          //   右侧只保留「批量操作」和「关闭」。
-          //
-          // 普通模式：
-          //   保持原有按钮 + 新增「批量编辑」入口。
-          // ============================================================
-          if (_isBatchMode) ...[
-            // 批量操作按钮：
-            //   使用文字按钮，比「⋯」图标更直观，
-            //   让用户知道选完歌曲后点击这里执行操作。
-            GestureDetector(
-              onTap: _openBatchActionSheet,
-              child: Container(
-                padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 6.w),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF6C5CE7),
-                  borderRadius: BorderRadius.circular(16.r),
+            // ============================================================
+            // 批量编辑模式：
+            //   左侧文字显示已选数量。
+            //
+            // 普通模式：
+            //   直接显示当前排序规则（文案 + 图标），
+            //   图标与排序菜单中对应选项一致。
+            // ============================================================
+            if (_isBatchMode) ...[
+              Text(
+                '已选 ${_selectedSongIds.length} 首',
+                style: TextStyle(
+                  fontSize: 15.sp,
+                  fontWeight: FontWeight.bold,
+                  color: context.appColors.primaryText,
                 ),
+              ),
+              // 批量模式左侧文案短，Spacer 把右侧按钮顶到右边
+              const Spacer(),
+            ] else ...[
+              // 💡 Expanded 吃掉图标左侧全部剩余宽度；
+              // 不再与 Spacer 平分，避免「按最近播放…」过早省略
+              Expanded(
                 child: Text(
-                  '批量操作',
+                  widget.sortLabel ?? '歌曲列表',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: context.appColors.cardBg,
-                    fontSize: 12.sp,
-                    fontWeight: FontWeight.w600,
+                    fontSize: 15.sp,
+                    fontWeight: FontWeight.bold,
+                    color: context.appColors.primaryText,
                   ),
                 ),
               ),
-            ),
-            SizedBox(width: 14.w),
-            IconButton(
-              constraints: const BoxConstraints(),
-              padding: EdgeInsets.zero,
-              icon: Icon(
-                Icons.close_rounded,
-                color: context.appColors.secondaryText,
-                size: 21.sp,
-              ),
-              tooltip: '关闭',
-              onPressed: _exitBatchMode,
-            ),
-          ] else ...[
-            if (widget.onAddSongPressed != null)
-              IconButton(
-                constraints: const BoxConstraints(),
-                padding: EdgeInsets.zero,
-                icon: Icon(
-                  Icons.playlist_add_rounded,
-                  color: const Color(0xFF6C5CE7),
-                  size: 21.sp,
-                ),
-                tooltip: '添加歌曲',
-                onPressed: widget.onAddSongPressed,
-              ),
+            ],
 
-            // // 图标之间统一间距，保证右对齐等距。
-            // if (widget.onAddSongPressed != null && widget.onSortPressed != null)
-            //   SizedBox(width: 14.w),
-            if (widget.onSortPressed != null)
+            // ============================================================
+            // 批量编辑模式：
+            //   右侧只保留「批量操作」和「关闭」。
+            //
+            // 普通模式：
+            //   搜索（在排序左侧）+ 原有按钮 + 批量编辑。
+            // ============================================================
+            if (_isBatchMode) ...[
+              // 批量操作按钮：
+              //   使用文字按钮，比「⋯」图标更直观，
+              //   让用户知道选完歌曲后点击这里执行操作。
+              GestureDetector(
+                onTap: _openBatchActionSheet,
+                child: Container(
+                  padding:
+                      EdgeInsets.symmetric(horizontal: 12.w, vertical: 6.w),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF6C5CE7),
+                    borderRadius: BorderRadius.circular(16.r),
+                  ),
+                  child: Text(
+                    '批量操作',
+                    style: TextStyle(
+                      color: context.appColors.cardBg,
+                      fontSize: 12.sp,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+              SizedBox(width: 14.w),
               IconButton(
                 constraints: const BoxConstraints(),
                 padding: EdgeInsets.zero,
                 icon: Icon(
-                  Icons.sort_rounded,
+                  Icons.close_rounded,
                   color: context.appColors.secondaryText,
                   size: 21.sp,
                 ),
-                onPressed: widget.onSortPressed,
-                tooltip: '排序',
+                tooltip: '关闭',
+                onPressed: _exitBatchMode,
               ),
-
-            // 批量编辑入口。
-            IconButton(
-              constraints: const BoxConstraints(),
-              padding: EdgeInsets.zero,
-              icon: Icon(
-                Icons.checklist_rounded,
+            ] else ...[
+              // 💡 右侧操作图标：缩小点击区域，间隔更紧凑
+              _headerIconButton(
+                icon: Icons.search_rounded,
+                color: _searchQuery.isNotEmpty
+                    ? const Color(0xFF6C5CE7)
+                    : context.appColors.secondaryText,
+                tooltip: '搜索',
+                onPressed: _enterSearchMode,
+              ),
+              if (widget.onAddSongPressed != null)
+                _headerIconButton(
+                  icon: Icons.playlist_add_rounded,
+                  color: const Color(0xFF6C5CE7),
+                  tooltip: '添加歌曲',
+                  onPressed: widget.onAddSongPressed,
+                ),
+              if (widget.onSortPressed != null)
+                _headerIconButton(
+                  icon: Icons.sort_rounded,
+                  color: context.appColors.secondaryText,
+                  tooltip: '排序',
+                  onPressed: widget.onSortPressed,
+                ),
+              _headerIconButton(
+                icon: Icons.checklist_rounded,
                 color: context.appColors.secondaryText,
-                size: 21.sp,
+                tooltip: '批量编辑',
+                onPressed: _enterBatchMode,
               ),
-              tooltip: '批量编辑',
-              onPressed: _enterBatchMode,
-            ),
+            ],
           ],
         ],
       ),
     );
+  }
+
+  /// 工具栏紧凑图标按钮（缩小触控框与水平间距，右侧图标更靠拢）。
+  Widget _headerIconButton({
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback? onPressed,
+    Color? color,
+  }) {
+    return IconButton(
+      onPressed: onPressed,
+      tooltip: tooltip,
+      visualDensity: const VisualDensity(horizontal: -4, vertical: -2),
+      style: IconButton.styleFrom(
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        padding: EdgeInsets.symmetric(horizontal: 2.w),
+        minimumSize: Size(28.w, 28.w),
+        fixedSize: Size(28.w, 28.w),
+      ),
+      icon: Icon(
+        icon,
+        color: color ?? context.appColors.secondaryText,
+        size: 20.sp,
+      ),
+    );
+  }
+
+  /// 展开搜索输入，聚焦输入框。
+  void _enterSearchMode() {
+    setState(() {
+      _isSearchMode = true;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _searchFocusNode.requestFocus();
+      }
+    });
+  }
+
+  /// 关闭搜索并清空关键词（列表恢复完整）。
+  void _exitSearchMode() {
+    _searchFocusNode.unfocus();
+    _searchController.clear();
+    setState(() {
+      _isSearchMode = false;
+      _searchQuery = '';
+    });
   }
 
   // ============================================================
@@ -877,7 +994,10 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
 
   /// 进入批量编辑模式。
   void _enterBatchMode() {
+    // 批量时收起搜索框，保留关键词过滤结果
+    _searchFocusNode.unfocus();
     setState(() {
+      _isSearchMode = false;
       _isBatchMode = true;
       _selectedSongIds.clear();
     });
@@ -1130,7 +1250,9 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
   }
 
   void _songTileOnTap({required int index}) async {
-    final clickedSong = _displaySongs[index];
+    final visible = _visibleSongs;
+    if (index < 0 || index >= visible.length) return;
+    final clickedSong = visible[index];
 
     // ============================================================
     // 批量编辑模式：
@@ -1182,7 +1304,8 @@ class _SongListScreenState extends ConsumerState<SongListScreen> {
     await controller.play(
       PlayRequest(
         source: widget.source,
-        songIds: _displaySongs.map((e) => e.id).toList(),
+        // 搜索中：队列与可见列表一致，保证 index 对应正确
+        songIds: visible.map((e) => e.id).toList(),
         index: index,
       ),
     );

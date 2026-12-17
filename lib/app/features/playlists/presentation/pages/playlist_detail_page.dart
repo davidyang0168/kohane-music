@@ -204,6 +204,14 @@ class PlaylistDetailPage extends ConsumerWidget {
     PlaylistModel playlist,
     List<SongModel> songList,
   ) async {
+    // 当前选中规则：菜单项右侧打勾高亮
+    final SongSortRule current = SongSortRule.fromId(
+      ref.read(playlistSortRuleProvider(playlist.id)).value,
+    );
+    Widget? check(SongSortRule rule) => current == rule
+        ? const Icon(Icons.check_rounded, color: Color(0xFF6C5CE7))
+        : null;
+
     await KohaneActionSheet.show<void>(
       context: context,
       title: '歌曲排序',
@@ -216,6 +224,7 @@ class PlaylistDetailPage extends ConsumerWidget {
           id: 'sort_asc',
           icon: Icons.arrow_upward_rounded,
           title: '按歌曲名称升序',
+          trailing: check(SongSortRule.nameAsc),
           onTap: () async {
             final sorted = [...songList]
               ..sort((a, b) => _songName(a).compareTo(_songName(b)));
@@ -227,6 +236,7 @@ class PlaylistDetailPage extends ConsumerWidget {
           id: 'sort_desc',
           icon: Icons.arrow_downward_rounded,
           title: '按歌曲名称降序',
+          trailing: check(SongSortRule.nameDesc),
           onTap: () async {
             final sorted = [...songList]
               ..sort((a, b) => _songName(b).compareTo(_songName(a)));
@@ -241,6 +251,44 @@ class PlaylistDetailPage extends ConsumerWidget {
         ),
 
         // --------------------------------------------------------
+        // 按歌手名称
+        // --------------------------------------------------------
+        KohaneActionSheetItem(
+          id: 'sort_artist_asc',
+          icon: Icons.person_rounded,
+          title: '按歌手名称升序',
+          trailing: check(SongSortRule.artistAsc),
+          onTap: () async {
+            final sorted = [...songList]
+              ..sort((a, b) => _artistName(a).compareTo(_artistName(b)));
+
+            await _saveOrder(
+              ref,
+              playlist,
+              sorted,
+              rule: SongSortRule.artistAsc,
+            );
+          },
+        ),
+        KohaneActionSheetItem(
+          id: 'sort_artist_desc',
+          icon: Icons.person_rounded,
+          title: '按歌手名称降序',
+          trailing: check(SongSortRule.artistDesc),
+          onTap: () async {
+            final sorted = [...songList]
+              ..sort((a, b) => _artistName(b).compareTo(_artistName(a)));
+
+            await _saveOrder(
+              ref,
+              playlist,
+              sorted,
+              rule: SongSortRule.artistDesc,
+            );
+          },
+        ),
+
+        // --------------------------------------------------------
         // 按最近播放
         //
         // 从未播放过的歌曲始终排在最后。
@@ -249,6 +297,7 @@ class PlaylistDetailPage extends ConsumerWidget {
           id: 'sort_last_played_asc',
           icon: Icons.history_rounded,
           title: '按最近播放升序',
+          trailing: check(SongSortRule.lastPlayedAsc),
           onTap: () async {
             await _sortByPlayStats(
               ref,
@@ -264,6 +313,7 @@ class PlaylistDetailPage extends ConsumerWidget {
           id: 'sort_last_played_desc',
           icon: Icons.history_rounded,
           title: '按最近播放降序',
+          trailing: check(SongSortRule.lastPlayedDesc),
           onTap: () async {
             await _sortByPlayStats(
               ref,
@@ -286,6 +336,7 @@ class PlaylistDetailPage extends ConsumerWidget {
           id: 'sort_added_asc',
           icon: Icons.schedule_rounded,
           title: '按最近添加升序',
+          trailing: check(SongSortRule.addedAsc),
           onTap: () async {
             await _sortByPlaylistAdded(
               ref,
@@ -300,6 +351,7 @@ class PlaylistDetailPage extends ConsumerWidget {
           id: 'sort_added_desc',
           icon: Icons.schedule_rounded,
           title: '按最近添加降序',
+          trailing: check(SongSortRule.addedDesc),
           onTap: () async {
             await _sortByPlaylistAdded(
               ref,
@@ -320,6 +372,7 @@ class PlaylistDetailPage extends ConsumerWidget {
           id: 'sort_most_played_asc',
           icon: Icons.trending_up_rounded,
           title: '按最多播放升序',
+          trailing: check(SongSortRule.mostPlayedAsc),
           onTap: () async {
             await _sortByPlayStats(
               ref,
@@ -335,6 +388,7 @@ class PlaylistDetailPage extends ConsumerWidget {
           id: 'sort_most_played_desc',
           icon: Icons.trending_up_rounded,
           title: '按最多播放降序',
+          trailing: check(SongSortRule.mostPlayedDesc),
           onTap: () async {
             await _sortByPlayStats(
               ref,
@@ -356,6 +410,7 @@ class PlaylistDetailPage extends ConsumerWidget {
           id: 'restore_order',
           icon: Icons.restore_rounded,
           title: '恢复加入顺序',
+          trailing: check(SongSortRule.defaultOrder),
           onTap: () async {
             final repository = ref.read(playlistRepositoryProvider);
 
@@ -507,6 +562,13 @@ class PlaylistDetailPage extends ConsumerWidget {
     }
 
     return song.fileName;
+  }
+
+  /// 歌手名（空则落到「未知歌手」，保证排序稳定）。
+  String _artistName(SongModel song) {
+    final artist = song.artist?.trim();
+    if (artist != null && artist.isNotEmpty) return artist;
+    return '未知歌手';
   }
 }
 

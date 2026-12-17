@@ -18,6 +18,12 @@ enum SongSortRule {
   /// 按歌曲名称降序。
   nameDesc,
 
+  /// 按歌手名称升序。
+  artistAsc,
+
+  /// 按歌手名称降序。
+  artistDesc,
+
   /// 按最近播放升序。
   lastPlayedAsc,
 
@@ -42,6 +48,8 @@ enum SongSortRule {
       defaultOrder => 'default',
       nameAsc => 'name_asc',
       nameDesc => 'name_desc',
+      artistAsc => 'artist_asc',
+      artistDesc => 'artist_desc',
       lastPlayedAsc => 'last_played_asc',
       lastPlayedDesc => 'last_played_desc',
       addedAsc => 'added_asc',
@@ -57,6 +65,8 @@ enum SongSortRule {
       defaultOrder => '默认顺序',
       nameAsc => '按歌曲名称升序',
       nameDesc => '按歌曲名称降序',
+      artistAsc => '按歌手名称升序',
+      artistDesc => '按歌手名称降序',
       lastPlayedAsc => '按最近播放升序',
       lastPlayedDesc => '按最近播放降序',
       addedAsc => '按最近添加升序',
@@ -75,6 +85,8 @@ enum SongSortRule {
       defaultOrder => Icons.restore_rounded,
       nameAsc => Icons.arrow_upward_rounded,
       nameDesc => Icons.arrow_downward_rounded,
+      artistAsc => Icons.person_rounded,
+      artistDesc => Icons.person_rounded,
       lastPlayedAsc => Icons.history_rounded,
       lastPlayedDesc => Icons.history_rounded,
       addedAsc => Icons.schedule_rounded,

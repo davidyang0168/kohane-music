@@ -92,8 +92,9 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
                           if (!_isBatchMode)
                             TextButton.icon(
                               style: TextButton.styleFrom(
-                                backgroundColor: const Color(0xFF6C5CE7)
-                                    .withValues(alpha: 0.1),
+                                // 💡 跟主题 brand / brandSoft，深浅色各自合适
+                                backgroundColor: context.appColors.brandSoft,
+                                foregroundColor: context.appColors.brand,
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(20),
                                 ),
@@ -104,15 +105,15 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
                               ),
                               onPressed: () =>
                                   _showCreatePlaylistDialog(context),
-                              icon: const Icon(
+                              icon: Icon(
                                 Icons.add_rounded,
                                 size: 20,
-                                color: Color(0xFF6C5CE7),
+                                color: context.appColors.brand,
                               ),
-                              label: const Text(
+                              label: Text(
                                 '新建歌单',
                                 style: TextStyle(
-                                  color: Color(0xFF6C5CE7),
+                                  color: context.appColors.brand,
                                   fontWeight: FontWeight.bold,
                                   fontSize: 13,
                                 ),
@@ -138,6 +139,9 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
                           ),
                         ),
                         TextButton.icon(
+                          style: TextButton.styleFrom(
+                            foregroundColor: context.appColors.brand,
+                          ),
                           onPressed: () {
                             setState(() {
                               _isBatchMode = !_isBatchMode;
@@ -149,12 +153,12 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
                                 ? Icons.close
                                 : Icons.library_add_check_outlined,
                             size: 18,
-                            color: const Color(0xFF6C5CE7),
+                            color: context.appColors.brand,
                           ),
                           label: Text(
                             _isBatchMode ? '完成' : '批量管理',
-                            style: const TextStyle(
-                              color: Color(0xFF6C5CE7),
+                            style: TextStyle(
+                              color: context.appColors.brand,
                               fontWeight: FontWeight.w600,
                             ),
                           ),

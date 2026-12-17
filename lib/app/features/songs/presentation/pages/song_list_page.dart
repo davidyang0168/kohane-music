@@ -200,6 +200,14 @@ class SongListPage extends ConsumerWidget {
     WidgetRef ref,
     List<SongModel> songList,
   ) async {
+    // 当前选中规则：菜单项右侧打勾高亮
+    final SongSortRule current = SongSortRule.fromId(
+      ref.read(librarySortRuleProvider).value,
+    );
+    Widget? check(SongSortRule rule) => current == rule
+        ? const Icon(Icons.check_rounded, color: Color(0xFF6C5CE7))
+        : null;
+
     await KohaneActionSheet.show<void>(
       context: context,
       title: '歌曲排序',
@@ -212,6 +220,7 @@ class SongListPage extends ConsumerWidget {
           id: 'sort_asc',
           icon: Icons.arrow_upward_rounded,
           title: '按歌曲名称升序',
+          trailing: check(SongSortRule.nameAsc),
           onTap: () async {
             await _applySortAndSave(
               ref,
@@ -225,12 +234,45 @@ class SongListPage extends ConsumerWidget {
           id: 'sort_desc',
           icon: Icons.arrow_downward_rounded,
           title: '按歌曲名称降序',
+          trailing: check(SongSortRule.nameDesc),
           onTap: () async {
             await _applySortAndSave(
               ref,
               songList,
               rule: SongSortRule.nameDesc,
               compare: (a, b) => _songName(b).compareTo(_songName(a)),
+            );
+          },
+        ),
+
+        // --------------------------------------------------------
+        // 按歌手名称
+        // --------------------------------------------------------
+        KohaneActionSheetItem(
+          id: 'sort_artist_asc',
+          icon: Icons.person_rounded,
+          title: '按歌手名称升序',
+          trailing: check(SongSortRule.artistAsc),
+          onTap: () async {
+            await _applySortAndSave(
+              ref,
+              songList,
+              rule: SongSortRule.artistAsc,
+              compare: (a, b) => _artistName(a).compareTo(_artistName(b)),
+            );
+          },
+        ),
+        KohaneActionSheetItem(
+          id: 'sort_artist_desc',
+          icon: Icons.person_rounded,
+          title: '按歌手名称降序',
+          trailing: check(SongSortRule.artistDesc),
+          onTap: () async {
+            await _applySortAndSave(
+              ref,
+              songList,
+              rule: SongSortRule.artistDesc,
+              compare: (a, b) => _artistName(b).compareTo(_artistName(a)),
             );
           },
         ),
@@ -244,6 +286,7 @@ class SongListPage extends ConsumerWidget {
           id: 'sort_last_played_asc',
           icon: Icons.history_rounded,
           title: '按最近播放升序',
+          trailing: check(SongSortRule.lastPlayedAsc),
           onTap: () async {
             await _sortByPlayStatsAndSave(
               ref,
@@ -258,6 +301,7 @@ class SongListPage extends ConsumerWidget {
           id: 'sort_last_played_desc',
           icon: Icons.history_rounded,
           title: '按最近播放降序',
+          trailing: check(SongSortRule.lastPlayedDesc),
           onTap: () async {
             await _sortByPlayStatsAndSave(
               ref,
@@ -276,6 +320,7 @@ class SongListPage extends ConsumerWidget {
           id: 'sort_play_count_asc',
           icon: Icons.trending_up_rounded,
           title: '按最多播放升序',
+          trailing: check(SongSortRule.mostPlayedAsc),
           onTap: () async {
             await _sortByPlayStatsAndSave(
               ref,
@@ -290,6 +335,7 @@ class SongListPage extends ConsumerWidget {
           id: 'sort_play_count_desc',
           icon: Icons.trending_up_rounded,
           title: '按最多播放降序',
+          trailing: check(SongSortRule.mostPlayedDesc),
           onTap: () async {
             await _sortByPlayStatsAndSave(
               ref,
@@ -308,6 +354,7 @@ class SongListPage extends ConsumerWidget {
           id: 'sort_added_asc',
           icon: Icons.schedule_rounded,
           title: '按最近添加升序',
+          trailing: check(SongSortRule.addedAsc),
           onTap: () async {
             await _applySortAndSave(
               ref,
@@ -321,6 +368,7 @@ class SongListPage extends ConsumerWidget {
           id: 'sort_added_desc',
           icon: Icons.schedule_rounded,
           title: '按最近添加降序',
+          trailing: check(SongSortRule.addedDesc),
           onTap: () async {
             await _applySortAndSave(
               ref,
@@ -338,6 +386,13 @@ class SongListPage extends ConsumerWidget {
     final title = song.title?.trim();
     if (title != null && title.isNotEmpty) return title;
     return song.fileName;
+  }
+
+  /// 歌手名（空则落到「未知歌手」，保证排序稳定）。
+  String _artistName(SongModel song) {
+    final artist = song.artist?.trim();
+    if (artist != null && artist.isNotEmpty) return artist;
+    return '未知歌手';
   }
 
   Future<void> _applySortAndSave(

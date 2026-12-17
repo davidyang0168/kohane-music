@@ -148,14 +148,18 @@ class KohaneActionSheet extends StatelessWidget {
 
   Widget _buildItemsCard(BuildContext context, Color destructiveColor) {
     final colors = context.appColors;
+    // 💡 选项多时限制高度并可滚动，避免底部项被屏幕裁切（如排序菜单 10 项）
+    final double maxListHeight =
+        MediaQuery.sizeOf(context).height * 0.55;
     return Container(
       decoration: BoxDecoration(
         color: cardBackgroundColor,
         borderRadius: BorderRadius.circular(20),
       ),
+      constraints: BoxConstraints(maxHeight: maxListHeight),
       child: ListView.separated(
         shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
+        physics: const ClampingScrollPhysics(),
         padding: const EdgeInsets.symmetric(vertical: 4),
         itemCount: items.length,
         separatorBuilder: (context, index) => Divider(

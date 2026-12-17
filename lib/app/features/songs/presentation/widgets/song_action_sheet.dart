@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
@@ -79,6 +80,20 @@ class SongActionSheet {
           unawaited(
             _showPlaylistSelectionSheet(context: context, songs: [song]),
           );
+        },
+      ),
+      // 💡 复制：二级菜单（歌名 / 歌手 / 歌名+歌手 / 歌词 / 专辑）
+      KohaneActionSheetItem(
+        id: 'copy',
+        icon: Icons.copy_rounded,
+        title: '复制',
+        trailing: const Icon(
+          Icons.chevron_right_rounded,
+          color: Color(0xFF9AA0A6),
+        ),
+        closeOnTap: false,
+        onTap: () {
+          unawaited(_showCopySheet(context: context, song: song));
         },
       ),
       // ============================================================
@@ -858,6 +873,145 @@ class SongActionSheet {
       builder: (context) {
         return _PlaylistSelectionSheet(songs: songs);
       },
+    );
+  }
+
+  // ============================================================
+  // 复制（二级菜单，交互参考「添加到歌单」）
+  // ============================================================
+
+  static Future<void> _showCopySheet({
+    required BuildContext context,
+    required SongModel song,
+  }) async {
+    if (!context.mounted) return;
+
+    final title = _songTitle(song);
+    final artist = _songArtist(song);
+    final album = song.album?.trim();
+    final albumText =
+        (album != null && album.isNotEmpty) ? album : '未知专辑';
+    final lyricsRaw = song.lyrics?.trim() ?? '';
+
+    await KohaneActionSheet.show(
+      context: context,
+      headerLeading: _buildSongCover(song),
+      title: '复制',
+      subtitle: title,
+      items: [
+        KohaneActionSheetItem(
+          id: 'copy_title',
+          icon: Icons.title_rounded,
+          title: '复制歌名',
+          onTap: () {
+            unawaited(_copyText(context, title, '已复制歌名'));
+          },
+        ),
+        KohaneActionSheetItem(
+          id: 'copy_artist',
+          icon: Icons.person_rounded,
+          title: '复制歌手',
+          onTap: () {
+            unawaited(_copyText(context, artist, '已复制歌手'));
+          },
+        ),
+        KohaneActionSheetItem(
+          id: 'copy_title_artist',
+          icon: Icons.library_music_rounded,
+          title: '复制歌名和歌手',
+          onTap: () {
+            unawaited(
+              _copyText(context, '$title - $artist', '已复制歌名和歌手'),
+            );
+          },
+        ),
+        KohaneActionSheetItem(
+          id: 'copy_lyrics',
+          icon: Icons.lyrics_rounded,
+          title: '复制歌词',
+          onTap: () {
+            if (lyricsRaw.isEmpty) {
+              if (context.mounted) {
+                KohaneToast.warning(
+                  context,
+                  '暂无歌词',
+                  position: KohaneToastPosition.bottom,
+                );
+              }
+              return;
+            }
+            unawaited(_copyText(context, lyricsRaw, '已复制歌词'));
+          },
+        ),
+        KohaneActionSheetItem(
+          id: 'copy_album',
+          icon: Icons.album_rounded,
+          title: '复制专辑',
+          onTap: () {
+            unawaited(_copyText(context, albumText, '已复制专辑'));
+          },
+        ),
+        KohaneActionSheetItem(
+          id: 'copy_file_name',
+          icon: Icons.insert_drive_file_outlined,
+          title: '复制歌曲文件名',
+          onTap: () {
+            // 优先用库里的 fileName；若无后缀则补上 extension
+            final name = _songFileName(song);
+            unawaited(_copyText(context, name, '已复制文件名'));
+          },
+        ),
+        KohaneActionSheetItem(
+          id: 'copy_file_path',
+          icon: Icons.folder_outlined,
+          title: '复制歌曲路径',
+          onTap: () {
+            // 绝对路径 + 文件名 + 后缀（即完整 path）
+            final path = song.path.trim();
+            if (path.isEmpty) {
+              if (context.mounted) {
+                KohaneToast.warning(
+                  context,
+                  '暂无文件路径',
+                  position: KohaneToastPosition.bottom,
+                );
+              }
+              return;
+            }
+            unawaited(_copyText(context, path, '已复制路径'));
+          },
+        ),
+      ],
+    );
+  }
+
+  /// 展示用文件名（含后缀）。
+  static String _songFileName(SongModel song) {
+    final name = song.fileName.trim();
+    if (name.isEmpty) {
+      final path = song.path.trim();
+      if (path.isEmpty) return '';
+      return path.split(RegExp(r'[/\\]')).last;
+    }
+    final ext = song.extension.trim();
+    if (ext.isEmpty) return name;
+    final lower = name.toLowerCase();
+    final extWithDot = ext.startsWith('.') ? ext : '.$ext';
+    if (lower.endsWith(extWithDot.toLowerCase())) return name;
+    return '$name$extWithDot';
+  }
+
+  static Future<void> _copyText(
+    BuildContext context,
+    String text,
+    String successMessage,
+  ) async {
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!context.mounted) return;
+    KohaneToast.success(
+      context,
+      successMessage,
+      position: KohaneToastPosition.bottom,
     );
   }
 
