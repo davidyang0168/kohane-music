@@ -126,6 +126,9 @@ class KohaneFloatingBottomBar extends StatefulWidget {
   /// 胶囊边框颜色
   final Color borderColor;
 
+  /// 💡 胶囊外侧阴影（画在 ClipRRect 外，不被毛玻璃裁切）
+  final List<BoxShadow> boxShadows;
+
   /// 选中图标颜色
   final Color? activeColor;
 
@@ -187,6 +190,18 @@ class KohaneFloatingBottomBar extends StatefulWidget {
       0xA6FFFFFF,
     ), // Colors.white.withOpacity(0.65)
     this.borderColor = const Color(0xCCFFFFFF), // Colors.white.withOpacity(0.8)
+    this.boxShadows = const [
+      BoxShadow(
+        color: Color(0x1A000000), // 约 10% 黑
+        blurRadius: 12,
+        offset: Offset(0, 4),
+      ),
+      BoxShadow(
+        color: Color(0x0D000000), // 约 5% 黑，更柔的扩散
+        blurRadius: 20,
+        offset: Offset(0, 2),
+      ),
+    ],
     this.activeColor = const Color(0xFF4A6572),
     this.inactiveColor = Colors.black45,
     this.activeBackgroundColor,
@@ -545,28 +560,35 @@ class _CustomFloatingBottomBarState extends State<KohaneFloatingBottomBar>
 
   /// 底层胶囊（毛玻璃背景 + 导航项）。
   Widget _buildCapsule(BorderRadius borderRadius) {
-    return ClipRRect(
-      borderRadius: borderRadius,
-      child: BackdropFilter(
-        filter: ImageFilter.blur(
-          sigmaX: widget.blurSigmaX,
-          sigmaY: widget.blurSigmaY,
-        ),
-        child: Container(
-          padding: widget.padding,
-          decoration: BoxDecoration(
-            color: widget.backgroundColor,
-            borderRadius: borderRadius,
-            border: Border.all(color: widget.borderColor, width: 1.0),
+    // 💡 阴影放在 ClipRRect 外侧，避免被裁切；边框仍在毛玻璃容器上
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: borderRadius,
+        boxShadow: widget.boxShadows,
+      ),
+      child: ClipRRect(
+        borderRadius: borderRadius,
+        child: BackdropFilter(
+          filter: ImageFilter.blur(
+            sigmaX: widget.blurSigmaX,
+            sigmaY: widget.blurSigmaY,
           ),
-          // 方案二（expandAndSqueeze）：滑动指示器布局。
-          // 其他动画类型保持旧的逐 Item 布局。
-          child: widget.animType == NavItemAnimType.expandAndSqueeze
-              ? _buildSlidingNavItems(shrink: widget.items.length == 2)
-              : Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceAround,
-                  children: _buildNavItems(),
-                ),
+          child: Container(
+            padding: widget.padding,
+            decoration: BoxDecoration(
+              color: widget.backgroundColor,
+              borderRadius: borderRadius,
+              border: Border.all(color: widget.borderColor, width: 1.0),
+            ),
+            // 方案二（expandAndSqueeze）：滑动指示器布局。
+            // 其他动画类型保持旧的逐 Item 布局。
+            child: widget.animType == NavItemAnimType.expandAndSqueeze
+                ? _buildSlidingNavItems(shrink: widget.items.length == 2)
+                : Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceAround,
+                    children: _buildNavItems(),
+                  ),
+          ),
         ),
       ),
     );

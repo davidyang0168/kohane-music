@@ -1711,7 +1711,7 @@ class LyricSettingsCodec {
       'karaokeTranslationEnabled': c.karaokeTranslationEnabled,
       'hideSongInfo': c.hideSongInfo,
       'disableMeshAnimation': c.disableMeshAnimation,
-      // 💡 句间/开局长间隔三点加载门槛（毫秒，便于 JSON）
+      // 💡 LRC 空行→三点：距下一句正文的最小间隔（毫秒）
       'lyricGapLoadingThresholdMs': c.lyricGapLoadingThreshold.inMilliseconds,
       'lockToPortrait': c.lockToPortrait,
       'headerTopPaddingWhenStatusBarHidden':
@@ -1783,8 +1783,6 @@ class LyricSettingsCodec {
       'controlsAutoHideMs': c.controlsAutoHideMs,
       'landscapeHeaderHideMs': c.landscapeHeaderHideMs,
       'songHeaderShowMs': c.songHeaderShowMs,
-      // 💡 句间/开局长间隔三点加载门槛（毫秒）
-      'lyricGapLoadingThresholdMs': c.lyricGapLoadingThreshold.inMilliseconds,
     };
   }
 
@@ -2039,13 +2037,6 @@ class LyricSettingsCodec {
         d.landscapeHeaderHideMs,
       ),
       songHeaderShowMs: _i(j, 'songHeaderShowMs', d.songHeaderShowMs),
-      lyricGapLoadingThreshold: Duration(
-        milliseconds: _i(
-          j,
-          'lyricGapLoadingThresholdMs',
-          d.lyricGapLoadingThreshold.inMilliseconds,
-        ),
-      ),
     );
   }
 

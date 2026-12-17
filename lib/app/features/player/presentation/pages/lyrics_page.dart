@@ -121,16 +121,13 @@ class LyricStyleConfig {
   /// 推荐值: false（默认开启动效）
   final bool disableMeshAnimation;
 
-  /// 💡 句间插入三点弹跳的最小「正文开始间隔」门槛。
+  /// 💡 LRC 空时间戳行（仅时间、无正文）转为三点占位行的最小间隔门槛。
   ///
-  /// 规则：
-  /// 1. 开局：第一句正文开始 ≥ 5 秒才加开局三点（固定 [kLyricGapIntroMin]，与本字段无关）；
-  /// 2. 句间：下一句正文开始 − 本句正文开始 ≥ 本阈值才加三点
-  ///    （LRC 空行优先；无空行则在中点补插）；
-  /// 3. 最后一句之后：不加。
+  /// 仅当「空行时间 → 下一句**有正文**开始」的时长 ≥ 本值时，才保留为三点行；
+  /// 间隔用 [Duration] 相减计算，跨分钟/小时（如 00:58 → 01:02）也正确。
+  /// 空行后无下一句正文（歌末空行）一律丢弃，不显示三点。
   ///
-  /// 推荐值: Duration(seconds: 15)
-  /// 取值建议: [12s ~ 25s]
+  /// 推荐值: Duration(seconds: 5)
   final Duration lyricGapLoadingThreshold;
 
   /// 💡 进入歌词页时是否把 App 方向固定为竖屏（页面级行为开关，非样式）。
@@ -230,7 +227,7 @@ class LyricStyleConfig {
     this.hideSongInfo = false, // 💡 默认显示歌曲信息
     this.disableMeshAnimation = false, // 💡 默认开启动态网格效果
     this.lyricGapLoadingThreshold =
-        const Duration(seconds: 15), // 💡 方案D：开局/句开始间隔 ≥15s 才插入三点行
+        const Duration(seconds: 5), // 💡 空行到下一句正文 ≥5s 才显示三点
     this.lockToPortrait = true, // 💡 默认固定竖屏，旋转按钮为唯一方向控制
     this.headerTopPaddingWhenStatusBarHidden =
         6.0, // 💡 兜底默认值，横屏默认见 LandscapeLyricStyleConfig
@@ -567,13 +564,6 @@ class LandscapeLyricStyleConfig {
     /// 如需在横屏保留封面/标题/歌手可继承改为 false
     /// 注：歌曲开头强制展示（songHeaderShowMs）期间不受此开关影响
     this.hideSongInfo = true,
-
-    /// 💡 开局长前奏 / 句间超长间隔时插入三点行的时间门槛（方案 D，与竖屏同语义）。
-    /// 只看「句开始 → 下一句开始」间隔，不估唱完时间；门槛较高以避免长句误判。
-    ///
-    /// 横屏默认: Duration(seconds: 15)
-    /// 取值建议: [12s ~ 25s]
-    this.lyricGapLoadingThreshold = const Duration(seconds: 15),
   });
 
   /// 横屏歌词渲染模式（单行 / 多行）
@@ -686,9 +676,6 @@ class LandscapeLyricStyleConfig {
 
   /// 是否隐藏歌曲信息（封面图片 + 标题/歌手文字，即 Header 左半部分）
   final bool hideSongInfo;
-
-  /// 💡 句间长间隔 / 开局长前奏时显示三点加载动画的时间门槛（与竖屏同语义）
-  final Duration lyricGapLoadingThreshold;
 }
 
 enum LyricDisplayOrder {
@@ -757,82 +744,45 @@ class LyricLine {
   }
 }
 
-/// 💡 开局前奏插入三点的最短门槛：第一句正文开始早于此时长则不加开局三点。
-const Duration kLyricGapIntroMin = Duration(seconds: 5);
-
-/// 💡 整理三点占位行：
-/// 1. 开局（第一句正文之前）：仅当第一句开始 ≥ [introMin]（默认 5s）；
-/// 2. 两句正文之间：仅当下一句开始 − 本句开始 ≥ [interMin]（配置默认 15s）；
-///    LRC 空行三点若间隔不够则丢弃；够则保留；无空行则方案 D 在中点补插；
-/// 3. 最后一句正文之后：一律不加。
-List<LyricLine> insertLyricGapLoadingLines(
+/// 💡 过滤 LRC 空时间戳三点行：仅当「空行.time → 下一句有正文.time」≥ [threshold] 才保留。
+///
+/// 时间差用 [Duration] 相减（内部为总毫秒），跨分钟/小时自然正确，例如：
+/// `01:02.00 − 00:58.00 = 4s`。空行后若无下一句正文则丢弃（不在歌末显示三点）。
+List<LyricLine> filterLyricGapLoadingByNextContent(
   List<LyricLine> source,
-  Duration interMin, {
-  Duration introMin = kLyricGapIntroMin,
-}) {
+  Duration threshold,
+) {
   if (source.isEmpty) {
     return const [];
   }
 
-  final List<LyricLine> content =
-      source.where((l) => !l.isGapLoading).toList(growable: false);
-  if (content.isEmpty) {
-    return const [];
-  }
-
   final List<LyricLine> result = [];
-
-  // —— 开局：第一句正文开始 ≥ introMin 才保留/插入开局三点 ——
-  final Duration firstStart = content.first.time;
-  if (firstStart >= introMin) {
-    final List<LyricLine> leadingGaps = source
-        .takeWhile((l) => l.isGapLoading)
-        .where((l) => l.time < firstStart)
-        .toList();
-    if (leadingGaps.isNotEmpty) {
-      result.add(leadingGaps.first);
-    } else {
-      result.add(
-        LyricLine(time: Duration.zero, text: '', isGapLoading: true),
-      );
-    }
-  }
-
-  for (int c = 0; c < content.length; c++) {
-    result.add(content[c]);
-    if (c >= content.length - 1) {
-      // 最后一句之后：不加三点
-      break;
-    }
-
-    final Duration curStart = content[c].time;
-    final Duration nextStart = content[c + 1].time;
-    if (nextStart <= curStart) {
-      continue;
-    }
-    final Duration startGap = nextStart - curStart;
-    // 句间间隔不足 interMin：不加三点（含 LRC 短空行）
-    if (startGap < interMin) {
+  for (int i = 0; i < source.length; i++) {
+    final LyricLine line = source[i];
+    if (!line.isGapLoading) {
+      result.add(line);
       continue;
     }
 
-    // 两句正文之间 LRC 已有空行三点：保留时间最早的一条
-    final List<LyricLine> betweenGaps = source.where((l) {
-      return l.isGapLoading && l.time > curStart && l.time < nextStart;
-    }).toList();
+    // 向后找下一句有正文的行
+    Duration? nextContentTime;
+    for (int j = i + 1; j < source.length; j++) {
+      if (!source[j].isGapLoading) {
+        nextContentTime = source[j].time;
+        break;
+      }
+    }
+    if (nextContentTime == null) {
+      // 歌末空行：不加三点
+      continue;
+    }
 
-    if (betweenGaps.isNotEmpty) {
-      result.add(betweenGaps.first);
-    } else {
-      // 方案 D：无空行标记时在中点补插
-      final Duration gapLineTime =
-          curStart + Duration(milliseconds: startGap.inMilliseconds ~/ 2);
-      result.add(
-        LyricLine(time: gapLineTime, text: '', isGapLoading: true),
-      );
+    // Duration 相减基于总时长，跨分钟/小时无误
+    final Duration gap = nextContentTime - line.time;
+    if (gap >= threshold) {
+      result.add(line);
     }
   }
-
   return result;
 }
 
@@ -1168,8 +1118,7 @@ class _LyricsPageState extends State<LyricsPage>
     }
 
     // 💡 歌词解析过滤与对齐读的是基础配置（LyricStyleConfig），
-    // 横屏配置不再提供这些字段，此处统一与基础配置比对；
-    // 句间三点门槛变化时也需重解析，把三点行重新写入列表
+    // 横屏配置不再提供这些字段，此处统一与基础配置比对
     if (widget.currentSong?.id != oldWidget.currentSong?.id ||
         widget.currentSong?.rawLyrics != oldWidget.currentSong?.rawLyrics ||
         widget.styleConfig.filterHeaderMetadata !=
@@ -1831,8 +1780,9 @@ class _LyricsPageState extends State<LyricsPage>
     final List<LyricLine> parsedLines = lyricMap.values.toList()
       ..sort((a, b) => a.time.compareTo(b.time));
 
-    // 💡 长间隔三点行写入歌词列表（与原句同列，解析时即存在，不动态插在两句中间）
-    final List<LyricLine> withGaps = insertLyricGapLoadingLines(
+    // 💡 空时间戳三点行：仅当距下一句有正文的间隔 ≥ 配置门槛才保留
+    // （Duration 相减，跨分钟/小时正确，如 00:58 → 01:02 = 4s）
+    final List<LyricLine> withGaps = filterLyricGapLoadingByNextContent(
       parsedLines,
       widget.styleConfig.lyricGapLoadingThreshold,
     );
@@ -2170,7 +2120,6 @@ class _LyricsPageState extends State<LyricsPage>
           karaokeHighlightFontWeight:
               landscapeConfig.karaokeHighlightFontWeight,
           karaokeTranslationEnabled: landscapeConfig.karaokeTranslationEnabled,
-          lyricGapLoadingThreshold: landscapeConfig.lyricGapLoadingThreshold,
         );
 
         return CanvasLyricView(

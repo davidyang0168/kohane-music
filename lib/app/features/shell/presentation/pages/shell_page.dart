@@ -5,6 +5,7 @@ import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/kohane_cover_flight.dart';
 import '../../../../core/widgets/kohane_edge_sidebar.dart';
 import '../../../../core/widgets/kohane_floating_bottom_bar.dart';
@@ -205,13 +206,17 @@ class _BottomNavigationBarViewState
     // 没有歌曲时使用默认颜色。
     final palette = currentSong?.palette;
 
+    // 💡 导航栏表面色跟随主题（深色用 cardBg 半透明，避免写死白色）
+    final appColors = context.appColors;
+
     // 监听封面冻结：列表封面飞向圆盘期间保持旧图，
     // 接触圆盘后再切到当前曲，避免圆盘提前换图。
     return ValueListenableBuilder<bool>(
       valueListenable: KohaneDiscCoverSlot.artworkFrozen,
       builder: (context, frozen, _) {
         return KohaneFloatingBottomBar(
-          backgroundColor: Colors.white.withValues(alpha: 0.5),
+          // 毛玻璃底：亮色半透明白、深色半透明卡片色
+          backgroundColor: appColors.cardBg.withValues(alpha: 0.72),
 
           // 当前选中的 Tab。
           selectedIndex: selectedIndex,
@@ -238,10 +243,8 @@ class _BottomNavigationBarViewState
           ///     使用默认蓝色
           activeColor: palette?.primary ?? const Color(0xFF1E88E5),
 
-          /// 未选中 Tab 的颜色。
-          ///
-          /// 这里暂时不跟随歌曲变化。
-          inactiveColor: Colors.grey,
+          /// 未选中 Tab 的颜色（跟随主题次要文字色）。
+          inactiveColor: appColors.secondaryText,
 
           /// 选中 Tab 的背景颜色。
           ///
@@ -285,7 +288,10 @@ class _BottomNavigationBarViewState
           // 中央唱片点击事件。
           onCenterTap: _onCenterTap,
 
-          borderColor: Colors.black.withValues(alpha: 0.08),
+          // 胶囊外轮廓：深色白边、浅色黑边（略弱于上一版，配合阴影区分层次）
+          borderColor: Theme.of(context).brightness == Brightness.dark
+              ? Colors.white.withValues(alpha: 0.28)
+              : Colors.black.withValues(alpha: 0.14),
 
           // ============================================================
           // 指示器过渡动画参数（可由设置页配置）
