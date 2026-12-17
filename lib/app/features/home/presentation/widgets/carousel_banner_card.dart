@@ -689,11 +689,12 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
       child: Stack(
         alignment: Alignment.bottomCenter,
         children: [
+          // 💡 轮播整体：Clamping 减少翻页边缘回弹传导到首页竖滑
           PageView.builder(
             controller: _pageController,
             physics: isSongPlaying
                 ? const NeverScrollableScrollPhysics()
-                : const BouncingScrollPhysics(),
+                : const ClampingScrollPhysics(),
             onPageChanged: (index) {
               setState(() {
                 _virtualPageIndex = index;
@@ -827,10 +828,11 @@ class _CarouselBannerCardState extends ConsumerState<CarouselBannerCard>
                   },
                   child: Container(
                     color: Colors.transparent,
+                    // 💡 规则条横向滚动：Clamping，避免边缘回弹带动整页
                     child: SingleChildScrollView(
                       controller: controller,
                       scrollDirection: Axis.horizontal,
-                      physics: const BouncingScrollPhysics(),
+                      physics: const ClampingScrollPhysics(),
                       padding: const EdgeInsets.symmetric(vertical: 8),
                       child: Row(
                         children: _rules.map((rule) {

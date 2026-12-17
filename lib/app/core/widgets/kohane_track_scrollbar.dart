@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../theme/app_colors.dart';
+
 /// 右侧轨道滚动条（歌曲列表 / 播放队列共用）。
 ///
 /// 触摸说明：
@@ -37,7 +39,7 @@ class KohaneTrackScrollbar extends StatefulWidget {
     this.segmentInterval,
     this.themeColor,
     this.secondaryColor,
-    this.hideDelayMillis = 800,
+    this.hideDelayMillis = 2800, // 滚动停止后延迟隐藏（默认 0.8s + 2s）
     this.trackTopInset,
     this.trackBottomInset,
   });
@@ -220,6 +222,42 @@ class _KohaneTrackScrollbarState extends State<KohaneTrackScrollbar> {
     return false;
   }
 
+  /// 回到列表顶部。
+  void _scrollToTop() {
+    final m = _metrics();
+    if (m == null) return;
+    try {
+      widget.controller.animateTo(
+        0,
+        duration: const Duration(milliseconds: 320),
+        curve: Curves.easeOutCubic,
+      );
+    } catch (_) {}
+    _showScrollbarTemporarily();
+  }
+
+  /// 定位到当前播放曲（按列表比例估算偏移，与轨道圆点同一套坐标）。
+  void _scrollToPlaying() {
+    final m = _metrics();
+    if (m == null) return;
+    final int index = widget.playingIndex;
+    if (index < 0 || index >= widget.totalCount || widget.totalCount <= 0) {
+      return;
+    }
+    final double maxScroll = m.maxScrollExtent;
+    if (maxScroll <= 0) return;
+    final double progress = (index / widget.totalCount).clamp(0.0, 1.0);
+    final double target = (progress * maxScroll).clamp(0.0, maxScroll);
+    try {
+      widget.controller.animateTo(
+        target,
+        duration: const Duration(milliseconds: 320),
+        curve: Curves.easeOutCubic,
+      );
+    } catch (_) {}
+    _showScrollbarTemporarily();
+  }
+
   @override
   Widget build(BuildContext context) {
     return NotificationListener<ScrollNotification>(
@@ -234,14 +272,19 @@ class _KohaneTrackScrollbarState extends State<KohaneTrackScrollbar> {
           }
           final top = _topInset.isFinite ? _topInset : 0.0;
           final bottom = _bottomInset.isFinite ? _bottomInset : 0.0;
+          final double sideWidth = _hitWidth.isFinite ? _hitWidth : 28.0;
+          final bool canLocate = widget.playingIndex >= 0 &&
+              widget.playingIndex < widget.totalCount &&
+              widget.totalCount > 0;
           return Stack(
             children: [
               widget.child,
+              // 💡 轨道滚动条（独立热区）
               Positioned(
                 top: top,
                 bottom: bottom,
                 right: 0,
-                width: _hitWidth.isFinite ? _hitWidth : 28.0,
+                width: sideWidth,
                 child: Listener(
                   behavior: HitTestBehavior.opaque,
                   onPointerDown: _onPointerDown,
@@ -255,9 +298,92 @@ class _KohaneTrackScrollbarState extends State<KohaneTrackScrollbar> {
                   ),
                 ),
               ),
+              // 💡 回顶 / 定位：列表右下角（滚动条内侧、底栏上方），纵向排列
+              // right：相对滚动条再右移约半个按钮半径，更靠右
+              Positioned(
+                right: sideWidth + 4.w - 14.w,
+                bottom: bottom * 0.15 + 8.h,
+                child: AnimatedOpacity(
+                  opacity: _isVisible ? 1.0 : 0.0,
+                  duration: const Duration(milliseconds: 220),
+                  child: IgnorePointer(
+                    ignoring: !_isVisible,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _buildSideActionButton(
+                          context: context,
+                          icon: Icons.vertical_align_top_rounded,
+                          tooltip: '返回顶部',
+                          onTap: _scrollToTop,
+                        ),
+                        SizedBox(height: 8.h),
+                        _buildSideActionButton(
+                          context: context,
+                          icon: Icons.my_location_rounded,
+                          tooltip: '定位到当前歌曲',
+                          onTap: canLocate ? _scrollToPlaying : null,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             ],
           );
         },
+      ),
+    );
+  }
+
+  /// 列表右下角小按钮：主题卡片底 + 品牌/主题色图标 + 细边框轻阴影。
+  Widget _buildSideActionButton({
+    required BuildContext context,
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback? onTap,
+  }) {
+    final appColors = context.appColors;
+    final Color accent =
+        widget.themeColor ?? appColors.brand;
+    final bool enabled = onTap != null;
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(14.r),
+          child: Container(
+            width: 28.w,
+            height: 28.w,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: appColors.cardBg.withValues(alpha: enabled ? 0.96 : 0.7),
+              border: Border.all(
+                color: appColors.divider,
+                width: 1,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(
+                    alpha: Theme.of(context).brightness == Brightness.dark
+                        ? 0.28
+                        : 0.08,
+                  ),
+                  blurRadius: 6,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
+            child: Icon(
+              icon,
+              size: 15.sp,
+              color: accent.withValues(alpha: enabled ? 1.0 : 0.38),
+            ),
+          ),
+        ),
       ),
     );
   }

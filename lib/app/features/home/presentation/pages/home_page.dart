@@ -324,9 +324,12 @@ class _HomePageState extends ConsumerState<HomePage> {
           //
           // 排除区：轮播图自己横向翻页，
           // 这里的右滑不打开侧边栏。
+          // 💡 再包一层：拦截横向滚动通知，避免松手后带动整页竖滑。
           const PageSwipeExcludeZone(
             id: 'home_carousel',
-            child: CarouselBannerCard(),
+            child: _HorizontalScrollIsolate(
+              child: CarouselBannerCard(),
+            ),
           ),
           const SizedBox(height: 16),
 
@@ -336,7 +339,9 @@ class _HomePageState extends ConsumerState<HomePage> {
           // 这里的右滑不打开侧边栏。
           PageSwipeExcludeZone(
             id: 'home_quick_access',
-            child: _buildQuickAccessGrid(context),
+            child: _HorizontalScrollIsolate(
+              child: _buildQuickAccessGrid(context),
+            ),
           ),
           const SizedBox(height: 16),
 
@@ -439,9 +444,10 @@ class _HomePageState extends ConsumerState<HomePage> {
       },
     ];
 
+    // 💡 横向金刚区：Clamping 减少边缘回弹传导到外层竖滑
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      physics: const BouncingScrollPhysics(),
+      physics: const ClampingScrollPhysics(),
       child: Row(
         children: items.map((item) {
           final title = item['title'] as String;
@@ -1135,6 +1141,29 @@ class _HeartbeatPlayButtonState extends State<HeartbeatPlayButton>
               : button,
         ),
       ),
+    );
+  }
+}
+
+/// 💡 隔离横向滚动区域：拦截横向 Scroll / Overscroll 通知，
+/// 避免松手或边缘回弹时带动外层 [SingleChildScrollView] 竖向滑动。
+class _HorizontalScrollIsolate extends StatelessWidget {
+  const _HorizontalScrollIsolate({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return NotificationListener<ScrollNotification>(
+      onNotification: (ScrollNotification notification) {
+        final axis = notification.metrics.axis;
+        if (axis == Axis.horizontal) {
+          // 吃掉横向滚动产生的全部通知（含 Overscroll）
+          return true;
+        }
+        return false;
+      },
+      child: child,
     );
   }
 }

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'kohane_edge_sidebar.dart';
+
 /// 底部导航分支切换容器。
 ///
 /// 替换 StatefulShellRoute.indexedStack 默认的无动画 IndexedStack，
@@ -156,6 +158,8 @@ class _KohaneAnimatedBranchContainerState
   void _onPointerDown(PointerDownEvent e) {
     if (!widget.swipeEnabled || widget.onSwipeAdjacent == null) return;
     if (_pointer != null) return;
+    // 💡 落在首页轮播 / 金刚区等排除区内：不抢横向手势，避免松手后切 Tab
+    if (KohaneEdgeSidebar.isInPageSwipeExclusion(e.position)) return;
     _pointer = e.pointer;
     _startX = e.position.dx;
     _startY = e.position.dy;

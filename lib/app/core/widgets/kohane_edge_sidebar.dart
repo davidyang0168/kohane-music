@@ -106,6 +106,17 @@ class KohaneEdgeSidebar extends StatefulWidget {
     }
   }
 
+  /// 全局坐标是否落在任一「页面横向滑动排除区」内
+  /// （首页轮播 / 金刚区等，见 [PageSwipeExcludeZone]）。
+  ///
+  /// 供 [KohaneAnimatedBranchContainer] 与侧边栏共用同一套排除矩形，
+  /// 避免在这些区域内触发「横向滑动切换页面」。
+  static bool isInPageSwipeExclusion(Offset globalPosition) {
+    return _pageSwipeExclusionRects.values.any(
+      (rect) => rect.contains(globalPosition),
+    );
+  }
+
   /// 请求所有已打开的侧边栏复位（收起）。
   ///
   /// 由底部导航条的 Tab 点击调用。
