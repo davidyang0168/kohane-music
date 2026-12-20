@@ -605,12 +605,12 @@ class AppDatabase {
 
     await db.insert('app_settings', {
       'key': 'sync_remember_webdav',
-      'value': '0',
+      'value': '1',
       'short_description': '记住 WebDAV 信息',
       'full_description':
           '是否将 WebDAV 服务器地址、用户名、远端目录持久化到'
           '系统 Music 目录的 .kohane_music.json 隐藏文件中，'
-          '默认关闭。',
+          '默认开启。',
     });
   }
 

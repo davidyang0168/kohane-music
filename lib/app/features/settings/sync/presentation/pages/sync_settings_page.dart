@@ -40,8 +40,8 @@ class _SyncSettingsPageState extends ConsumerState<SyncSettingsPage> {
   bool _formInitialized = false;
   String _frequency = SyncConfig.autoBackupDaily;
 
-  /// 是否勾选"记住 WebDAV 信息"（默认未选中）
-  bool _rememberWebdav = false;
+  /// 是否勾选"记住 WebDAV 信息"（默认选中）
+  bool _rememberWebdav = true;
 
   /// 是否已从 .kohane_music.json 回填过表单
   /// （回填后不再被本地 sync_config 覆盖）

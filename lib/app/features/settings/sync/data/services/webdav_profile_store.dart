@@ -28,15 +28,15 @@ class WebdavProfileStore {
   static File get _file => File('$_musicDir/$_fileName');
 
   // ============================================================
-  // 勾选状态（记录在 app_settings，默认 false）
+  // 勾选状态（记录在 app_settings，默认 true）
   // ============================================================
 
-  /// 是否勾选了"记住 WebDAV 信息"，默认 false
+  /// 是否勾选了"记住 WebDAV 信息"，默认 true
   static Future<bool> isRememberEnabled() async {
     final raw = await SettingsDatabase().getSetting(_rememberKey);
 
     if (raw == null) {
-      return false;
+      return true;
     }
 
     return raw == '1' || raw == 'true';
