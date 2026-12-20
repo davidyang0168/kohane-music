@@ -100,11 +100,26 @@ class _PermissionsPageState extends ConsumerState<PermissionsPage>
       return;
     }
 
-    // 写入存储 / 所有文件访问：新系统通常没有运行时弹窗，
+    // 所有文件访问：必须进「授予管理所有文件的权限」开关页，
+    // 不能用 openAppSettings（那会落到应用信息页）。
+    if (item.permission == AppPermission.manageStorage) {
+      KohaneToast.info(context, '请在系统设置中开启「${item.title}」');
+      setState(() => _requesting = item.permission);
+      try {
+        await _service.openManageStorageSettings();
+      } finally {
+        if (mounted) {
+          setState(() => _requesting = null);
+          await _refresh();
+        }
+      }
+      return;
+    }
+
+    // 写入存储：新系统通常没有运行时弹窗；
     // 永久拒绝的权限也只能去系统设置，直接跳转。
     if (status.isPermanentlyDenied ||
-        item.permission == AppPermission.writeStorage ||
-        item.permission == AppPermission.manageStorage) {
+        item.permission == AppPermission.writeStorage) {
       KohaneToast.info(context, '请在系统设置中开启「${item.title}」');
       await _openSystemSettings();
       return;

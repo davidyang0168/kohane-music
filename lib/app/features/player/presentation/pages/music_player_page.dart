@@ -41,6 +41,20 @@ class MusicPlayerPage extends ConsumerStatefulWidget {
   /// 点击封面区域：切换到歌词页（与左右划屏同一套 PageView 动画）。
   final VoidCallback? onCoverTap;
 
+  /// 本实例在无限循环 PageView 中的物理页索引。
+  ///
+  /// 与 [activePlayerPhysicalIndex] 比较：仅相等时挂载静态
+  /// [KohaneDiscCoverSlot.playerCoverKey]，避免 KeepAlive 残留实例与
+  /// 新实例同时持有同一 GlobalKey 触发 `_elements.contains(element)`。
+  final int? physicalPageIndex;
+
+  /// 当前应持有 playerCoverKey 的物理页索引（由 PlayerMainPage 更新）。
+  ///
+  /// 各 MusicPlayerPage 内部 listen，KeepAlive 离屏实例也能在索引变化时
+  /// 自行摘掉 GlobalKey，无需依赖父级对远页的 rebuild。
+  static final ValueNotifier<int?> activePlayerPhysicalIndex =
+      ValueNotifier<int?>(null);
+
   const MusicPlayerPage({
     super.key,
     this.playMode = PlayMode.sequence,
@@ -51,6 +65,7 @@ class MusicPlayerPage extends ConsumerStatefulWidget {
     this.onSeek,
     this.onPlayModeChanged,
     this.onCoverTap,
+    this.physicalPageIndex,
   });
 
   @override
@@ -269,12 +284,27 @@ class _MusicPlayerPageState extends ConsumerState<MusicPlayerPage>
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: widget.onCoverTap,
-              child: KeyedSubtree(
-                key: KohaneDiscCoverSlot.playerCoverKey,
+              // 仅「活跃物理页」实例挂载静态 GlobalKey；离屏 KeepAlive 实例
+              // 通过 activePlayerPhysicalIndex 自行摘掉，避免双持有断言红屏。
+              child: ValueListenableBuilder<int?>(
+                valueListenable: MusicPlayerPage.activePlayerPhysicalIndex,
+                builder: (context, activeIndex, child) {
+                  final useKey = widget.physicalPageIndex != null &&
+                      widget.physicalPageIndex == activeIndex;
+                  return KeyedSubtree(
+                    key: useKey
+                        ? KohaneDiscCoverSlot.playerCoverKey
+                        : null,
+                    child: child ?? const SizedBox.shrink(),
+                  );
+                },
                 child: ValueListenableBuilder<bool>(
                   valueListenable: KohaneDiscCoverSlot.playerCoverVisible,
                   builder: (context, visible, child) {
-                    return Opacity(opacity: visible ? 1 : 0, child: child);
+                    return Opacity(
+                      opacity: visible ? 1 : 0,
+                      child: child ?? const SizedBox.shrink(),
+                    );
                   },
                   child: RepaintBoundary(
                     child: _buildCenterCover(

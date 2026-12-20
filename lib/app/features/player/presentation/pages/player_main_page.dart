@@ -81,6 +81,9 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
     // 默认初始页为播放页（物理中心页，逻辑索引 1）。
     _pageController = PageController(initialPage: _kCenterPage);
 
+    // 初始即由中心播放详情页持有 playerCoverKey。
+    MusicPlayerPage.activePlayerPhysicalIndex.value = _kCenterPage;
+
     // 飞回动画结束后：放行一次 pop。
     KohaneDiscCoverSlot.onPlayerCloseFlightCompleted = _popAfterFlight;
   }
@@ -91,6 +94,8 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
       KohaneDiscCoverSlot.onPlayerCloseFlightCompleted = null;
     }
     KohaneDiscCoverSlot.isClosingToDisc = false;
+    // 关闭播放器时清空，避免下次进入前残留旧物理索引。
+    MusicPlayerPage.activePlayerPhysicalIndex.value = null;
     _pageController.dispose();
 
     super.dispose();
@@ -319,8 +324,14 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
                 controller: _pageController,
                 onPageChanged: (index) {
                   if (!mounted) return;
+                  final logical = _logicalPage(index);
+                  // 进入播放详情物理页时切换 GlobalKey 归属（KeepAlive 旧实例
+                  // 会通过 ValueListenableBuilder 自行摘掉 key）。
+                  if (logical == 1) {
+                    MusicPlayerPage.activePlayerPhysicalIndex.value = index;
+                  }
                   setState(() {
-                    _currentPageIndex = _logicalPage(index);
+                    _currentPageIndex = logical;
                   });
                 },
                 // 💡 横屏歌词页 / 拖滚动条时禁止左右滑到其他页面
@@ -345,6 +356,9 @@ class _PlayerMainPageState extends ConsumerState<PlayerMainPage> {
                   if (logical == 1) {
                     return MusicPlayerPage(
                       playMode: playMode,
+                      // 物理页索引：与 activePlayerPhysicalIndex 配合，
+                      // 保证静态 playerCoverKey 全局只挂在一个实例上。
+                      physicalPageIndex: index,
 
                       // -----------------------------------------------------
                       // 返回

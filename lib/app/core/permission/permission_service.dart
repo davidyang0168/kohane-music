@@ -76,6 +76,20 @@ class PermissionService {
     return permission_handler.openAppSettings();
   }
 
+  /// 打开「所有文件访问」系统设置页（Android 11+ MANAGE_EXTERNAL_STORAGE）。
+  ///
+  /// 使用 [Permission.manageExternalStorage.request]：系统会进入
+  /// 「授予管理所有文件的权限」开关页，而不是普通应用信息页。
+  /// 已授权时直接返回 true，不再弹设置。
+  Future<bool> openManageStorageSettings() async {
+    final current = await status(AppPermission.manageStorage);
+    if (current.isGranted) {
+      return true;
+    }
+    final result = await request(AppPermission.manageStorage);
+    return result.isGranted;
+  }
+
   // ===========================================================================
   // 全盘扫描辅助函数（自动区分 Android 11+ 与旧版本）
   // ===========================================================================
@@ -86,7 +100,7 @@ class PermissionService {
     final manageStatus = await status(AppPermission.manageStorage);
     if (manageStatus.isGranted) return true;
 
-    // 请求全盘管理权限
+    // 请求全盘管理权限（会打开「所有文件访问」开关页）
     final requestedManage = await request(AppPermission.manageStorage);
     if (requestedManage.isGranted) return true;
 

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:kohane/app/features/songs/data/services/cover_rebuild_service.dart';
 
+import '../../../../../core/permission/full_disk_scan_permission.dart';
 import '../../../../../core/widgets/kohane_action_sheet.dart';
 import '../../../../../core/widgets/kohane_bottom_inset.dart';
 import '../../../../../core/widgets/kohane_dialog.dart';
@@ -39,8 +40,8 @@ class _SyncSettingsPageState extends ConsumerState<SyncSettingsPage> {
   bool _formInitialized = false;
   String _frequency = SyncConfig.autoBackupDaily;
 
-  /// 是否勾选"记住 WebDAV 信息"（默认选中）
-  bool _rememberWebdav = true;
+  /// 是否勾选"记住 WebDAV 信息"（默认未选中）
+  bool _rememberWebdav = false;
 
   /// 是否已从 .kohane_music.json 回填过表单
   /// （回填后不再被本地 sync_config 覆盖）
@@ -245,9 +246,7 @@ class _SyncSettingsPageState extends ConsumerState<SyncSettingsPage> {
                           onChanged: busy
                               ? null
                               : (value) {
-                                  setState(() {
-                                    _rememberWebdav = value ?? true;
-                                  });
+                                  _onRememberWebdavChanged(value ?? true);
                                 },
                         ),
                       ),
@@ -258,9 +257,7 @@ class _SyncSettingsPageState extends ConsumerState<SyncSettingsPage> {
                           onTap: busy
                               ? null
                               : () {
-                                  setState(() {
-                                    _rememberWebdav = !_rememberWebdav;
-                                  });
+                                  _onRememberWebdavChanged(!_rememberWebdav);
                                 },
                           child: Padding(
                             padding: EdgeInsets.symmetric(vertical: 6),
@@ -719,6 +716,27 @@ class _SyncSettingsPageState extends ConsumerState<SyncSettingsPage> {
     }
   }
 
+  /// 勾选/取消「记住 WebDAV 信息」。
+  ///
+  /// 选中时需能写入 Music 目录隐藏文件，按全盘扫描同一套流程
+  /// 检查并申请「所有文件访问」权限；未授权则保持未勾选。
+  Future<void> _onRememberWebdavChanged(bool next) async {
+    if (next) {
+      final granted = await FullDiskScanPermission().handle(context);
+      if (!mounted) return;
+      if (!granted) {
+        setState(() {
+          _rememberWebdav = false;
+        });
+        return;
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _rememberWebdav = next;
+    });
+  }
+
   /// 保存配置
   Future<void> _saveConfig() async {
     final config = _buildConfigFromForm();
@@ -738,16 +756,29 @@ class _SyncSettingsPageState extends ConsumerState<SyncSettingsPage> {
       await WebdavProfileStore.setRememberEnabled(_rememberWebdav);
 
       if (_rememberWebdav) {
-        try {
-          await WebdavProfileStore.write(
-            serverUrl: config.serverUrl,
-            username: config.username,
-            remotePath: config.remotePath,
+        // 写入前再走一遍权限流程，避免仅进页勾选过、之后被系统收回权限。
+        final granted = await FullDiskScanPermission().handle(context);
+        if (!mounted) return;
+        if (!granted) {
+          KohaneToast.warning(
+            context,
+            '配置已保存，但未获得所有文件访问权限，无法写入 Music 目录',
           );
-        } catch (e) {
-          // 写入失败（如缺少存储权限）不影响配置本身
-          if (mounted) {
-            KohaneToast.warning(context, '配置已保存，但写入 Music 目录失败（可能没有存储权限）');
+        } else {
+          try {
+            await WebdavProfileStore.write(
+              serverUrl: config.serverUrl,
+              username: config.username,
+              remotePath: config.remotePath,
+            );
+          } catch (e) {
+            // 写入失败（如缺少存储权限）不影响配置本身
+            if (mounted) {
+              KohaneToast.warning(
+                context,
+                '配置已保存，但写入 Music 目录失败（可能没有存储权限）',
+              );
+            }
           }
         }
       } else {

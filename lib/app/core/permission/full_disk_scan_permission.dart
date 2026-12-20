@@ -27,18 +27,19 @@ class FullDiskScanPermission {
     final granted = await permissionService.ensureFullDiskScanPermission();
 
     if (!granted && context.mounted) {
-      // 权限被永久拒绝或未授权时，提示跳转系统设置
+      // 权限被永久拒绝或未授权时，提示跳转「所有文件访问」开关页
+      // （勿用 openAppSettings，那会进到应用信息页）
       final open = await KohaneAlertDialog.show(
         context: context,
         topIcon: Icons.folder_open_rounded,
         title: '需要文件访问权限',
-        message: '扫描本地音乐文件需要访问设备存储，请在设置中开启权限。',
+        message: '需要访问设备存储，请在设置中开启「所有文件访问」权限。',
         confirmText: '去设置',
         cancelText: '取消',
       );
 
       if (open == true) {
-        await permissionService.openSettings();
+        return permissionService.openManageStorageSettings();
       }
     }
 
